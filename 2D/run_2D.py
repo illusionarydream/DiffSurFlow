@@ -957,12 +957,12 @@ def main(from_frame=0, testing=False):
             # write_particles(w_numpy, particles_dir, frame_idx, particles_pos.to_numpy() / dx, vmin=w_min, vmax=w_max)
             # write_image(smoke.to_numpy(), smokedir, frame_idx)
 
-            write_particle_vtk(particles_pos,\
-                {'num':current_particle_num[0],'m':particles_imp, 'm0':particles_init_imp, \
-                'Tx':T_x, 'Ty':T_y, \
-                'T_x_grad_m':T_x_grad_m, 'T_y_grad_m':T_y_grad_m, \
-                'gmx':C_x, 'gmy':C_y},\
-                os.path.join(particles_dir, 'pts.{:04d}'.format(frame_idx)))
+            # write_particle_vtk(particles_pos,\
+            #     {'num':current_particle_num[0],'m':particles_imp, 'm0':particles_init_imp, \
+            #     'Tx':T_x, 'Ty':T_y, \
+            #     'T_x_grad_m':T_x_grad_m, 'T_y_grad_m':T_y_grad_m, \
+            #     'gmx':C_x, 'gmy':C_y},\
+            #     os.path.join(particles_dir, 'pts.{:04d}'.format(frame_idx)))
 
             if frame_idx % ckpt_every == 0 and save_ckpt:
                 np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(frame_idx)), u_x.to_numpy())
