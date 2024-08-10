@@ -51,28 +51,28 @@ p2g_weight_x = ti.field(float, shape=(res_x + 1, res_y))
 p2g_weight_y = ti.field(float, shape=(res_x, res_y + 1))
 
 # velocity storage
-u = ti.Vector.field(2, float, shape=(res_x, res_y))
-w = ti.field(float, shape=(res_x, res_y))
-u_x = ti.field(float, shape=(res_x + 1, res_y))
-u_y = ti.field(float, shape=(res_x, res_y + 1))
+u = ti.Vector.field(2, float, shape=(res_x, res_y)) # velocity for visualization
+w = ti.field(float, shape=(res_x, res_y)) # vorticity for visualization
+u_x = ti.field(float, shape=(res_x + 1, res_y)) # MAC grid
+u_y = ti.field(float, shape=(res_x, res_y + 1)) # MAC grid
 
 # particle storage
 initial_particle_num = res_x * res_y * particles_per_cell
 particle_num = initial_particle_num * total_particles_num_ratio
 current_particle_num = ti.field(int, shape=1)
-particles_pos = ti.Vector.field(2, float, shape=particle_num)
-particles_pos_backup = ti.Vector.field(2, float, shape=particle_num)
-particles_imp = ti.Vector.field(2, float, shape=particle_num)
-particles_init_imp = ti.Vector.field(2, float, shape=particle_num)
+particles_pos = ti.Vector.field(2, float, shape=particle_num) # x
+particles_pos_backup = ti.Vector.field(2, float, shape=particle_num) 
+particles_imp = ti.Vector.field(2, float, shape=particle_num) # m
+particles_init_imp = ti.Vector.field(2, float, shape=particle_num) # m_a
 particles_init_imp_grad_m = ti.Vector.field(2, float, shape=particle_num)
 
 # back flow map
-T_x = ti.Vector.field(2, float, shape=particle_num)  # d_psi / d_x
-T_y = ti.Vector.field(2, float, shape=particle_num)  # d_psi / d_y
-T_x_init = ti.Vector.field(2, float, shape=particle_num)  # d_psi / d_x
-T_y_init = ti.Vector.field(2, float, shape=particle_num)  # d_psi / d_y
-T_x_grad_m = ti.Vector.field(2, float, shape=particle_num)  # d_psi / d_x
-T_y_grad_m = ti.Vector.field(2, float, shape=particle_num)  # d_psi / d_y
+T_x = ti.Vector.field(2, float, shape=particle_num)  # T_ac
+T_y = ti.Vector.field(2, float, shape=particle_num)  # T_ac
+T_x_init = ti.Vector.field(2, float, shape=particle_num)  # T_ab
+T_y_init = ti.Vector.field(2, float, shape=particle_num)  # T_ab
+T_x_grad_m = ti.Vector.field(2, float, shape=particle_num)  # T_bc
+T_y_grad_m = ti.Vector.field(2, float, shape=particle_num)  # T_bc
 psi = ti.Vector.field(2, float, shape=particle_num)  # x coordinate
 
 # paticles in each cell
@@ -81,10 +81,10 @@ cell_particle_num = ti.field(int, shape=(res_x, res_y))
 cell_particles_id = ti.field(int, shape=(res_x, res_y, cell_max_particle_num))
 
 # APIC
-C_x = ti.Vector.field(2, float, shape=particle_num)
-C_y = ti.Vector.field(2, float, shape=particle_num)
-init_C_x = ti.Vector.field(2, float, shape=particle_num)
-init_C_y = ti.Vector.field(2, float, shape=particle_num)
+C_x = ti.Vector.field(2, float, shape=particle_num) # grad m
+C_y = ti.Vector.field(2, float, shape=particle_num) # grad m
+init_C_x = ti.Vector.field(2, float, shape=particle_num) # grad m0
+init_C_y = ti.Vector.field(2, float, shape=particle_num) # grad m0
 
 # some helper storage
 tmp_u_x = ti.field(float, shape=(res_x + 1, res_y))
@@ -677,7 +677,7 @@ def P2G(particles_imp: ti.template(), particles_pos: ti.template(), u_x: ti.temp
 
 
 # main function
-def main(from_frame=0, testing=False):
+def main(from_frame=0):
     from_frame = max(0, from_frame)
     # create some folders
     logsdir = os.path.join('logs', exp_name)
@@ -708,16 +708,6 @@ def main(from_frame=0, testing=False):
     os.makedirs(particles_dir, exist_ok=True)
 
     shutil.copyfile('./hyperparameters.py', f'{logsdir}/hyperparameters.py')
-
-    if testing:
-        testdir = 'test_buffer'
-        testdir = os.path.join(logsdir, testdir)
-        os.makedirs(testdir, exist_ok=True)
-        remove_everything_in(testdir)
-        GTdir = os.path.join(testdir, "GT")
-        os.makedirs(GTdir, exist_ok=True)
-        preddir = os.path.join(testdir, "pred")
-        os.makedirs(preddir, exist_ok=True)
 
     # initial condition
     if from_frame <= 0:
@@ -815,35 +805,15 @@ def main(from_frame=0, testing=False):
                 if reinit_particle_pos or i == 0:
                     init_particles_pos_uniform(particles_pos, X, res_x, particles_per_cell, dx,
                                                particles_per_cell_axis, dist_between_neighbor)
-                    # init_particles_pos(particles_pos, X, res_x, particles_per_cell, dx)
-                    # init_particles_imp_grad_m(particles_init_imp_grad_m, particles_pos, u_x, u_y,
-                    #                           init_C_x, init_C_y, dx)
-                    # reset_T_to_identity(T_x_grad_m, T_y_grad_m)
 
             ik = i
 
             backup_particles_pos(particles_pos, particles_pos_backup)
             init_particles_imp(particles_imp, particles_init_imp, particles_pos, u_x, u_y, init_C_x, init_C_y, dx)
-            # reset_to_identity(phi, F_x, F_y)
             reset_to_identity(psi, T_x, T_y)
             reset_T_to_identity(T_x_init, T_y_init)
-            # copy_to(u_x, init_u_x)
-            # copy_to(u_y, init_u_y)
-            # copy_to(u_x, imp_x)
-            # copy_to(u_y, imp_y)
-            # copy_to(smoke, init_smoke)
-            # copy_to(particles_imp, particles_init_imp)
-            # init_particles_imp(particles_imp, particles_init_imp, particles_pos, u_x, u_y, dx)
-            # reinit neural buffer
             get_central_vector(u_x, u_y, u)
-            # if use_neural:
-            #     sizing_function(u, sizing, dx)
-            #     diffuse_sizing()
-            #     nb.reinit(sizing)
-            #     nb.set_magnitude_scale(max_speed[None])
-            #     print("[Neural Buffer] New magnitude scale: ", nb.magnitude_scale)
-            #     # for visualization
-            #     nb.paint_active(levels_display)
+            
             # increment
             num_reinits += 1
 
@@ -851,17 +821,17 @@ def main(from_frame=0, testing=False):
 
         k = (i - ik) % reinit_every_grad_m
         if k == 0:
+            # pfm eq19: u -> grad_m
             init_particles_imp_grad_m(particles_init_imp_grad_m, particles_pos, u_x, u_y,
                                       init_C_x, init_C_y, dx)
+            
+            # T_bc=I
             reset_T_to_identity(T_x_grad_m, T_y_grad_m)
+            # T_ab=T_ab*bc
             copy_to(T_x, T_x_init)
             copy_to(T_y, T_y_init)
 
             print(f'reinit short-distance mapping at step {i}')
-
-            # copy_to(particles_pos, particles_init_pos_grad_m)
-
-
 
         # start midpoint
         # reset_to_identity(psi, T_x, T_y)
@@ -876,22 +846,10 @@ def main(from_frame=0, testing=False):
             solver.Poisson(u_x, u_y)
         # done midpoint
 
-        # store u to nb
-        # if will be reinitialize next substep, then no need.
-        # if not use_neural:
-        #     np.save(os.path.join(velocity_buffer_dir, "vel_x_numpy_" + str(j)), u_x.to_numpy())
-        #     np.save(os.path.join(velocity_buffer_dir, "vel_y_numpy_" + str(j)), u_y.to_numpy())
-
-
-        # copy_to(particles_pos, phi_backup)
-        # get_interped_imp_and_grad_m(curr_dt)
-        # advect_particles(curr_dt)
-
         # evolve grad m
-        # copy_to(particles_pos, particles_pos_backup)
+        # RK4 for T_bc and x
         stretch_T_and_advect_particles(particles_pos, T_x_grad_m, T_y_grad_m, u_x, u_y, curr_dt)
-        # print(f'count: {np.sum(count.to_numpy())}')
-        # print(f'grad_T_init_x: {np.sum(grad_T_init_x.to_numpy())}')
+        # grad m= Tgradm0T
         update_particles_grad_m(C_x, C_y, init_C_x, init_C_y, T_x_grad_m, T_y_grad_m)
 
 
@@ -904,7 +862,9 @@ def main(from_frame=0, testing=False):
         # backtrack_psi_grid(j, velocity_buffer_dir)
 
         # limit_particles_in_boundary()
+        # T_ac=T_ab@T_bc
         update_T(T_x, T_y, T_x_init, T_y_init, T_x_grad_m, T_y_grad_m)
+        # m=T^T@m0
         update_particles_imp(particles_imp, particles_init_imp, T_x, T_y)
         # calc_max_imp_particles(particles_imp)  # saved to max_speed[None]
         # print(f'1.4 max imp {i}: {max_speed[None]}')
@@ -919,25 +879,6 @@ def main(from_frame=0, testing=False):
 
         if use_total_steps:
             frame_times[i] = frame_time
-
-        # advect_u(init_u_x, init_u_y, u_x, u_y, T_x, T_y, psi_x, psi_y, dx)
-        # advect_smoke(init_smoke, smoke, psi_x, psi_y, dx)
-        # # # Begin BFECC
-        # advect_u(u_x, u_y, err_u_x, err_u_y, F_x, F_y, phi_x, phi_y, dx)
-        # advect_smoke(smoke, err_smoke, phi_x, phi_y, dx)
-        # add_fields(err_u_x, init_u_x, err_u_x, -1.) # subtract init_u_x from back_u_x
-        # add_fields(err_u_y, init_u_y, err_u_y, -1.)
-        # add_fields(err_smoke, init_smoke, err_smoke, -1.)
-        # scale_field(err_u_x, 0.5, err_u_x) # halve error
-        # scale_field(err_u_y, 0.5, err_u_y)
-        # scale_field(err_smoke, 0.5, err_smoke)
-        # advect_u(err_u_x, err_u_y, tmp_u_x, tmp_u_y, T_x, T_y, psi_x, psi_y, dx) # advect error (tmp_u_x is the advected error)
-        # advect_smoke(err_smoke, tmp_smoke, psi_x, psi_y, dx) # advect error
-        # add_fields(u_x, tmp_u_x, u_x, -1.) # subtract advected_err_x from u_x
-        # add_fields(u_y, tmp_u_y, u_y, -1.) # subtract advected_err_y from u_y
-        # add_fields(smoke, tmp_smoke, smoke, -1.)
-        #
-        # solver.Poisson(u_x, u_y)
 
         print("[Simulate] Done with step: ", i, " / substep: ", j, "\n", flush=True)
 
@@ -990,8 +931,5 @@ def main(from_frame=0, testing=False):
 
 if __name__ == '__main__':
     print("[Main] Begin")
-    if len(sys.argv) <= 1:
-        main(from_frame=from_frame)
-    else:
-        main(from_frame=from_frame, testing=testing)
+    main(from_frame=from_frame)
     print("[Main] Complete")

@@ -1,6 +1,5 @@
 # some hyperparameters
 dim = 2
-testing = False
 use_neural = False
 save_ckpt = True
 save_frame_each_step = False
