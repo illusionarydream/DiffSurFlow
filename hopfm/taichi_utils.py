@@ -1,5 +1,6 @@
 import taichi as ti
 import torch
+from tensor import *
 
 eps = 1.e-6
 data_type = ti.f32
@@ -247,6 +248,48 @@ def interp_grad_2(vf, p, dx, BL_x=0.5, BL_y=0.5):
 
     return interped, ti.Vector([partial_x, partial_y])
 
+@ti.func
+def interp_grad_hessian_2(vf, p, dx, BL_x=0.5, BL_y=0.5):
+    u_dim, v_dim = vf.shape
+
+    u, v = p / dx
+    u = u - BL_x
+    v = v - BL_y
+    s = ti.max(1., ti.min(u, u_dim - 2 - eps))
+    t = ti.max(1., ti.min(v, v_dim - 2 - eps))
+
+    # floor
+    iu, iv = ti.floor(s), ti.floor(t)
+
+    partial_x = 0.
+    partial_y = 0.
+    interped = 0.
+
+    new_C = ti.Matrix.zero(float, 2, 2)
+    hessian = ti.Matrix.zero(float, 2, 2)
+    dx2=dx**2
+
+    # loop over 16 indices
+    for i in range(-1, 3):
+        for j in range(-1, 3):
+            x_p_x_i = s - (iu + i)
+            y_p_y_i = t - (iv + j)
+            value = sample(vf, iu + i, iv + j)
+            partial_x += 1. / dx * (value * dN_2(x_p_x_i) * N_2(y_p_y_i))
+            partial_y += 1. / dx * (value * N_2(x_p_x_i) * dN_2(y_p_y_i))
+            interped += value * N_2(x_p_x_i) * N_2(y_p_y_i)
+            dpos = ti.Vector([-x_p_x_i, -y_p_y_i])
+            vector_value = ti.Vector([value, 0.0])
+            # if is_y:
+            #     vector_value = ti.Vector([0.0, value])
+            new_C += 4 * N_2(x_p_x_i) * N_2(y_p_y_i) * vector_value.outer_product(dpos) / dx
+            hessian[0,0] += 1. / dx2 * value * (d2N_2(x_p_x_i) * N_2(y_p_y_i))
+            hessian[0,1] += 1. / dx2 * value * (dN_2(x_p_x_i) * dN_2(y_p_y_i))
+            hessian[1,0] += 1. / dx2 * value * (dN_2(x_p_x_i) * dN_2(y_p_y_i))
+            hessian[1,1] += 1. / dx2 * value * (N_2(x_p_x_i) * d2N_2(y_p_y_i))
+
+    return interped, ti.Vector([partial_x, partial_y]), hessian
+
 
 @ti.func
 def interp_u_MAC_grad_backup(u_x, u_y, p, dx):
@@ -259,6 +302,12 @@ def interp_u_MAC_grad(u_x, u_y, p, dx):
     u_x_p, grad_u_x_p = interp_grad_2(u_x, p, dx, BL_x=0.0, BL_y=0.5)
     u_y_p, grad_u_y_p = interp_grad_2(u_y, p, dx, BL_x=0.5, BL_y=0.0)
     return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p])
+
+@ti.func
+def interp_u_MAC_grad_hessian(u_x, u_y, p, dx):
+    u_x_p, grad_u_x_p, hessian_u_x_p = interp_grad_hessian_2(u_x, p, dx, BL_x=0.0, BL_y=0.5)
+    u_y_p, grad_u_y_p, hessian_u_y_p = interp_grad_hessian_2(u_y, p, dx, BL_x=0.5, BL_y=0.0)
+    return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p]), Tensor2(m0=hessian_u_x_p, m1=hessian_u_y_p)
 
 @ti.func
 def interp_grad_2_imp(vf, p, dx, BL_x = 0.5, BL_y = 0.5, is_y=False):

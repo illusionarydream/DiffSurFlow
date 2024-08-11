@@ -206,7 +206,11 @@ def init_particles_imp_grad_m(particles_imp: ti.template(), particles_pos: ti.te
     for i in particles_imp:
         particles_imp[i], _, new_C_x, new_C_y = interp_u_MAC_grad_imp(u_x, u_y, particles_pos[i], dx)
         C[i] = ti.Matrix.rows([new_C_x, new_C_y])
-        
+
+@ti.kernel
+def init_particles_grad_t(grad: ti.template()):
+    for i in grad:
+        grad.gt[i]=Tensor2(m0=ti.Matrix.zero(n=2,m=2,dt=float), m1=ti.Matrix.zero(n=2,m=2,dt=float))
 
 # @ti.kernel
 # def init_particles_imp_grad_m_th(particles_imp: ti.template(), particles_pos: ti.template(),

@@ -9,6 +9,7 @@ import sys
 import shutil
 import time
 
+from tensor import *
 from mac_field import MacField
 from write_vtk import write_particle_vtk
 
@@ -113,9 +114,11 @@ cell_particles_id = ti.field(int, shape=(res_x, res_y, cell_max_particle_num))
 particle_grad_m = ti.Matrix.field(dim, dim, float, shape=particle_num)
 # C_x = ti.Vector.field(2, float, shape=particle_num) # grad m
 # C_y = ti.Vector.field(2, float, shape=particle_num) # grad m
-particle_grad_m0 = ti.Matrix.field(dim, dim, float, shape=particle_num)
+particle_grad_m_b = ti.Matrix.field(dim, dim, float, shape=particle_num)
 # init_C_x = ti.Vector.field(2, float, shape=particle_num) # grad m0
 # init_C_y = ti.Vector.field(2, float, shape=particle_num) # grad m0
+
+particle_grad=ti.Struct.field({'gt':Tensor2}, shape=particle_num)
 
 # some helper storage
 mac_grid_u_tmp=MacField(dim, res, float, float)
@@ -231,6 +234,72 @@ def RK4_T_forward(psi: ti.template(), T: ti.template(),
                 psi[i] = psi[i] + dt * 1. / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
             T[i] = T[i] - dt * 1. / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
 
+# TODO: RK4 for gradT!!
+@ti.kernel
+def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template(),
+                  u_x0: ti.template(), u_y0: ti.template(), dt: float, advect_psi: int):
+    for i in psi:
+        # if particles_active[i] == 1:
+            # first
+            u1, grad_u_at_psi, hessian_u_at_psi = interp_u_MAC_grad_hessian(u_x0, u_y0, psi[i], dx)
+            dTdt1 = T[i] @ grad_u_at_psi
+            # prepare second
+            T_one=ti.Matrix.diag(dim,1)-grad_u_at_psi*dt
+            left=mul_tm(mul_t_imk_m_mj(grad.gt[i],T_one),T_one)
+            right=mul_mt(T[i]*dt,hessian_u_at_psi)
+            dgTdt1=minus_tt(minus_tt(left,right),grad.gt[i])
+            gT1=add_tt(grad.gt[i],mul_ts(dgTdt1, 0.5))
+            psi1 = psi[i] + 0.5 * dt * u1  # advance 0.5 steps
+            T1=T[i] - 0.5 * dt * dTdt1
+
+
+            # second
+            u2, grad_u_at_psi, hessian_u_at_psi = interp_u_MAC_grad_hessian(u_x0, u_y0, psi1, dx)
+            dTdt2 = T1 @ grad_u_at_psi
+            # prepare third
+            T_one=ti.Matrix.diag(dim,1)-grad_u_at_psi*dt
+            left=mul_tm(mul_t_imk_m_mj(gT1,T_one),T_one)
+            right=mul_mt(T1*dt,hessian_u_at_psi)
+            dgTdt2=minus_tt(minus_tt(left,right),grad.gt[i])
+            gT2=add_tt(grad.gt[i],mul_ts(dgTdt2, 0.5))
+            psi_x2 = psi[i] + 0.5 * dt * u2  # advance 0.5 again
+            T2=T[i] - 0.5 * dt * dTdt2
+            
+
+            # third
+            u3, grad_u_at_psi, hessian_u_at_psi = interp_u_MAC_grad_hessian(u_x0, u_y0, psi_x2, dx)
+            dTdt3 = T2 @ grad_u_at_psi
+            
+            # prepare fourth
+            T_one=ti.Matrix.diag(dim,1)-grad_u_at_psi*dt
+            left=mul_tm(mul_t_imk_m_mj(gT2,T_one),T_one)
+            right=mul_mt(T2*dt,hessian_u_at_psi)
+            dgTdt3=minus_tt(minus_tt(left,right),grad.gt[i])
+            gT3=add_tt(grad.gt[i],mul_ts(dgTdt3, 1.0))
+            psi_x3 = psi[i] + 1.0 * dt * u3
+            T3 = T[i] - 1.0 * dt * dTdt3  # advance 1.0
+
+            # fourth
+            u4, grad_u_at_psi, hessian_u_at_psi = interp_u_MAC_grad_hessian(u_x0, u_y0, psi_x3, dx)
+            dTdt4 = T3 @ grad_u_at_psi
+
+            T_one=ti.Matrix.diag(dim,1)-grad_u_at_psi*dt
+            left=mul_tm(mul_t_imk_m_mj(gT3,T_one),T_one)
+            right=mul_mt(T3*dt,hessian_u_at_psi)
+            dgTdt4=minus_tt(minus_tt(left,right),grad.gt[i])
+            gT4=add_tt(grad.gt[i],mul_ts(dgTdt4, 1.0))
+            
+            # final advance
+            if advect_psi:
+                psi[i] = psi[i] + dt * 1. / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
+            T[i] = T[i] - dt * 1. / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
+
+            dgT=add_tt(dgTdt1,mul_ts(dgTdt2,2))
+            dgT=add_tt(dgT,mul_ts(dgTdt3,2))
+            dgT=add_tt(dgT,dgTdt4)
+            dgT=mul_ts(dgT, 1. / 6)
+            grad.gt[i] = add_tt(grad.gt[i],dgT)
+
 # u_x0, u_y0 are the initial time quantities
 # u_x1, u_y1 are the current time quantities (to be modified)
 @ti.kernel
@@ -251,6 +320,11 @@ def advect_u(u_x0: ti.template(), u_y0: ti.template(),
 def update_particles_grad_m(grad_m: ti.template(), grad_m0: ti.template(), T: ti.template()):
     for i in grad_m:
         grad_m[i] = T[i].transpose() @ (grad_m0[i] @ T[i])
+
+@ti.kernel
+def update_particles_grad_m_full(grad_m: ti.template(), grad_m0: ti.template(), T: ti.template(), m0: ti.template(), grad: ti.template()):
+    for i in grad_m:
+        grad_m[i] = T[i].transpose() @ (grad_m0[i] @ T[i]) + mul_tv(transpose_t(grad.gt[i]),m0[i])
         
 @ti.kernel
 def update_T(T_ac: ti.template(),T_ab: ti.template(),T_bc: ti.template(),):
@@ -368,7 +442,7 @@ def main(from_frame=0):
     init_particles_pos_uniform(particle_x, grid_X, res[0], particles_per_cell, dx,
                                particles_per_cell_axis, dist_between_neighbor)
     init_particles_imp_grad_m(particle_m_b, particle_x, mac_grid_u.data[0], mac_grid_u.data[1],
-                              particle_grad_m0, dx)
+                              particle_grad_m_b, dx)
     # reset_T_to_identity(T_x_grad_m, T_y_grad_m)
     particle_T_bc.fill(ti.Matrix.diag(dim,1))
     backup_particles_pos(particle_x, particle_x_tmp)
@@ -466,7 +540,10 @@ def main(from_frame=0):
         k = (i - ik) % reinit_every_grad_m
         if k == 0:
             # pfm eq19: u -> grad_m
-            init_particles_imp_grad_m(particle_m_b, particle_x, mac_grid_u.data[0], mac_grid_u.data[1],particle_grad_m0, dx)
+            init_particles_imp_grad_m(particle_m_b, particle_x, mac_grid_u.data[0], mac_grid_u.data[1],particle_grad_m_b, dx)
+
+            # reinit gradT
+            init_particles_grad_t(particle_grad)
             
             # T_bc=I
             particle_T_bc.fill(ti.Matrix.diag(dim,1))
@@ -491,9 +568,11 @@ def main(from_frame=0):
 
         # evolve grad m
         # RK4 for T_bc and x
-        RK4_T_forward(particle_x, particle_T_bc, mac_grid_u.data[0], mac_grid_u.data[1], curr_dt,1)
+        # RK4_T_forward(particle_x, particle_T_bc, mac_grid_u.data[0], mac_grid_u.data[1], curr_dt,1)
+        RK4_T_grad_forward(particle_x, particle_T_bc, particle_grad, mac_grid_u.data[0], mac_grid_u.data[1], curr_dt,1)
         # grad m= Tgradm0T
-        update_particles_grad_m(particle_grad_m, particle_grad_m0, particle_T_bc)
+        # update_particles_grad_m(particle_grad_m, particle_grad_m_b, particle_T_bc)
+        update_particles_grad_m_full(particle_grad_m, particle_grad_m_b, particle_T_bc, particle_m_b, particle_grad)
 
         # T_ac=T_ab@T_bc
         update_T(particle_T_ac, particle_T_ab, particle_T_bc)
