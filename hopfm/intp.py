@@ -97,8 +97,8 @@ class GridInterpolator:
         u, v = p / dx
         u = u - BL_x
         v = v - BL_y
-        s = ti.max(1., ti.min(u, u_dim - self.intp_order - eps))
-        t = ti.max(1., ti.min(v, v_dim - self.intp_order - eps))
+        s = ti.max(self.intp_order - 1, ti.min(u, u_dim - self.intp_order - eps))
+        t = ti.max(self.intp_order - 1, ti.min(v, v_dim - self.intp_order - eps))
 
         # floor
         iu, iv = ti.floor(s), ti.floor(t)
@@ -134,8 +134,8 @@ class GridInterpolator:
         u, v = p / dx
         u = u - BL_x
         v = v - BL_y
-        s = ti.max(1., ti.min(u, u_dim - self.intp_order - eps))
-        t = ti.max(1., ti.min(v, v_dim - self.intp_order - eps))
+        s = ti.max(self.intp_order - 1, ti.min(u, u_dim - self.intp_order - eps))
+        t = ti.max(self.intp_order - 1, ti.min(v, v_dim - self.intp_order - eps))
 
         # floor
         iu, iv = ti.floor(s), ti.floor(t)
@@ -175,8 +175,8 @@ class GridInterpolator:
         u, v = p / dx
         u = u - BL_x
         v = v - BL_y
-        s = ti.max(1., ti.min(u, u_dim-2-eps))
-        t = ti.max(1., ti.min(v, v_dim-2-eps))
+        s = ti.max(self.intp_order - 1, ti.min(u, u_dim - self.intp_order - eps))
+        t = ti.max(self.intp_order - 1, ti.min(v, v_dim - self.intp_order - eps))
 
         # floor
         iu, iv = ti.floor(s), ti.floor(t)
