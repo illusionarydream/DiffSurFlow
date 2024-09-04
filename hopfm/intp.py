@@ -91,7 +91,7 @@ class GridInterpolator:
 
 
     @ti.func
-    def interp_grad(self, vf, p, dx, BL_x=0.5, BL_y=0.5):
+    def interp_u_grad(self, vf, p, dx, BL_x=0.5, BL_y=0.5):
         u_dim, v_dim = vf.shape
 
         u, v = p / dx
@@ -128,7 +128,7 @@ class GridInterpolator:
 
 
     @ti.func
-    def interp_grad_hessian(self, vf, p, dx, BL_x=0.5, BL_y=0.5):
+    def interp_u_grad_hessian(self, vf, p, dx, BL_x=0.5, BL_y=0.5):
         u_dim, v_dim = vf.shape
 
         u, v = p / dx
@@ -167,6 +167,80 @@ class GridInterpolator:
                 hessian[1,0] += 1. / dx2 * value * (self.shape_dN(x_p_x_i) * self.shape_dN(y_p_y_i))
                 hessian[1,1] += 1. / dx2 * value * (self.shape_N(x_p_x_i) * self.shape_d2N(y_p_y_i))
         return interped, ti.Vector([partial_x, partial_y]), hessian
+
+
+    @ti.func
+    def interp_gradu_hessian(self, vf, p, dx, BL_x=0.5, BL_y=0.5, use_u=False):
+        u_dim, v_dim = vf.shape
+
+        u, v = p / dx
+        u = u - BL_x
+        v = v - BL_y
+        s = ti.max(self.intp_order - 1, ti.min(u, u_dim - self.intp_order - eps))
+        t = ti.max(self.intp_order - 1, ti.min(v, v_dim - self.intp_order - eps))
+
+        # floor
+        iu, iv = ti.floor(s), ti.floor(t)
+
+        partial_x = ti.Vector([0.0, 0.0])
+        partial_y = ti.Vector([0.0, 0.0])
+        interped = ti.Vector([0.0, 0.0])
+
+        hessian = ti.Matrix.zero(float, 2, 2)
+        dx2=dx**2
+
+        # loop over 16 indices
+        for i in range(self.shape_min, self.shape_max):
+            for j in range(self.shape_min, self.shape_max):
+                x_p_x_i = s - (iu + i)
+                y_p_y_i = t - (iv + j)
+                mat = sample(vf, iu + i, iv + j)
+                value = mat[1,:]
+                if use_u:
+                    value=mat[0,:]
+                partial_x += 1. / dx * (value * self.shape_dN(x_p_x_i) * self.shape_N(y_p_y_i))
+                partial_y += 1. / dx * (value * self.shape_N(x_p_x_i) * self.shape_dN(y_p_y_i))
+                interped += value * self.shape_N(x_p_x_i) * self.shape_N(y_p_y_i)
+                
+        return interped, ti.Matrix.cols([partial_x, partial_y])
+
+    @ti.func
+    def interp_T_grad(self, vf, p, dx, BL_x=0.5, BL_y=0.5, use_u=False):
+        u_dim, v_dim = vf.shape
+
+        u, v = p / dx
+        u = u - BL_x
+        v = v - BL_y
+        s = ti.max(self.intp_order - 1, ti.min(u, u_dim - self.intp_order - eps))
+        t = ti.max(self.intp_order - 1, ti.min(v, v_dim - self.intp_order - eps))
+
+        # floor
+        iu, iv = ti.floor(s), ti.floor(t)
+
+        partial_x = ti.Matrix([[0.0, 0.0],[0.0, 0.0]])
+        partial_y = ti.Matrix([[0.0, 0.0],[0.0, 0.0]])
+        interped = ti.Matrix([[0.0, 0.0],[0.0, 0.0]])
+
+        hessian = ti.Matrix.zero(float, 2, 2)
+        dx2=dx**2
+
+        # loop over 16 indices
+        for i in range(self.shape_min, self.shape_max):
+            for j in range(self.shape_min, self.shape_max):
+                x_p_x_i = s - (iu + i)
+                y_p_y_i = t - (iv + j)
+                value = sample(vf, iu + i, iv + j)
+                # value = mat[1,:]
+                # if use_u:
+                #     value=mat[0,:]
+                partial_x += 1. / dx * (value * self.shape_dN(x_p_x_i) * self.shape_N(y_p_y_i))
+                partial_y += 1. / dx * (value * self.shape_N(x_p_x_i) * self.shape_dN(y_p_y_i))
+                interped += value * self.shape_N(x_p_x_i) * self.shape_N(y_p_y_i)
+
+        ret=partial_x
+        if not use_u:
+            ret=partial_y
+        return interped, ret
 
     @ti.func
     def interp_grad_imp(self, vf, p, dx, BL_x = 0.5, BL_y = 0.5, is_y=False):
@@ -207,17 +281,42 @@ class GridInterpolator:
 
     @ti.func
     def interp_u_MAC_grad(self, u_x, u_y, p, dx):
-        u_x_p, grad_u_x_p = self.interp_grad(u_x, p, dx, BL_x=0.0, BL_y=0.5)
-        u_y_p, grad_u_y_p = self.interp_grad(u_y, p, dx, BL_x=0.5, BL_y=0.0)
+        u_x_p, grad_u_x_p = self.interp_u_grad(u_x, p, dx, BL_x=0.0, BL_y=0.5)
+        u_y_p, grad_u_y_p = self.interp_u_grad(u_y, p, dx, BL_x=0.5, BL_y=0.0)
         return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p])
 
 
     @ti.func
     def interp_u_MAC_grad_hessian(self, u_x, u_y, p, dx):
-        u_x_p, grad_u_x_p, hessian_u_x_p = self.interp_grad_hessian(u_x, p, dx, BL_x=0.0, BL_y=0.5)
-        u_y_p, grad_u_y_p, hessian_u_y_p = self.interp_grad_hessian(u_y, p, dx, BL_x=0.5, BL_y=0.0)
+        u_x_p, grad_u_x_p, hessian_u_x_p = self.interp_u_grad_hessian(u_x, p, dx, BL_x=0.0, BL_y=0.5)
+        u_y_p, grad_u_y_p, hessian_u_y_p = self.interp_u_grad_hessian(u_y, p, dx, BL_x=0.5, BL_y=0.0)
         return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p]), Tensor2(m0=hessian_u_x_p, m1=hessian_u_y_p)
     
+    @ti.func
+    def interp_u_MAC_grad_hessian_from_grad(self, u_x, u_y, grad_u_x, grad_u_y, p, dx):
+        u_x_p, grad_u_x_p = self.interp_u_grad(u_x, p, dx, BL_x=0.0, BL_y=0.5)
+        u_y_p, grad_u_y_p = self.interp_u_grad(u_y, p, dx, BL_x=0.5, BL_y=0.0)
+
+        _, hessian_u_x_p = self.interp_gradu_hessian(grad_u_x, p, dx, BL_x=0.0, BL_y=0.5, use_u=False)
+        _, hessian_u_y_p = self.interp_gradu_hessian(grad_u_y, p, dx, BL_x=0.5, BL_y=0.0, use_u=True)
+
+        return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p]), Tensor2(m0=hessian_u_y_p, m1=hessian_u_x_p)
+
+        # _, hessian_u_x_p = self.interp_gradu_hessian(grad_u_x, p, dx, BL_x=0.0, BL_y=0.5, use_u=True)
+        # _, hessian_u_y_p = self.interp_gradu_hessian(grad_u_y, p, dx, BL_x=0.5, BL_y=0.0, use_u=False)
+
+        # return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p]), Tensor2(m0=hessian_u_x_p, m1=hessian_u_y_p)
+
+    @ti.func
+    def interp_T_MAC_grad(self, T_x, T_y, p, dx):
+        _, grad_T_x = self.interp_T_grad(T_x, p, dx, BL_x=0.0, BL_y=0.5, use_u=True)
+        _, grad_T_y = self.interp_T_grad(T_y, p, dx, BL_x=0.5, BL_y=0.0, use_u=False)
+
+        tmp=Tensor2(grad_T_x, grad_T_y)
+        tmp=tensor_kij_ijk(tmp)
+
+        return tmp
+
     @ti.func
     def interp_u_MAC_grad_imp(self, u_x, u_y, p, dx):
         u_x_p, grad_u_x_p, C_x = self.interp_grad_imp(u_x, p, dx, BL_x = 0.0, BL_y = 0.5, is_y=False)

@@ -167,3 +167,15 @@ def mul_t_ijk_v_jj(T,V):
                 for m in ti.static(range(dim)):
                     _result[i][j,k]+=_T[i][m,k]*V[m]*V[j]
     return Tensor2(m0=_result[0],m1=_result[1])
+
+@ti.func
+def tensor_kij_ijk(T):
+    
+    _T=[T.m0, T.m1]
+    _result=[ti.Matrix.zero(n=dim,m=dim,dt=real), ti.Matrix.zero(n=dim,m=dim,dt=real)]
+
+    for i in ti.static(range(dim)):
+        for j in ti.static(range(dim)):
+            for k in ti.static(range(dim)):
+                _result[i][j,k]=_T[k][i,j]
+    return Tensor2(m0=_result[0],m1=_result[1])

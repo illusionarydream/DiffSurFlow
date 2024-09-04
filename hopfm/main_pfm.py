@@ -35,8 +35,9 @@ if dim==3:
     vecr = ti.math.vec3
     matr = ti.math.mat3
 
-grid_intp=GridInterpolator(dim=dim, intp_order=3)
-use_grad_T=False
+grid_intp=GridInterpolator(dim=dim, intp_order=2)
+use_grad_T=True
+use_grad_T_add_E=True
 
 # uniform distribute particles
 particles_per_cell_axis = int(ti.sqrt(particles_per_cell))
@@ -78,6 +79,8 @@ mac_grid_p2g_weight=MacField(dim, res, float, float)
 grid_u = ti.Vector.field(dim, float, shape=res) # velocity for visualization
 grid_w = ti.field(float, shape=res) # vorticity for visualization
 mac_grid_u=MacField(dim, res, float, float)
+mac_grid_grad_u=MacField(dim, res, matr, float)
+mac_grid_tmp_T=MacField(dim, res, matr, float)
 # u_x = ti.field(float, shape=(res_x + 1, res_y)) # MAC grid
 # u_y = ti.field(float, shape=(res_x, res_y + 1)) # MAC grid
 
@@ -311,14 +314,79 @@ def RK4_T_forward(psi: ti.template(), T: ti.template(),
                 psi[i] = psi[i] + dt * 1. / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
             T[i] = T[i] - dt * 1. / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
 
+@ti.kernel
+def update_grid_grad_u(grad_u_x:ti.template(),grad_u_y:ti.template(),
+                        u_x0: ti.template(), u_y0: ti.template(), dx: float):
+    for i,j in grad_u_x:
+        x=ti.Vector([i, j + 0.5]) * dx # same position as u_x
+        u, grad_u = grid_intp.interp_u_MAC_grad(u_x0, u_y0, x, dx)
+        grad_u_x[i,j] = grad_u
+    
+    for i,j in grad_u_y:
+        x=ti.Vector([i + 0.5, j]) * dx # same position as u_y
+        u, grad_u = grid_intp.interp_u_MAC_grad(u_x0, u_y0, x, dx)
+        grad_u_y[i,j] = grad_u
+
+@ti.kernel
+def P2G_T(T: ti.template(), x: ti.template(), T_x: ti.template(), T_y: ti.template(),
+        p2g_weight_x: ti.template(), p2g_weight_y: ti.template()):
+    
+    T_x.fill(0.0)
+    T_y.fill(0.0)
+    p2g_weight_x.fill(0.0)
+    p2g_weight_y.fill(0.0)
+
+    for i in T:
+        pos = x[i] / dx
+        base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 1))
+        for offset in ti.static(ti.grouped(ti.ndrange(*((grid_intp.shape_min, grid_intp.shape_max),) * dim))):
+            face_id = base_face_id + offset
+            if 0 <= face_id[0] <= res_x and 0 <= face_id[1] < res_y:
+                weight = grid_intp.shape_N(pos[0] - face_id[0]) * grid_intp.shape_N(pos[1] - face_id[1] - 0.5)
+                dpos = ti.Vector([face_id[0] - pos[0], face_id[1] + 0.5 - pos[1]]) * dx
+                p2g_weight_x[face_id] += weight
+                T_x[face_id] += (T[i]) * weight
+
+
+        # vertical impulse
+        # base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 1)) + ti.Vector.unit(dim, 1)
+        base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 0))
+        for offset in ti.static(ti.grouped(ti.ndrange(*((grid_intp.shape_min, grid_intp.shape_max),) * dim))):
+            face_id = base_face_id + offset
+            if 0 <= face_id[0] < res_x and 0 <= face_id[1] <= res_y:
+                weight = grid_intp.shape_N(pos[0] - face_id[0] - 0.5) * grid_intp.shape_N(pos[1] - face_id[1])
+                dpos = ti.Vector([face_id[0] + 0.5 - pos[0], face_id[1] - pos[1]]) * dx
+                p2g_weight_y[face_id] += weight
+                T_y[face_id] += (T[i]) * weight
+
+    min_weight_x[None]=1e6
+    max_weight_x[None]=0
+    for I in ti.grouped(p2g_weight_x):
+        if p2g_weight_x[I] > 0:
+            scale = 1. / p2g_weight_x[I]
+            T_x[I] *= scale
+
+    min_weight_y[None]=1e6
+    max_weight_y[None]=0
+    for I in ti.grouped(p2g_weight_y):
+        if p2g_weight_y[I] > 0:
+            scale = 1. / p2g_weight_y[I]
+            T_y[I] *= scale
+
+@ti.kernel
+def G2P_grad_T(grad: ti.template(), x: ti.template(), T_x: ti.template(), T_y: ti.template()):
+    for i in grad.gt:
+        grad.gt[i]=grid_intp.interp_T_MAC_grad(T_x,T_y,x[i],dx)
+    
+
 # TODO: RK4 for gradT!!
 @ti.kernel
 def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template(),
-                  u_x0: ti.template(), u_y0: ti.template(), dt: float, advect_psi: int):
+                  u_x0: ti.template(), u_y0: ti.template(), grad_u_x0: ti.template(), grad_u_y0: ti.template(), dt: float, advect_psi: int):
     for i in psi:
         # if particles_active[i] == 1:
             # first
-            u1, grad_u_at_psi1, hessian_u_at_psi1 = grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi[i], dx)
+            u1, grad_u_at_psi1, hessian_u_at_psi1 = grid_intp.interp_u_MAC_grad_hessian_from_grad(u_x0, u_y0, grad_u_x0, grad_u_y0, psi[i], dx)
             dTdt1 = T[i] @ grad_u_at_psi1
             # prepare second
             A=mul_t_imk_m_mj(grad.gt[i],grad_u_at_psi1)
@@ -330,12 +398,12 @@ def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template()
             psi1 = psi[i] + 0.5 * dt * u1  # advance 0.5 steps
             T1=T[i] - 0.5 * dt * dTdt1
 
-            # dgTdtdt=mul_tm(mul_t_imk_m_mj(grad.gt[i],grad_u_at_psi1),grad_u_at_psi1)
+            E1=mul_tm(mul_t_imk_m_mj(grad.gt[i],grad_u_at_psi1),grad_u_at_psi1)
             # dgTdtdt = mul_ts(dgTdtdt, -0.5 * dt)
             # # dgTdt1=add_tt(dgTdt1,dgTdtdt)
 
             # second
-            u2, grad_u_at_psi2, hessian_u_at_psi2 = grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi1, dx)
+            u2, grad_u_at_psi2, hessian_u_at_psi2 = grid_intp.interp_u_MAC_grad_hessian_from_grad(u_x0, u_y0, grad_u_x0, grad_u_y0, psi1, dx)
             dTdt2 = T1 @ grad_u_at_psi2
             # prepare third
             A=mul_t_imk_m_mj(gT1,grad_u_at_psi2)
@@ -349,12 +417,12 @@ def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template()
             psi_x2 = psi[i] + 0.5 * dt * u2  # advance 0.5 again
             T2=T[i] - 0.5 * dt * dTdt2
 
-            # dgTdtdt=mul_tm(mul_t_imk_m_mj(gT1,grad_u_at_psi2),grad_u_at_psi2)
+            E2=mul_tm(mul_t_imk_m_mj(gT1,grad_u_at_psi2),grad_u_at_psi2)
             # dgTdtdt = mul_ts(dgTdtdt, -0.5 * dt)
             # # dgTdt2=add_tt(dgTdt2,dgTdtdt)
 
             # third
-            u3, grad_u_at_psi3, hessian_u_at_psi3 = grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi_x2, dx)
+            u3, grad_u_at_psi3, hessian_u_at_psi3 = grid_intp.interp_u_MAC_grad_hessian_from_grad(u_x0, u_y0, grad_u_x0, grad_u_y0, psi_x2, dx)
             dTdt3 = T2 @ grad_u_at_psi3
             
             # prepare fourth
@@ -369,12 +437,12 @@ def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template()
             psi_x3 = psi[i] + 1.0 * dt * u3
             T3 = T[i] - 1.0 * dt * dTdt3  # advance 1.0
 
-            # dgTdtdt=mul_tm(mul_t_imk_m_mj(gT2,grad_u_at_psi3),grad_u_at_psi3)
+            E3=mul_tm(mul_t_imk_m_mj(gT2,grad_u_at_psi3),grad_u_at_psi3)
             # dgTdtdt = mul_ts(dgTdtdt, -1.0 * dt)
             # # dgTdt3=add_tt(dgTdt3,dgTdtdt)
 
             # fourth
-            u4, grad_u_at_psi4, hessian_u_at_psi4 = grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi_x3, dx)
+            u4, grad_u_at_psi4, hessian_u_at_psi4 = grid_intp.interp_u_MAC_grad_hessian_from_grad(u_x0, u_y0, grad_u_x0, grad_u_y0, psi_x3, dx)
             dTdt4 = T3 @ grad_u_at_psi4
 
             A=mul_t_imk_m_mj(gT3,grad_u_at_psi4)
@@ -384,7 +452,7 @@ def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template()
 
             # dgTdt4=add_tt(dgTdt4,dgTdtdt)
 
-            # dgTdtdt=mul_tm(mul_t_imk_m_mj(gT3,grad_u_at_psi4),grad_u_at_psi4)
+            E4=mul_tm(mul_t_imk_m_mj(gT3,grad_u_at_psi4),grad_u_at_psi4)
             # dgTdtdt = mul_ts(dgTdtdt, -1.0 * dt)
             # # dgTdt4=add_tt(dgTdt4,dgTdtdt)
             
@@ -392,30 +460,41 @@ def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template()
             if advect_psi:
                 psi[i] = psi[i] + dt * 1. / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
             
-            grad_u=(grad_u_at_psi1+grad_u_at_psi2*2+grad_u_at_psi3*2+grad_u_at_psi4)/6.0
-
+            # grad_u=(grad_u_at_psi1+grad_u_at_psi2*2+grad_u_at_psi3*2+grad_u_at_psi4)/6.0
+            # hessian_u=add_tt(hessian_u_at_psi1,mul_ts(hessian_u_at_psi2, 2))
+            # hessian_u=add_tt(hessian_u,mul_ts(hessian_u_at_psi3, 2))
+            # hessian_u=add_tt(hessian_u,hessian_u_at_psi4)
+            # hessian_u=mul_ts(hessian_u,1. / 6)
+            # old_T=T[i]
 
             T[i] = T[i] - dt * 1. / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
 
 
             grad_T = grad.gt[i]
 
+            # rk4
             dgTdt = add_tt(dgTdt1,mul_ts(dgTdt2, 2))
             dgTdt = add_tt(dgTdt,mul_ts(dgTdt3, 2))
             dgTdt = add_tt(dgTdt,dgTdt4)
             dgTdt = mul_ts(dgTdt, - dt * 1. / 6)
             grad.gt[i] = add_tt(grad.gt[i], dgTdt)
 
-            # dgTdt2=mul_tm(grad_T,grad_u)
-            # dgTdt2=mul_t_imk_m_mj(dgTdt2,grad_u)
-            # dgTdt2 = mul_ts(dgTdt2, 0.5 * dt*dt)
-            # grad.gt[i] = add_tt(grad.gt[i], dgTdt2)
+            # add E
+            if ti.static(use_grad_T_add_E):
+                Edt = add_tt(E1,mul_ts(E2, 2))
+                Edt = add_tt(Edt,mul_ts(E3, 2))
+                Edt = add_tt(Edt,E4)
+                Edt = mul_ts(Edt, + dt * dt * 1. / 12)
+                grad.gt[i] = add_tt(grad.gt[i], Edt)
 
-            # dgT=add_tt(dgTdt1,mul_ts(dgTdt2, 2))
-            # dgT=add_tt(dgT,mul_ts(dgTdt3, 2))
-            # dgT=add_tt(dgT,dgTdt4)
-            # dgT=mul_ts(dgT, - dt * 1. / 6)
-            # grad.gt[i] = add_tt(grad.gt[i],dgT)
+            # rk4 for grad_u and hessian_u, less accuracy
+            # A=mul_t_imk_m_mj(grad_T,grad_u_at_psi1)
+            # B=mul_tm(grad_T,grad_u_at_psi1)
+            # C=mul_mt(old_T,hessian_u_at_psi1)
+            # dgT=add_tt(C,add_tt(A,B))
+            # dgT=mul_ts(dgT, - dt)
+            # grad.gt[i] = add_tt(grad_T,dgT)
+
 
 # u_x0, u_y0 are the initial time quantities
 # u_x1, u_y1 are the current time quantities (to be modified)
@@ -462,6 +541,11 @@ def update_particles_imp(m: ti.template(), m0: ti.template(),
 def backup_particles_pos(particles_pos: ti.template(), particles_pos_backup: ti.template()):
     for i in particles_pos:
         particles_pos_backup[i] = particles_pos[i]
+
+min_weight_x = ti.field(float, shape=())
+max_weight_x = ti.field(float, shape=())
+min_weight_y = ti.field(float, shape=())
+max_weight_y = ti.field(float, shape=())
 
 @ti.kernel
 def P2G(m: ti.template(), x: ti.template(), u_x: ti.template(), u_y: ti.template(),
@@ -590,7 +674,7 @@ def main(from_frame=0):
     if save_ckpt:
         np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(from_frame)), mac_grid_u.data[0].to_numpy())
         np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(from_frame)), mac_grid_u.data[1].to_numpy())
-        np.save(os.path.join(ckptdir, "smoke_numpy_" + str(from_frame)), smoke.to_numpy())
+        # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(from_frame)), smoke.to_numpy())
 
     sub_t = 0.  # the time since last reinit
     frame_idx = from_frame
@@ -695,7 +779,12 @@ def main(from_frame=0):
         # evolve grad m
         # RK4 for T_bc and x
         # RK4_T_forward(particle_x, particle_T_bc, mac_grid_u.data[0], mac_grid_u.data[1], curr_dt,1)
-        RK4_T_grad_forward(particle_x, particle_T_bc, particle_grad, mac_grid_u.data[0], mac_grid_u.data[1], curr_dt,1)
+        update_grid_grad_u(mac_grid_grad_u.data[0],mac_grid_grad_u.data[1],mac_grid_u.data[0], mac_grid_u.data[1], dx)
+        RK4_T_grad_forward(particle_x, particle_T_bc, particle_grad, mac_grid_u.data[0], mac_grid_u.data[1],mac_grid_grad_u.data[0], mac_grid_grad_u.data[1], curr_dt,1)
+        
+        # P2G_T(particle_T_bc, particle_x, mac_grid_tmp_T.data[0], mac_grid_tmp_T.data[1], mac_grid_p2g_weight.data[0], mac_grid_p2g_weight.data[1])
+        # G2P_grad_T(particle_grad, particle_x, mac_grid_tmp_T.data[0], mac_grid_tmp_T.data[1])
+        
         # grad m= Tgradm0T
         # update_particles_grad_m(particle_grad_m, particle_grad_m_b, particle_T_bc)
         update_particles_grad_m_full(particle_grad_m, particle_grad_m_b, particle_T_bc, particle_m_b, particle_grad)
@@ -750,7 +839,7 @@ def main(from_frame=0):
             if frame_idx % ckpt_every == 0 and save_ckpt:
                 np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(frame_idx)), mac_grid_u.data[0].to_numpy())
                 np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(frame_idx)), mac_grid_u.data[1].to_numpy())
-                np.save(os.path.join(ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
+                # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
 
             print("\n[Simulate] Finished frame: ", frame_idx, " in ", i - last_output_substep, "substeps \n\n")
             last_output_substep = i
