@@ -1,0 +1,48 @@
+import taichi as ti
+
+@ti.func
+def angular_vel_func(r, rad, strength):
+    r = r + 1e-6
+    linear_vel = strength * 1./r * (1.-ti.exp(-(r**2)/(rad**2)))
+    return 1./r * linear_vel
+
+@ti.kernel
+def stripe_func(qf: ti.template(), pf: ti.template(), x_start: float, x_end: float):
+    for i, j in qf:
+        if x_start <= pf[i,j].x <= x_end and 0.15 <= pf[i,j].y <= 0.85:
+            qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
+        else:
+            qf[i, j] = ti.Vector([1.0, 1.0, 1.0])
+
+@ti.kernel
+def leapfrog_vel_func(vf: ti.template(), pf: ti.template()):
+    c1 = ti.Vector([0.25, 0.62])
+    c2 = ti.Vector([0.25, 0.38])
+    c3 = ti.Vector([0.25, 0.74])
+    c4 = ti.Vector([0.25, 0.26])
+    cs = [c1, c2, c3, c4]
+    w1 = -0.5
+    w2 = 0.5
+    w3 = -0.5
+    w4 = 0.5
+    for i, j in vf:
+        # c1
+        p = pf[i, j] - c1
+        r = ti.sqrt(p.x * p.x + p.y * p.y)
+        addition = angular_vel_func(r, 0.02, -0.01) * w1 * ti.Vector([-p.y, p.x])
+        vf[i, j] = addition
+        # c2
+        p = pf[i, j] - c2
+        r = ti.sqrt(p.x * p.x + p.y * p.y)
+        addition = angular_vel_func(r, 0.02, -0.01) * w2 * ti.Vector([-p.y, p.x])
+        vf[i, j] += addition
+        # c3
+        p = pf[i, j] - c3
+        r = ti.sqrt(p.x * p.x + p.y * p.y)
+        addition = angular_vel_func(r, 0.02, -0.01) * w3 * ti.Vector([-p.y, p.x])
+        vf[i, j] += addition
+        # c4
+        p = pf[i, j] - c4
+        r = ti.sqrt(p.x * p.x + p.y * p.y)
+        addition = angular_vel_func(r, 0.02, -0.01) * w4 * ti.Vector([-p.y, p.x])
+        vf[i, j] += addition

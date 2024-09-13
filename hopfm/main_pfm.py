@@ -8,6 +8,8 @@ import sys
 import shutil
 import time
 
+import init_func
+
 from pfm_particle import PfmParticle
 from pfm_grid import PfmGrid
 
@@ -76,52 +78,7 @@ tmp_smoke = ti.Vector.field(3, float, shape=res)
 err_smoke = ti.Vector.field(3, float, shape=res)
 
 # vortex velocity field
-@ti.func
-def angular_vel_func(r, rad, strength):
-    r = r + 1e-6
-    linear_vel = strength * 1./r * (1.-ti.exp(-(r**2)/(rad**2)))
-    return 1./r * linear_vel
 
-@ti.kernel
-def stripe_func(qf: ti.template(), pf: ti.template(), x_start: float, x_end: float):
-    for i, j in qf:
-        if x_start <= pf[i,j].x <= x_end and 0.15 <= pf[i,j].y <= 0.85:
-            qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
-        else:
-            qf[i, j] = ti.Vector([1.0, 1.0, 1.0])
-
-@ti.kernel
-def leapfrog_vel_func(vf: ti.template(), pf: ti.template()):
-    c1 = ti.Vector([0.25, 0.62])
-    c2 = ti.Vector([0.25, 0.38])
-    c3 = ti.Vector([0.25, 0.74])
-    c4 = ti.Vector([0.25, 0.26])
-    cs = [c1, c2, c3, c4]
-    w1 = -0.5
-    w2 = 0.5
-    w3 = -0.5
-    w4 = 0.5
-    for i, j in vf:
-        # c1
-        p = pf[i, j] - c1
-        r = ti.sqrt(p.x * p.x + p.y * p.y)
-        addition = angular_vel_func(r, 0.02, -0.01) * w1 * ti.Vector([-p.y, p.x])
-        vf[i, j] = addition
-        # c2
-        p = pf[i, j] - c2
-        r = ti.sqrt(p.x * p.x + p.y * p.y)
-        addition = angular_vel_func(r, 0.02, -0.01) * w2 * ti.Vector([-p.y, p.x])
-        vf[i, j] += addition
-        # c3
-        p = pf[i, j] - c3
-        r = ti.sqrt(p.x * p.x + p.y * p.y)
-        addition = angular_vel_func(r, 0.02, -0.01) * w3 * ti.Vector([-p.y, p.x])
-        vf[i, j] += addition
-        # c4
-        p = pf[i, j] - c4
-        r = ti.sqrt(p.x * p.x + p.y * p.y)
-        addition = angular_vel_func(r, 0.02, -0.01) * w4 * ti.Vector([-p.y, p.x])
-        vf[i, j] += addition
 
 @ti.kernel
 def init_particles_pos_uniform(particles_pos: ti.template(), X: ti.template(),
@@ -543,11 +500,11 @@ def P2G(m: ti.template(), grad_m: ti.template(), x: ti.template(), u_x: ti.templ
 def init_scene():
     # initial condition
     if from_frame <= 0:
-        leapfrog_vel_func(grid_u, pfm_grid.X)  # set init_m
+        init_func.leapfrog_vel_func(grid_u, pfm_grid.X)  # set init_m
         split_central_vector(grid_u, pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1])
         solver.Poisson(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1])
         # initialize smoke
-        stripe_func(smoke, pfm_grid.X, 0.25, 0.48)
+        init_func.stripe_func(smoke, pfm_grid.X, 0.25, 0.48)
     else:
         pfm_grid.mac_u.data[0].from_numpy(np.load(os.path.join(ckptdir, "vel_x_numpy_" + str(from_frame) + ".npy")))
         pfm_grid.mac_u.data[1].from_numpy(np.load(os.path.join(ckptdir, "vel_y_numpy_" + str(from_frame) + ".npy")))
@@ -673,25 +630,7 @@ def main(from_frame=0):
     shutil.copyfile('./hyperparameters.py', f'{logsdir}/hyperparameters.py')
 
     init_scene()
-
-    # for visualization frame 0
-    # get_central_vector(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], grid_u)
-    # curl(grid_u, grid_w, dx)
-    # w_numpy = grid_w.to_numpy()
-    # w_max = max(np.abs(w_numpy.max()), np.abs(w_numpy.min()))
-    # w_min = -1 * w_max
-    # write_field(w_numpy, vortdir, from_frame, pfm_particle.x.to_numpy() / dx, vmin=w_min,
-    #             vmax=w_max,
-    #             plot_particles=plot_particles, dpi=dpi_vor)
-    # write_particles(w_numpy, particles_dir, from_frame, particle_x.to_numpy() / dx, vmin=w_min, vmax=w_max)
-    # write_image(smoke.to_numpy(), smokedir, from_frame)
-
-    # if save_ckpt:
-    #     np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(from_frame)), pfm_grid.mac_u.data[0].to_numpy())
-    #     np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(from_frame)), pfm_grid.mac_u.data[1].to_numpy())
-        # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(from_frame)), smoke.to_numpy())
-
-
+    
     sub_t = 0.  # the time since last reinit
     frame_idx = from_frame
     last_output_substep = 0
@@ -704,13 +643,6 @@ def main(from_frame=0):
     w_numpy = grid_w.to_numpy()
     w_max = max(np.abs(w_numpy.max()), np.abs(w_numpy.min()))
     w_min = -1 * w_max
-
-    # u_x_np = pfm_grid.mac_u.data[0].to_numpy()
-    # u_y_np = pfm_grid.mac_u.data[1].to_numpy()
-    # energy = np.sum(u_x_np ** 2) / ((res[0] + 1) * res[1]) + np.sum(u_y_np ** 2) / (res[0] * (res[1] + 1))
-    # frame_energy[frame_idx] = energy
-    # print(f'energy of frame {frame_idx} is {energy}')
-    get_central_vector(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], grid_u)
 
     frame_energy = np.zeros(total_frames + 1)
     output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy)
@@ -743,7 +675,7 @@ def main(from_frame=0):
                 print(f'Visualize time {sub_t}/{visualize_dt}')
                 output_frame = False
 
-        # reinitialize flow map if j == 0:
+        # reinitialize long flow map if j == 0:
         if j == 0:
             print("[Simulate] Reinitializing the flow map for the: ", num_reinits, " time!")
             reinit_long_map()
@@ -752,6 +684,7 @@ def main(from_frame=0):
             print(f'reinit long-distance mapping at step {i}')
 
         k = (i - ik) % reinit_every_grad_m
+        # reinitialize short flow map
         if k == 0:
             reinit_short_map()
             print(f'reinit short-distance mapping at step {i}')
