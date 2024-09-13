@@ -1,26 +1,28 @@
 # some hyperparameters
 dim = 2
-use_neural = False
+# use_neural = False
 save_ckpt = True
 save_frame_each_step = False
-use_BFECC = False
+# use_BFECC = False
 use_midpoint_vel = True
 use_APIC = True
-forward_update_T = True
+# forward_update_T = True
 plot_particles = False
-use_reseed_particles = False
-reinit_particle_pos = True
+# use_reseed_particles = False
+# reinit_particle_pos = True
+use_grad_T=False
+
 dpi_vor = 512 if plot_particles else 512 // 8
 
 # encoder hyperparameters
-min_res = (128, 32)
-num_levels = 4
-feat_dim = 2
-activate_threshold = 0.03
+# min_res = (128, 32)
+# num_levels = 4
+# feat_dim = 2
+# activate_threshold = 0.03
 # neural buffer hyperparameters
-N_iters = 2000
-N_batch = 40000 #25000
-success_threshold = 3.e-8
+# N_iters = 2000
+# N_batch = 40000 #25000
+# success_threshold = 3.e-8
 # simulation hyperparameters
 res_x = 1024
 res_y = 256
@@ -44,5 +46,8 @@ min_particles_per_cell_ratio = 1
 min_particles_per_cell = int(particles_per_cell * min_particles_per_cell_ratio)
 max_particles_per_cell_ratio = 1.6
 max_particles_per_cell = int(particles_per_cell * max_particles_per_cell_ratio)
+
+particles_per_cell_axis = int(particles_per_cell**(1./dim))
+print(particles_per_cell_axis)
 
 max_delete_particle_try_num = 100000
