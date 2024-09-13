@@ -583,6 +583,68 @@ def reinit_long_map():
     reset_to_identity(pfm_particle.psi, pfm_particle.T_ac)
     pfm_particle.T_ab.fill(ti.Matrix.diag(dim,1))
 
+def advance_velocity(dt):
+    if use_midpoint_vel:
+        reset_to_identity_grid()
+        RK4_grid(pfm_grid.mac_psi.data[0], pfm_grid.mac_T.data[0], pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], 0.5 * dt)
+        RK4_grid(pfm_grid.mac_psi.data[1], pfm_grid.mac_T.data[1], pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], 0.5 * dt)
+        copy_to(pfm_grid.mac_u.data[0], pfm_grid.mac_u_tmp.data[0])
+        copy_to(pfm_grid.mac_u.data[1], pfm_grid.mac_u_tmp.data[1])
+        advect_u(pfm_grid.mac_u_tmp.data[0], pfm_grid.mac_u_tmp.data[1], pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], pfm_grid.mac_T.data[0], pfm_grid.mac_T.data[1], pfm_grid.mac_psi.data[0], pfm_grid.mac_psi.data[1], dx)
+        solver.Poisson(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1])
+    
+
+    # advect x,m,T,gradT
+    update_grid_grad_u(pfm_grid.mac_grad_u.data[0],pfm_grid.mac_grad_u.data[1],pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], dx) # update grad u on grid
+    RK4_T_grad_forward(pfm_particle.x, pfm_particle.T_bc, pfm_particle.grad, pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1],pfm_grid.mac_grad_u.data[0], pfm_grid.mac_grad_u.data[1], dt,1)
+
+    # update grad m=Tm0T
+    update_particles_grad_m(pfm_particle.grad_m, pfm_particle.grad_m_b, pfm_particle.T_bc, pfm_particle.m_b, pfm_particle.grad)
+
+    # T_ac=T_ab@T_bc
+    update_T(pfm_particle.T_ac, pfm_particle.T_ab, pfm_particle.T_bc)
+    # m=T^T@m0
+    update_particles_imp(pfm_particle.m, pfm_particle.m_a, pfm_particle.T_ac)
+
+
+    P2G(pfm_particle.m, pfm_particle.grad_m, pfm_particle.x, pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], pfm_particle.psi, pfm_grid.mac_psi.data[0], pfm_grid.mac_psi.data[1], pfm_grid.mac_p2g_weight.data[0], pfm_grid.mac_p2g_weight.data[1])
+    solver.Poisson(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1])
+
+def output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy):
+    # for visualization
+    get_central_vector(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], grid_u)
+    u_x_np = pfm_grid.mac_u.data[0].to_numpy()
+    u_y_np = pfm_grid.mac_u.data[1].to_numpy()
+    energy = np.sum(u_x_np ** 2) / ((res[0] + 1) * res[1]) + np.sum(u_y_np ** 2) / (res[0] * (res[1] + 1))
+    frame_energy[frame_idx] = energy
+    # energy_dir = 'energy'
+    # energy_dir = os.path.join(logsdir, energy_dir)
+    # os.makedirs(f'{energy_dir}', exist_ok=True)
+    np.save(f'{energy_dir}/energy.npy', frame_energy)
+    print(f'energy of frame {frame_idx} is {energy}')
+    # write_image(levels_display[..., np.newaxis], levelsdir, frame_idx)
+    curl(grid_u, grid_w, dx)
+    w_numpy = grid_w.to_numpy()
+    
+    write_field(w_numpy, vortdir, frame_idx, pfm_particle.x.to_numpy() / dx, vmin=w_min, vmax=w_max,
+                plot_particles=plot_particles, dpi=dpi_vor)
+    # write_particles(w_numpy, particles_dir, frame_idx, particles_pos.to_numpy() / dx, vmin=w_min, vmax=w_max)
+    # write_image(smoke.to_numpy(), smokedir, frame_idx)
+
+    # write_particle_vtk(particles_pos,\
+    #     {'num':current_particle_num[0],'m':particles_imp, 'm0':particles_init_imp, \
+    #     'Tx':T_x, 'Ty':T_y, \
+    #     'T_x_grad_m':T_x_grad_m, 'T_y_grad_m':T_y_grad_m, \
+    #     'gmx':C_x, 'gmy':C_y},\
+    #     os.path.join(particles_dir, 'pts.{:04d}'.format(frame_idx)))
+
+    if frame_idx % ckpt_every == 0 and save_ckpt:
+        np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(frame_idx)), pfm_grid.mac_u.data[0].to_numpy())
+        np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(frame_idx)), pfm_grid.mac_u.data[1].to_numpy())
+        # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
+
+
+
 # main function
 def main(from_frame=0):
     from_frame = max(0, from_frame)
@@ -604,71 +666,62 @@ def main(from_frame=0):
     particles_dir = 'particles'
     particles_dir = os.path.join(logsdir, particles_dir)
     os.makedirs(particles_dir, exist_ok=True)
+    energy_dir = 'energy'
+    energy_dir = os.path.join(logsdir, energy_dir)
+    os.makedirs(f'{energy_dir}', exist_ok=True)
 
     shutil.copyfile('./hyperparameters.py', f'{logsdir}/hyperparameters.py')
 
     init_scene()
-    # # initial condition
-    # if from_frame <= 0:
-    #     leapfrog_vel_func(grid_u, pfm_grid.X)  # set init_m
-    #     split_central_vector(grid_u, pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1])
-    #     solver.Poisson(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1])
-    #     # initialize smoke
-    #     stripe_func(smoke, pfm_grid.X, 0.25, 0.48)
-    # else:
-    #     pfm_grid.mac_u.data[0].from_numpy(np.load(os.path.join(ckptdir, "vel_x_numpy_" + str(from_frame) + ".npy")))
-    #     pfm_grid.mac_u.data[1].from_numpy(np.load(os.path.join(ckptdir, "vel_y_numpy_" + str(from_frame) + ".npy")))
-    #     smoke.from_numpy(np.load(os.path.join(ckptdir, "smoke_numpy_" + str(from_frame) + ".npy")))
 
-    # # active_init_particles(particles_active, initial_particle_num)
-    # init_particles_pos_uniform(pfm_particle.x, pfm_grid.X, res[0], particles_per_cell, dx,
-    #                            particles_per_cell_axis, dist_between_neighbor)
-    # init_particles_imp_grad_m(pfm_particle.m_b, pfm_particle.x, pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1],
-    #                           pfm_particle.grad_m_b, dx)
-    # # reset_T_to_identity(T_x_grad_m, T_y_grad_m)
-    # pfm_particle.T_bc.fill(ti.Matrix.diag(dim,1))
-    # backup_particles_pos(pfm_particle.x, pfm_particle.x_tmp)
-    # init_particles_imp(pfm_particle.m, pfm_particle.m_a, pfm_particle.x, pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], dx)
-
-    # for visualization
-    get_central_vector(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], grid_u)
-    curl(grid_u, grid_w, dx)
-    w_numpy = grid_w.to_numpy()
-    w_max = max(np.abs(w_numpy.max()), np.abs(w_numpy.min()))
-    w_min = -1 * w_max
-    write_field(w_numpy, vortdir, from_frame, pfm_particle.x.to_numpy() / dx, vmin=w_min,
-                vmax=w_max,
-                plot_particles=plot_particles, dpi=dpi_vor)
+    # for visualization frame 0
+    # get_central_vector(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], grid_u)
+    # curl(grid_u, grid_w, dx)
+    # w_numpy = grid_w.to_numpy()
+    # w_max = max(np.abs(w_numpy.max()), np.abs(w_numpy.min()))
+    # w_min = -1 * w_max
+    # write_field(w_numpy, vortdir, from_frame, pfm_particle.x.to_numpy() / dx, vmin=w_min,
+    #             vmax=w_max,
+    #             plot_particles=plot_particles, dpi=dpi_vor)
     # write_particles(w_numpy, particles_dir, from_frame, particle_x.to_numpy() / dx, vmin=w_min, vmax=w_max)
-    write_image(smoke.to_numpy(), smokedir, from_frame)
+    # write_image(smoke.to_numpy(), smokedir, from_frame)
 
-    if save_ckpt:
-        np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(from_frame)), pfm_grid.mac_u.data[0].to_numpy())
-        np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(from_frame)), pfm_grid.mac_u.data[1].to_numpy())
+    # if save_ckpt:
+    #     np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(from_frame)), pfm_grid.mac_u.data[0].to_numpy())
+    #     np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(from_frame)), pfm_grid.mac_u.data[1].to_numpy())
         # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(from_frame)), smoke.to_numpy())
+
 
     sub_t = 0.  # the time since last reinit
     frame_idx = from_frame
     last_output_substep = 0
     num_reinits = 0  # number of reinitializations already performed
-    i = -1
+    i = 0
     ik = 0
 
     frame_times = np.zeros(total_steps)
+    curl(grid_u, grid_w, dx)
+    w_numpy = grid_w.to_numpy()
+    w_max = max(np.abs(w_numpy.max()), np.abs(w_numpy.min()))
+    w_min = -1 * w_max
+
+    # u_x_np = pfm_grid.mac_u.data[0].to_numpy()
+    # u_y_np = pfm_grid.mac_u.data[1].to_numpy()
+    # energy = np.sum(u_x_np ** 2) / ((res[0] + 1) * res[1]) + np.sum(u_y_np ** 2) / (res[0] * (res[1] + 1))
+    # frame_energy[frame_idx] = energy
+    # print(f'energy of frame {frame_idx} is {energy}')
+    get_central_vector(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], grid_u)
+
     frame_energy = np.zeros(total_frames + 1)
-    u_x_np = pfm_grid.mac_u.data[0].to_numpy()
-    u_y_np = pfm_grid.mac_u.data[1].to_numpy()
-    energy = np.sum(u_x_np ** 2) / ((res[0] + 1) * res[1]) + np.sum(u_y_np ** 2) / (res[0] * (res[1] + 1))
-    frame_energy[frame_idx] = energy
-    print(f'energy of frame {frame_idx} is {energy}')
+    output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy)
 
     while True:
         start_time = time.time()
-        i += 1
+        
         j = i % reinit_every
         # k = i % reinit_every_grad_m
-        i_next = i + 1
-        j_next = i_next % reinit_every
+        # i_next = i + 1
+        # j_next = i_next % reinit_every
         print("[Simulate] Running step: ", i, " / substep: ", j)
 
         # determine dt
@@ -693,7 +746,6 @@ def main(from_frame=0):
         # reinitialize flow map if j == 0:
         if j == 0:
             print("[Simulate] Reinitializing the flow map for the: ", num_reinits, " time!")
-
             reinit_long_map()
             ik = i
             num_reinits += 1
@@ -704,37 +756,7 @@ def main(from_frame=0):
             reinit_short_map()
             print(f'reinit short-distance mapping at step {i}')
 
-        # start midpoint
-        # reset_to_identity(psi, T_x, T_y)
-        # RK4(psi, T_x, T_y, u_x, u_y, 0.5 * curr_dt)
-        if use_midpoint_vel:
-            reset_to_identity_grid()
-            RK4_grid(pfm_grid.mac_psi.data[0], pfm_grid.mac_T.data[0], pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], 0.5 * curr_dt)
-            RK4_grid(pfm_grid.mac_psi.data[1], pfm_grid.mac_T.data[1], pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], 0.5 * curr_dt)
-            copy_to(pfm_grid.mac_u.data[0], pfm_grid.mac_u_tmp.data[0])
-            copy_to(pfm_grid.mac_u.data[1], pfm_grid.mac_u_tmp.data[1])
-            advect_u(pfm_grid.mac_u_tmp.data[0], pfm_grid.mac_u_tmp.data[1], pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], pfm_grid.mac_T.data[0], pfm_grid.mac_T.data[1], pfm_grid.mac_psi.data[0], pfm_grid.mac_psi.data[1], dx)
-            solver.Poisson(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1])
-        # done midpoint
-
-        # evolve grad m
-        # RK4 for T_bc and x
-        # RK4_T_forward(pfm_particle.x, pfm_particle.T_bc, pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], curr_dt,1)
-        update_grid_grad_u(pfm_grid.mac_grad_u.data[0],pfm_grid.mac_grad_u.data[1],pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], dx)
-        RK4_T_grad_forward(pfm_particle.x, pfm_particle.T_bc, pfm_particle.grad, pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1],pfm_grid.mac_grad_u.data[0], pfm_grid.mac_grad_u.data[1], curr_dt,1)
-
-        # grad m= Tgradm0T
-        update_particles_grad_m(pfm_particle.grad_m, pfm_particle.grad_m_b, pfm_particle.T_bc, pfm_particle.m_b, pfm_particle.grad)
-
-        # T_ac=T_ab@T_bc
-        update_T(pfm_particle.T_ac, pfm_particle.T_ab, pfm_particle.T_bc)
-        # m=T^T@m0
-        update_particles_imp(pfm_particle.m, pfm_particle.m_a, pfm_particle.T_ac)
-        # calc_max_imp_particles(particles_imp)  # saved to max_speed[None]
-        # print(f'1.4 max imp {i}: {max_speed[None]}')
-
-        P2G(pfm_particle.m, pfm_particle.grad_m, pfm_particle.x, pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], pfm_particle.psi, pfm_grid.mac_psi.data[0], pfm_grid.mac_psi.data[1], pfm_grid.mac_p2g_weight.data[0], pfm_grid.mac_p2g_weight.data[1])
-        solver.Poisson(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1])
+        advance_velocity(curr_dt)
         # advect_smoke(init_smoke, smoke, psi_x_grid, psi_y_grid, dx)
 
         end_time = time.time()
@@ -747,37 +769,7 @@ def main(from_frame=0):
         print("[Simulate] Done with step: ", i, " / substep: ", j, "\n", flush=True)
 
         if output_frame:
-            # for visualization
-            get_central_vector(pfm_grid.mac_u.data[0], pfm_grid.mac_u.data[1], grid_u)
-            u_x_np = pfm_grid.mac_u.data[0].to_numpy()
-            u_y_np = pfm_grid.mac_u.data[1].to_numpy()
-            energy = np.sum(u_x_np ** 2) / ((res[0] + 1) * res[1]) + np.sum(u_y_np ** 2) / (res[0] * (res[1] + 1))
-            frame_energy[frame_idx] = energy
-            energy_dir = 'energy'
-            energy_dir = os.path.join(logsdir, energy_dir)
-            os.makedirs(f'{energy_dir}', exist_ok=True)
-            np.save(f'{energy_dir}/energy.npy', frame_energy)
-            print(f'energy of frame {frame_idx} is {energy}')
-            # write_image(levels_display[..., np.newaxis], levelsdir, frame_idx)
-            curl(grid_u, grid_w, dx)
-            w_numpy = grid_w.to_numpy()
-            write_field(w_numpy, vortdir, frame_idx, pfm_particle.x.to_numpy() / dx, vmin=w_min, vmax=w_max,
-                        plot_particles=plot_particles, dpi=dpi_vor)
-            # write_particles(w_numpy, particles_dir, frame_idx, particles_pos.to_numpy() / dx, vmin=w_min, vmax=w_max)
-            # write_image(smoke.to_numpy(), smokedir, frame_idx)
-
-            # write_particle_vtk(particles_pos,\
-            #     {'num':current_particle_num[0],'m':particles_imp, 'm0':particles_init_imp, \
-            #     'Tx':T_x, 'Ty':T_y, \
-            #     'T_x_grad_m':T_x_grad_m, 'T_y_grad_m':T_y_grad_m, \
-            #     'gmx':C_x, 'gmy':C_y},\
-            #     os.path.join(particles_dir, 'pts.{:04d}'.format(frame_idx)))
-
-            if frame_idx % ckpt_every == 0 and save_ckpt:
-                np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(frame_idx)), pfm_grid.mac_u.data[0].to_numpy())
-                np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(frame_idx)), pfm_grid.mac_u.data[1].to_numpy())
-                # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
-
+            output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy)
             print("\n[Simulate] Finished frame: ", frame_idx, " in ", i - last_output_substep, "substeps \n\n")
             last_output_substep = i
 
@@ -795,6 +787,8 @@ def main(from_frame=0):
             os.makedirs(f'{frame_time_dir}', exist_ok=True)
             np.save(f'{frame_time_dir}/frame_times.npy', frame_times)
             break
+        
+        i += 1
 
 
 if __name__ == '__main__':
