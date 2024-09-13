@@ -9,6 +9,8 @@ import sys
 import shutil
 import time
 
+from pfm_particle import PfmParticle
+
 from intp import GridInterpolator
 from tensor import *
 from mac_field import MacField
@@ -21,7 +23,6 @@ os.environ["KMP_DUPLICATE_LIB_OK"]="TRUE"
 res=[res_x,res_y]
 mac_res=[[res_x+1,res_y],[res_x,res_y+1]]
 dx = 1. / res[1]
-half_dx = 0.5 * dx
 
 ti.init(arch=ti.cuda, device_memory_GB=4.0, debug=False)
 
@@ -72,29 +73,14 @@ mac_grid_tmp_T=MacField(dim, res, matr, float)
 # particle storage
 initial_particle_num = res_x * res_y * particles_per_cell
 particle_num = initial_particle_num * total_particles_num_ratio
-current_particle_num = ti.field(int, shape=1)
-particle_x = ti.Vector.field(dim, float, shape=particle_num) # x
-particle_x_tmp = ti.Vector.field(dim, float, shape=particle_num) 
-particle_m = ti.Vector.field(dim, float, shape=particle_num) # m
-particle_m_a = ti.Vector.field(dim, float, shape=particle_num) # m_a
-particle_m_b = ti.Vector.field(dim, float, shape=particle_num)
 
-# back flow map
-particle_T_ac = ti.Matrix.field(dim, dim, float, shape=particle_num)  # T_ac
-particle_T_ab = ti.Matrix.field(dim, dim, float, shape=particle_num)  # T_ab
-particle_T_bc = ti.Matrix.field(dim, dim, float, shape=particle_num)  # T_bc
-particle_psi = ti.Vector.field(dim, float, shape=particle_num)  # x coordinate
 
 # paticles in each cell
 cell_max_particle_num = int(cell_max_particle_num_ratio * particles_per_cell)
 cell_particle_num = ti.field(int, shape=(res_x, res_y))
 cell_particles_id = ti.field(int, shape=(res_x, res_y, cell_max_particle_num))
 
-# APIC
-particle_grad_m = ti.Matrix.field(dim, dim, float, shape=particle_num)
-particle_grad_m_b = ti.Matrix.field(dim, dim, float, shape=particle_num)
-
-particle_grad=ti.Struct.field({'gt':Tensor2}, shape=particle_num)
+pfm_particle=PfmParticle(dim,particle_num)
 
 # some helper storage
 mac_grid_u_tmp=MacField(dim, res, float, float)
@@ -216,7 +202,7 @@ def reset_to_identity_grid():
 @ti.kernel
 def reset_to_identity(psi:ti.template(), T:ti.template()):
     for i in psi: 
-        psi[i] = particle_x[i]
+        psi[i] = pfm_particle.x[i]
         T[i] = ti.Matrix.diag(dim,1)
 
 
@@ -535,7 +521,7 @@ def P2G(m: ti.template(), x: ti.template(), u_x: ti.template(), u_y: ti.template
                     weight = grid_intp.shape_N(pos[0] - face_id[0]) * grid_intp.shape_N(pos[1] - face_id[1] - 0.5)
                     dpos = ti.Vector([face_id[0] - pos[0], face_id[1] + 0.5 - pos[1]]) * dx
                     p2g_weight_x[face_id] += weight
-                    delta = particle_grad_m[i][0,:].dot(dpos)
+                    delta = pfm_particle.grad_m[i][0,:].dot(dpos)
                     # print(m[i][0], weight, delta)
                     if use_APIC:
                         u_x[face_id] += (m[i][0] + delta) * weight
@@ -553,7 +539,7 @@ def P2G(m: ti.template(), x: ti.template(), u_x: ti.template(), u_y: ti.template
                     weight = grid_intp.shape_N(pos[0] - face_id[0] - 0.5) * grid_intp.shape_N(pos[1] - face_id[1])
                     dpos = ti.Vector([face_id[0] + 0.5 - pos[0], face_id[1] - pos[1]]) * dx
                     p2g_weight_y[face_id] += weight
-                    delta = particle_grad_m[i][1,:].dot(dpos)
+                    delta = pfm_particle.grad_m[i][1,:].dot(dpos)
                     if use_APIC:
                         u_y[face_id] += (m[i][1] + delta) * weight
                     else:
@@ -612,15 +598,14 @@ def main(from_frame=0):
         smoke.from_numpy(np.load(os.path.join(ckptdir, "smoke_numpy_" + str(from_frame) + ".npy")))
 
     # active_init_particles(particles_active, initial_particle_num)
-    init_particles_pos_uniform(particle_x, grid_X, res[0], particles_per_cell, dx,
+    init_particles_pos_uniform(pfm_particle.x, grid_X, res[0], particles_per_cell, dx,
                                particles_per_cell_axis, dist_between_neighbor)
-    init_particles_imp_grad_m(particle_m_b, particle_x, mac_grid_u.data[0], mac_grid_u.data[1],
-                              particle_grad_m_b, dx)
+    init_particles_imp_grad_m(pfm_particle.m_b, pfm_particle.x, mac_grid_u.data[0], mac_grid_u.data[1],
+                              pfm_particle.grad_m_b, dx)
     # reset_T_to_identity(T_x_grad_m, T_y_grad_m)
-    particle_T_bc.fill(ti.Matrix.diag(dim,1))
-    backup_particles_pos(particle_x, particle_x_tmp)
-    init_particles_imp(particle_m, particle_m_a, particle_x, mac_grid_u.data[0], mac_grid_u.data[1], dx)
-    current_particle_num[0] = initial_particle_num
+    pfm_particle.T_bc.fill(ti.Matrix.diag(dim,1))
+    backup_particles_pos(pfm_particle.x, pfm_particle.x_tmp)
+    init_particles_imp(pfm_particle.m, pfm_particle.m_a, pfm_particle.x, mac_grid_u.data[0], mac_grid_u.data[1], dx)
 
     # for visualization
     get_central_vector(mac_grid_u.data[0], mac_grid_u.data[1], grid_u)
@@ -628,7 +613,7 @@ def main(from_frame=0):
     w_numpy = grid_w.to_numpy()
     w_max = max(np.abs(w_numpy.max()), np.abs(w_numpy.min()))
     w_min = -1 * w_max
-    write_field(w_numpy, vortdir, from_frame, particle_x.to_numpy() / dx, vmin=w_min,
+    write_field(w_numpy, vortdir, from_frame, pfm_particle.x.to_numpy() / dx, vmin=w_min,
                 vmax=w_max,
                 plot_particles=plot_particles, dpi=dpi_vor)
     # write_particles(w_numpy, particles_dir, from_frame, particle_x.to_numpy() / dx, vmin=w_min, vmax=w_max)
@@ -691,15 +676,15 @@ def main(from_frame=0):
                 pass
             else:
                 if reinit_particle_pos or i == 0:
-                    init_particles_pos_uniform(particle_x, grid_X, res[0], particles_per_cell, dx,
+                    init_particles_pos_uniform(pfm_particle.x, grid_X, res[0], particles_per_cell, dx,
                                                particles_per_cell_axis, dist_between_neighbor)
 
             ik = i
 
-            backup_particles_pos(particle_x, particle_x_tmp)
-            init_particles_imp(particle_m, particle_m_a, particle_x, mac_grid_u.data[0], mac_grid_u.data[1], dx)
-            reset_to_identity(particle_psi, particle_T_ac)
-            particle_T_ab.fill(ti.Matrix.diag(dim,1))
+            backup_particles_pos(pfm_particle.x, pfm_particle.x_tmp)
+            init_particles_imp(pfm_particle.m, pfm_particle.m_a, pfm_particle.x, mac_grid_u.data[0], mac_grid_u.data[1], dx)
+            reset_to_identity(pfm_particle.psi, pfm_particle.T_ac)
+            pfm_particle.T_ab.fill(ti.Matrix.diag(dim,1))
             get_central_vector(mac_grid_u.data[0], mac_grid_u.data[1], grid_u)
             
             # increment
@@ -710,16 +695,16 @@ def main(from_frame=0):
         k = (i - ik) % reinit_every_grad_m
         if k == 0:
             # pfm eq19: u -> grad_m
-            init_particles_imp_grad_m(particle_m_b, particle_x, mac_grid_u.data[0], mac_grid_u.data[1],particle_grad_m_b, dx)
+            init_particles_imp_grad_m(pfm_particle.m_b, pfm_particle.x, mac_grid_u.data[0], mac_grid_u.data[1],pfm_particle.grad_m_b, dx)
 
             # reinit gradT
-            particle_grad.fill(0)
+            pfm_particle.grad.fill(0)
             
             # T_bc=I
-            particle_T_bc.fill(ti.Matrix.diag(dim,1))
+            pfm_particle.T_bc.fill(ti.Matrix.diag(dim,1))
 
             # T_ab=T_ab*bc
-            copy_to(particle_T_ac, particle_T_ab)
+            copy_to(pfm_particle.T_ac, pfm_particle.T_ab)
 
             print(f'reinit short-distance mapping at step {i}')
 
@@ -738,25 +723,25 @@ def main(from_frame=0):
 
         # evolve grad m
         # RK4 for T_bc and x
-        # RK4_T_forward(particle_x, particle_T_bc, mac_grid_u.data[0], mac_grid_u.data[1], curr_dt,1)
+        # RK4_T_forward(pfm_particle.x, pfm_particle.T_bc, mac_grid_u.data[0], mac_grid_u.data[1], curr_dt,1)
         update_grid_grad_u(mac_grid_grad_u.data[0],mac_grid_grad_u.data[1],mac_grid_u.data[0], mac_grid_u.data[1], dx)
-        RK4_T_grad_forward(particle_x, particle_T_bc, particle_grad, mac_grid_u.data[0], mac_grid_u.data[1],mac_grid_grad_u.data[0], mac_grid_grad_u.data[1], curr_dt,1)
+        RK4_T_grad_forward(pfm_particle.x, pfm_particle.T_bc, pfm_particle.grad, mac_grid_u.data[0], mac_grid_u.data[1],mac_grid_grad_u.data[0], mac_grid_grad_u.data[1], curr_dt,1)
         
-        # P2G_T(particle_T_bc, particle_x, mac_grid_tmp_T.data[0], mac_grid_tmp_T.data[1], mac_grid_p2g_weight.data[0], mac_grid_p2g_weight.data[1])
-        # G2P_grad_T(particle_grad, particle_x, mac_grid_tmp_T.data[0], mac_grid_tmp_T.data[1])
+        # P2G_T(pfm_particle.T_bc, pfm_particle.x, mac_grid_tmp_T.data[0], mac_grid_tmp_T.data[1], mac_grid_p2g_weight.data[0], mac_grid_p2g_weight.data[1])
+        # G2P_grad_T(pfm_particle.grad, pfm_particle.x, mac_grid_tmp_T.data[0], mac_grid_tmp_T.data[1])
         
         # grad m= Tgradm0T
-        # update_particles_grad_m(particle_grad_m, particle_grad_m_b, particle_T_bc)
-        update_particles_grad_m_full(particle_grad_m, particle_grad_m_b, particle_T_bc, particle_m_b, particle_grad)
+        # update_particles_grad_m(pfm_particle.grad_m, pfm_particle.grad_m_b, pfm_particle.T_bc)
+        update_particles_grad_m_full(pfm_particle.grad_m, pfm_particle.grad_m_b, pfm_particle.T_bc, pfm_particle.m_b, pfm_particle.grad)
 
         # T_ac=T_ab@T_bc
-        update_T(particle_T_ac, particle_T_ab, particle_T_bc)
+        update_T(pfm_particle.T_ac, pfm_particle.T_ab, pfm_particle.T_bc)
         # m=T^T@m0
-        update_particles_imp(particle_m, particle_m_a, particle_T_ac)
+        update_particles_imp(pfm_particle.m, pfm_particle.m_a, pfm_particle.T_ac)
         # calc_max_imp_particles(particles_imp)  # saved to max_speed[None]
         # print(f'1.4 max imp {i}: {max_speed[None]}')
 
-        P2G(particle_m, particle_x, mac_grid_u.data[0], mac_grid_u.data[1], particle_psi, mac_grid_psi.data[0], mac_grid_psi.data[1], mac_grid_p2g_weight.data[0], mac_grid_p2g_weight.data[1])
+        P2G(pfm_particle.m, pfm_particle.x, mac_grid_u.data[0], mac_grid_u.data[1], pfm_particle.psi, mac_grid_psi.data[0], mac_grid_psi.data[1], mac_grid_p2g_weight.data[0], mac_grid_p2g_weight.data[1])
         solver.Poisson(mac_grid_u.data[0], mac_grid_u.data[1])
         # advect_smoke(init_smoke, smoke, psi_x_grid, psi_y_grid, dx)
 
@@ -784,7 +769,7 @@ def main(from_frame=0):
             # write_image(levels_display[..., np.newaxis], levelsdir, frame_idx)
             curl(grid_u, grid_w, dx)
             w_numpy = grid_w.to_numpy()
-            write_field(w_numpy, vortdir, frame_idx, particle_x.to_numpy() / dx, vmin=w_min, vmax=w_max,
+            write_field(w_numpy, vortdir, frame_idx, pfm_particle.x.to_numpy() / dx, vmin=w_min, vmax=w_max,
                         plot_particles=plot_particles, dpi=dpi_vor)
             # write_particles(w_numpy, particles_dir, frame_idx, particles_pos.to_numpy() / dx, vmin=w_min, vmax=w_max)
             # write_image(smoke.to_numpy(), smokedir, frame_idx)
