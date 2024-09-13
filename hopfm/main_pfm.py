@@ -22,10 +22,6 @@ res=[res_x,res_y]
 mac_res=[[res_x+1,res_y],[res_x,res_y+1]]
 dx = 1. / res[1]
 half_dx = 0.5 * dx
-# upper_boundary = 1 - half_dx
-# lower_boundary = half_dx
-# right_boundary = res_x * dx - half_dx
-# left_boundary = half_dx
 
 ti.init(arch=ti.cuda, device_memory_GB=4.0, debug=False)
 
@@ -36,8 +32,8 @@ if dim==3:
     matr = ti.math.mat3
 
 grid_intp=GridInterpolator(dim=dim, intp_order=2)
-use_grad_T=True
-use_grad_T_add_E=True
+use_grad_T=False
+# use_grad_T_add_E=True
 
 # uniform distribute particles
 particles_per_cell_axis = int(ti.sqrt(particles_per_cell))
@@ -53,10 +49,7 @@ elif dim==3:
 
 
 # undeformed coordinates (cell center and faces)
-# X = ti.Vector.field(2, float, shape=(res_x, res_y))
 grid_X=ti.Vector.field(dim, float, shape=res)
-# X_horizontal = ti.Vector.field(2, float, shape=(res_x + 1, res_y))
-# X_vertical = ti.Vector.field(2, float, shape=(res_x, res_y + 1))
 mac_grid_X=MacField(dim, res, vecr, float)
 center_coords_func(grid_X, dx)
 horizontal_coords_func(mac_grid_X.data[0], dx)
@@ -64,16 +57,10 @@ vertical_coords_func(mac_grid_X.data[1], dx)
 
 # back flow map
 mac_grid_T=MacField(dim, res, vecr, float)
-# T_x_grid = ti.Vector.field(2, float, shape=(res_x + 1, res_y))  # d_psi / d_x
-# T_y_grid = ti.Vector.field(2, float, shape=(res_x, res_y + 1))  # d_psi / d_y
 mac_grid_psi=MacField(dim, res, vecr, float)
-# psi_x_grid = ti.Vector.field(2, float, shape=(res_x + 1, res_y))  # x coordinate
-# psi_y_grid = ti.Vector.field(2, float, shape=(res_x, res_y + 1))  # y coordinate
 
 # P2G weight storage
 mac_grid_p2g_weight=MacField(dim, res, float, float)
-# p2g_weight_x = ti.field(float, shape=(res_x + 1, res_y))
-# p2g_weight_y = ti.field(float, shape=(res_x, res_y + 1))
 
 # velocity storage
 grid_u = ti.Vector.field(dim, float, shape=res) # velocity for visualization
@@ -81,8 +68,6 @@ grid_w = ti.field(float, shape=res) # vorticity for visualization
 mac_grid_u=MacField(dim, res, float, float)
 mac_grid_grad_u=MacField(dim, res, matr, float)
 mac_grid_tmp_T=MacField(dim, res, matr, float)
-# u_x = ti.field(float, shape=(res_x + 1, res_y)) # MAC grid
-# u_y = ti.field(float, shape=(res_x, res_y + 1)) # MAC grid
 
 # particle storage
 initial_particle_num = res_x * res_y * particles_per_cell
@@ -90,25 +75,14 @@ particle_num = initial_particle_num * total_particles_num_ratio
 current_particle_num = ti.field(int, shape=1)
 particle_x = ti.Vector.field(dim, float, shape=particle_num) # x
 particle_x_tmp = ti.Vector.field(dim, float, shape=particle_num) 
-# particles_pos = ti.Vector.field(2, float, shape=particle_num)
-# particles_pos_backup = ti.Vector.field(2, float, shape=particle_num)
 particle_m = ti.Vector.field(dim, float, shape=particle_num) # m
-# particles_imp = ti.Vector.field(dim, float, shape=particle_num) # m
 particle_m_a = ti.Vector.field(dim, float, shape=particle_num) # m_a
-# particles_init_imp = ti.Vector.field(dim, float, shape=particle_num) # m_a
 particle_m_b = ti.Vector.field(dim, float, shape=particle_num)
-# particles_init_imp_grad_m = ti.Vector.field(dim, float, shape=particle_num)
 
 # back flow map
 particle_T_ac = ti.Matrix.field(dim, dim, float, shape=particle_num)  # T_ac
-# T_x = ti.Vector.field(2, float, shape=particle_num)  # d_psi / d_x
-# T_y = ti.Vector.field(2, float, shape=particle_num)  # d_psi / d_y
 particle_T_ab = ti.Matrix.field(dim, dim, float, shape=particle_num)  # T_ab
-# T_x_init = ti.Vector.field(2, float, shape=particle_num)  # T_ab
-# T_y_init = ti.Vector.field(2, float, shape=particle_num)  # T_ab
 particle_T_bc = ti.Matrix.field(dim, dim, float, shape=particle_num)  # T_bc
-# T_x_grad_m = ti.Vector.field(2, float, shape=particle_num)  # T_bc
-# T_y_grad_m = ti.Vector.field(2, float, shape=particle_num)  # T_bc
 particle_psi = ti.Vector.field(dim, float, shape=particle_num)  # x coordinate
 
 # paticles in each cell
@@ -118,18 +92,12 @@ cell_particles_id = ti.field(int, shape=(res_x, res_y, cell_max_particle_num))
 
 # APIC
 particle_grad_m = ti.Matrix.field(dim, dim, float, shape=particle_num)
-# C_x = ti.Vector.field(2, float, shape=particle_num) # grad m
-# C_y = ti.Vector.field(2, float, shape=particle_num) # grad m
 particle_grad_m_b = ti.Matrix.field(dim, dim, float, shape=particle_num)
-# init_C_x = ti.Vector.field(2, float, shape=particle_num) # grad m0
-# init_C_y = ti.Vector.field(2, float, shape=particle_num) # grad m0
 
 particle_grad=ti.Struct.field({'gt':Tensor2}, shape=particle_num)
 
 # some helper storage
 mac_grid_u_tmp=MacField(dim, res, float, float)
-# tmp_u_x = ti.field(float, shape=(res_x + 1, res_y))
-# tmp_u_y = ti.field(float, shape=(res_x, res_y + 1))
 
 # CFL related
 max_speed = ti.field(float, shape=())
@@ -393,14 +361,13 @@ def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template()
             B=mul_tm(grad.gt[i],grad_u_at_psi1)
             C=mul_mt(T[i],hessian_u_at_psi1)
             dgTdt1=add_tt(C,add_tt(A,B))
-            
+
+            # E1=mul_tm(mul_t_imk_m_mj(grad.gt[i],grad_u_at_psi1),grad_u_at_psi1)
+            # dgTdtdt1 = E1
+
             gT1 = add_tt(grad.gt[i], mul_ts(dgTdt1, -0.5*dt))
             psi1 = psi[i] + 0.5 * dt * u1  # advance 0.5 steps
             T1=T[i] - 0.5 * dt * dTdt1
-
-            E1=mul_tm(mul_t_imk_m_mj(grad.gt[i],grad_u_at_psi1),grad_u_at_psi1)
-            # dgTdtdt = mul_ts(dgTdtdt, -0.5 * dt)
-            # # dgTdt1=add_tt(dgTdt1,dgTdtdt)
 
             # second
             u2, grad_u_at_psi2, hessian_u_at_psi2 = grid_intp.interp_u_MAC_grad_hessian_from_grad(u_x0, u_y0, grad_u_x0, grad_u_y0, psi1, dx)
@@ -410,16 +377,14 @@ def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template()
             B=mul_tm(gT1,grad_u_at_psi2)
             C=mul_mt(T1,hessian_u_at_psi2)
             dgTdt2=add_tt(C,add_tt(A,B))
+            # dgTdt2=add_tt(dgTdt2, mul_ts(dgTdtdt1, -0.5*dt))
             
-            # dgTdt2=add_tt(dgTdt2,dgTdtdt)
+            # E2=mul_tm(mul_t_imk_m_mj(gT1,grad_u_at_psi2),grad_u_at_psi2)
+            # dgTdtdt2 = E2
             
             gT2 = add_tt(grad.gt[i], mul_ts(dgTdt2, -0.5*dt))
             psi_x2 = psi[i] + 0.5 * dt * u2  # advance 0.5 again
             T2=T[i] - 0.5 * dt * dTdt2
-
-            E2=mul_tm(mul_t_imk_m_mj(gT1,grad_u_at_psi2),grad_u_at_psi2)
-            # dgTdtdt = mul_ts(dgTdtdt, -0.5 * dt)
-            # # dgTdt2=add_tt(dgTdt2,dgTdtdt)
 
             # third
             u3, grad_u_at_psi3, hessian_u_at_psi3 = grid_intp.interp_u_MAC_grad_hessian_from_grad(u_x0, u_y0, grad_u_x0, grad_u_y0, psi_x2, dx)
@@ -430,16 +395,14 @@ def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template()
             B=mul_tm(gT2,grad_u_at_psi3)
             C=mul_mt(T2,hessian_u_at_psi3)
             dgTdt3=add_tt(C,add_tt(A,B))
+            # dgTdt3=add_tt(dgTdt3, mul_ts(dgTdtdt2, -0.5*dt))
 
-            # dgTdt3=add_tt(dgTdt3,dgTdtdt)
+            # E3=mul_tm(mul_t_imk_m_mj(gT2,grad_u_at_psi3),grad_u_at_psi3)
+            # dgTdtdt3 = E3
 
             gT3 = add_tt(grad.gt[i], mul_ts(dgTdt3, -1.0*dt))
             psi_x3 = psi[i] + 1.0 * dt * u3
             T3 = T[i] - 1.0 * dt * dTdt3  # advance 1.0
-
-            E3=mul_tm(mul_t_imk_m_mj(gT2,grad_u_at_psi3),grad_u_at_psi3)
-            # dgTdtdt = mul_ts(dgTdtdt, -1.0 * dt)
-            # # dgTdt3=add_tt(dgTdt3,dgTdtdt)
 
             # fourth
             u4, grad_u_at_psi4, hessian_u_at_psi4 = grid_intp.interp_u_MAC_grad_hessian_from_grad(u_x0, u_y0, grad_u_x0, grad_u_y0, psi_x3, dx)
@@ -449,10 +412,10 @@ def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template()
             B=mul_tm(gT3,grad_u_at_psi4)
             C=mul_mt(T3,hessian_u_at_psi4)
             dgTdt4=add_tt(C,add_tt(A,B))
+            # dgTdt4=add_tt(dgTdt4, mul_ts(dgTdtdt3, -1.0*dt))
 
-            # dgTdt4=add_tt(dgTdt4,dgTdtdt)
-
-            E4=mul_tm(mul_t_imk_m_mj(gT3,grad_u_at_psi4),grad_u_at_psi4)
+            # E4=mul_tm(mul_t_imk_m_mj(gT3,grad_u_at_psi4),grad_u_at_psi4)
+            # dgTdtdt4 = E4
             # dgTdtdt = mul_ts(dgTdtdt, -1.0 * dt)
             # # dgTdt4=add_tt(dgTdt4,dgTdtdt)
             
@@ -479,13 +442,13 @@ def RK4_T_grad_forward(psi: ti.template(), T: ti.template(), grad: ti.template()
             dgTdt = mul_ts(dgTdt, - dt * 1. / 6)
             grad.gt[i] = add_tt(grad.gt[i], dgTdt)
 
-            # add E
-            if ti.static(use_grad_T_add_E):
-                Edt = add_tt(E1,mul_ts(E2, 2))
-                Edt = add_tt(Edt,mul_ts(E3, 2))
-                Edt = add_tt(Edt,E4)
-                Edt = mul_ts(Edt, + dt * dt * 1. / 12)
-                grad.gt[i] = add_tt(grad.gt[i], Edt)
+            # # add E
+            # if ti.static(use_grad_T_add_E):
+            #     Edt = add_tt(E1,mul_ts(E2, 2))
+            #     Edt = add_tt(Edt,mul_ts(E3, 2))
+            #     Edt = add_tt(Edt,E4)
+            #     Edt = mul_ts(Edt, + dt * dt * 1. / 12)
+            #     grad.gt[i] = add_tt(grad.gt[i], Edt)
 
             # rk4 for grad_u and hessian_u, less accuracy
             # A=mul_t_imk_m_mj(grad_T,grad_u_at_psi1)
@@ -718,9 +681,6 @@ def main(from_frame=0):
                 sub_t += curr_dt
                 print(f'Visualize time {sub_t}/{visualize_dt}')
                 output_frame = False
-        # dts[j] = curr_dt
-        # dts[0] = curr_dt
-        # done dt
 
         # reinitialize flow map if j == 0:
         if j == 0:
