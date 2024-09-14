@@ -46,3 +46,41 @@ def leapfrog_vel_func(vf: ti.template(), pf: ti.template()):
         r = ti.sqrt(p.x * p.x + p.y * p.y)
         addition = angular_vel_func(r, 0.02, -0.01) * w4 * ti.Vector([-p.y, p.x])
         vf[i, j] += addition
+
+@ti.kernel
+def single_vortex_vel_func(vf: ti.template(), pf: ti.template()):
+    c1 = ti.Vector([0.5, 0.5])
+    # c2 = ti.Vector([0.25, 0.38])
+    # c3 = ti.Vector([0.25, 0.74])
+    # c4 = ti.Vector([0.25, 0.26])
+    cs = [c1]
+    w1 = 0.5
+    # w2 = 0.5
+    # w3 = -0.5
+    # w4 = 0.5
+    for i, j in vf:
+        # c1
+        # p = pf[i, j] - c1
+        # r = ti.sqrt(p.x * p.x + p.y * p.y)
+        # addition = angular_vel_func(r, 0.02, -0.01) * w1 * ti.Vector([-p.y, p.x])
+        # vf[i, j] = addition
+        # # c2
+        # p = pf[i, j] - c2
+        # r = ti.sqrt(p.x * p.x + p.y * p.y)
+        # addition = angular_vel_func(r, 0.02, -0.01) * w2 * ti.Vector([-p.y, p.x])
+        # vf[i, j] += addition
+        # # c3
+        # p = pf[i, j] - c3
+        # r = ti.sqrt(p.x * p.x + p.y * p.y)
+        # addition = angular_vel_func(r, 0.02, -0.01) * w3 * ti.Vector([-p.y, p.x])
+        # vf[i, j] += addition
+        # # c4
+        # p = pf[i, j] - c4
+        # r = ti.sqrt(p.x * p.x + p.y * p.y)
+        # addition = angular_vel_func(r, 0.02, -0.01) * w4 * ti.Vector([-p.y, p.x])
+        # vf[i, j] += addition
+
+        p = pf[i, j]
+        vx = 2 * ti.sin(ti.math.pi * p.x) * ti.sin(ti.math.pi * p.x) * ti.sin(ti.math.pi * p.y) * ti.cos(ti.math.pi * p.y)
+        vy =-2 * ti.sin(ti.math.pi * p.x) * ti.cos(ti.math.pi * p.x) * ti.sin(ti.math.pi * p.y) * ti.sin(ti.math.pi * p.y) 
+        vf[i, j] = [vx, vy]

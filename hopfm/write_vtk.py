@@ -4,7 +4,7 @@ import numpy as np
 # https://vtk.org/Wiki/VTK/Writing_VTK_files_using_python
 # https://github.com/taichi-dev/taichi/blob/560b740c46575e3bd0eb9bae3d24c9eca63376ff/python/taichi/tools/vtk.py
 
-def write_scalar_field_vtk(scalar_field, filename):
+def write_scalar_field_vtk(scalar_field, dx, filename):
     try:
         from pyevtk.hl import gridToVTK  # pylint: disable=import-outside-toplevel
     except ImportError:
@@ -21,16 +21,23 @@ def write_scalar_field_vtk(scalar_field, filename):
         raise ValueError("The input field must be a 2D or 3D scalar field.")
 
     if dimension == 2:
-        scalar_field_np = scalar_field_np[np.newaxis, :, :]
-        zcoords = np.array([0, 1])
+        scalar_field_np = scalar_field_np[:, :, np.newaxis]
+        zcoords = np.array([0])*dx
     elif dimension == 3:
-        zcoords = np.arange(0, field_shape[2])
+        zcoords = np.arange(0, field_shape[2])*dx
+
+    x=np.arange(0, field_shape[0])*dx
+    y=np.arange(0, field_shape[1])*dx
+    z=zcoords
+    xx,yy,zz=np.meshgrid(x,y,z,indexing='ij')
+
     gridToVTK(
         filename,
-        x=np.arange(0, field_shape[0]),
-        y=np.arange(0, field_shape[1]),
-        z=zcoords,
-        cellData={filename: scalar_field_np},
+        x=xx,
+        y=yy,
+        z=zz,
+        # cellData={filename: scalar_field_np},
+        pointData={'scalar': scalar_field_np},
     )
 
 
