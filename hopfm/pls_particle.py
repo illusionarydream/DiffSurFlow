@@ -16,7 +16,14 @@ class PlsParticle:
         self.phi = ti.field(dtype=real, shape=self.num)
         self.radius = ti.field(dtype=real, shape=self.num)
         
+        self.grad_phi0 = ti.Vector.field(self.dim, float, shape=self.num)
         self.grad_phi = ti.Vector.field(self.dim, float, shape=self.num)
+        
+        self.hessian_phi0 = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)
+        self.hessian_phi = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)
+
+        self.trad_n = ti.Vector.field(self.dim, float, shape=self.num)
+        self.our_n = ti.Vector.field(self.dim, float, shape=self.num)
 
         # back flow map
         self.T_ac = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)  # T_ac

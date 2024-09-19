@@ -84,3 +84,13 @@ def single_vortex_vel_func(vf: ti.template(), pf: ti.template()):
         vx = 2 * ti.sin(ti.math.pi * p.x) * ti.sin(ti.math.pi * p.x) * ti.sin(ti.math.pi * p.y) * ti.cos(ti.math.pi * p.y)
         vy =-2 * ti.sin(ti.math.pi * p.x) * ti.cos(ti.math.pi * p.x) * ti.sin(ti.math.pi * p.y) * ti.sin(ti.math.pi * p.y) 
         vf[i, j] = [vx, vy]
+
+@ti.kernel
+def leveque_sphere_level_set_func(x: ti.template(), phi:ti.template(), grad_phi:ti.template()):
+    center = ti.Vector([0.5, 0.75])
+    radius = 0.15
+    for I in ti.grouped(x):
+        r=(x[I] - center)
+        _phi = r.norm() - radius
+        phi[I] = _phi
+        grad_phi[I] = r.normalized()

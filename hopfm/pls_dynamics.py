@@ -50,6 +50,8 @@ class ParticleLevelSetDynamics:
         self.grid_X=ti.Vector.field(dim, float, shape=res)
         self.grid_u = ti.Vector.field(dim, float, shape=res) # velocity for visualization
         self.mac_grid_u=MacField(dim, res, float, float)
+        # self.mac_grid_grad_phi=MacField(dim, res, ti.math.vec2,float)
+        self.mac_grid_grad_phi=MacField(dim, res, float,float)
         center_coords_func(self.grid_X, self.dx)
 
         self.grid_intp=GridInterpolator(dim=dim, intp_order=2)
@@ -60,14 +62,28 @@ class ParticleLevelSetDynamics:
 
     @ti.kernel
     def init_particles(self):
+        # sample particles
         self.pls_particle.cur_num[None] = 0
         for I in ti.grouped(self.grid_X):
-            if ti.abs(self.level_set.phi[I]) < 4.0*self.dx:
+            if ti.abs(self.level_set.phi[I]) < 8.0*self.dx:
                 for offset in ti.static(ti.grouped(ti.ndrange(*((0, particles_per_cell_axis), ) * self.dim))):
                     num = ti.atomic_add(self.pls_particle.cur_num[None], 1)
                     self.pls_particle.x[num] = (I + (offset/particles_per_cell_axis) )* self.dx
                     self.pls_particle.phi[num] = (self.pls_particle.x[num] - [0.5, 0.75]).norm() - 0.15
+                    self.pls_particle.grad_phi0[num] = (self.pls_particle.x[num] - [0.5, 0.75]).normalized()
+                    self.pls_particle.grad_phi[num] = self.pls_particle.grad_phi0[num]
+                    
+                    self.pls_particle.trad_n[num] = self.pls_particle.grad_phi0[num]
+                    self.pls_particle.our_n[num] = self.pls_particle.grad_phi0[num]
                     self.pls_particle.radius[num] = 0.1 * self.dx
+
+        # G2P init
+        for i in self.pls_particle.x:
+            grad_phi, _, hessian_phi_x, hessian_phi_y = self.grid_intp.interp_u_MAC_grad_imp(self.mac_grid_grad_phi.data[0], self.mac_grid_grad_phi.data[1], self.pls_particle.x[i], self.dx)
+            # TODO: check correctness
+            self.pls_particle.hessian_phi0[i] =ti.Matrix.rows([hessian_phi_x, hessian_phi_y])
+            self.pls_particle.hessian_phi[i]=self.pls_particle.hessian_phi0[i]
+
 
     @ti.kernel
     def calc_max_speed(self, ):
@@ -158,6 +174,28 @@ class ParticleLevelSetDynamics:
                 # dgT=add_tt(dgT,dgTdt4)
                 # dgT=mul_ts(dgT, 1. / 6)
                 # grad.gt[i] = add_tt(grad.gt[i],dgT)
+    
+    @ti.kernel
+    def update_particles_dphi_hphi(self, dphi: ti.template(), dphi0: ti.template(), hphi:ti.template(), hphi0:ti.template(), 
+                            T: ti.template()):
+        for i in dphi:
+            dphi[i] = T[i].transpose() @ dphi0[i]
+            hphi[i] = T[i].transpose() @ hphi0[i] @ T[i] # +grad_T@m0
+
+
+    @ti.kernel
+    def update_particles_n(self, psi: ti.template(),trad_n: ti.template(),our_n: ti.template(),u_x0: ti.template(), u_y0: ti.template(), dt: float):
+        for i in psi:
+            u, grad_u, hessian_u = self.grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi[i], self.dx)
+
+            tn=trad_n[i]
+            trad_n[i]=tn-grad_u.transpose()@tn*dt
+            trad_n[i]=trad_n[i].normalized()
+
+            on=our_n[i]
+            our_n[i]=on-(ti.Matrix.diag(dim,1)-on.outer_product(on))@grad_u.transpose()@on*dt
+            our_n[i]=our_n[i].normalized()
+
 
 
     @ti.kernel
@@ -170,15 +208,25 @@ class ParticleLevelSetDynamics:
 ##################
 ##################
 
+    def reinit_map(self):
+        self.pls_particle.T_bc.fill(ti.Matrix.diag(dim,1))
+        self.pls_particle.T_ab.fill(ti.Matrix.diag(dim,1))
+        self.pls_particle.T_ac.fill(ti.Matrix.diag(dim,1))
+
+
     def advance_velocity(self,dt):
         
         # evolve grad m
         # RK4 for T_bc and x
         self.RK4_T_grad_forward(self.pls_particle.x, self.pls_particle.T_bc, self.pls_particle.grad, self.mac_grid_u.data[0], self.mac_grid_u.data[1], dt, 1)
+        self.update_particles_dphi_hphi(self.pls_particle.grad_phi, self.pls_particle.grad_phi0, self.pls_particle.hessian_phi, self.pls_particle.hessian_phi0, self.pls_particle.T_bc)
+        self.update_particles_n(self.pls_particle.x,self.pls_particle.trad_n,self.pls_particle.our_n,self.mac_grid_u.data[0], self.mac_grid_u.data[1],dt)
 
         self.advect_quantity(dt)
         self.level_set.phi.copy_from(self.level_set.phi_temp)
         self.level_set.build_from_particles(self.pls_particle.x, self.pls_particle.phi, self.pls_particle.radius, self.pls_particle.cur_num)
+
+        
     
     def reinit_particle(self):
         # TODO:

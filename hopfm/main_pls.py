@@ -28,18 +28,19 @@ def init_scene():
     init_func.single_vortex_vel_func(pls_dyn.grid_u, pls_dyn.grid_X)  
     split_central_vector(pls_dyn.grid_u, pls_dyn.mac_grid_u.data[0], pls_dyn.mac_grid_u.data[1])
     
-    pls_dyn.level_set.initialize_with_sphere((0.5, 0.75), 0.15)
+    # pls_dyn.level_set.initialize_with_sphere((0.5, 0.75), 0.15)
+    init_func.leveque_sphere_level_set_func(pls_dyn.grid_X, pls_dyn.level_set.phi, pls_dyn.level_set.grad_phi)
+    split_central_vector(pls_dyn.level_set.grad_phi, pls_dyn.mac_grid_grad_phi.data[0], pls_dyn.mac_grid_grad_phi.data[1])
+
     pls_dyn.init_particles()
+    pls_dyn.reinit_map()
 
 def output(frame_idx,pdir,lsdir):
     
     write_scalar_field_vtk(pls_dyn.level_set.phi, pls_dyn.level_set.dx, lsdir+'/phi_'+str(frame_idx))
-    print(pls_dyn.level_set.phi[0,0])
-    print(pls_dyn.level_set.phi[255,0])
-    print(pls_dyn.level_set.phi[127,127])
 
     write_particle_vtk(pls_dyn.pls_particle.x,\
-        {'num':pls_dyn.pls_particle.cur_num[None],'phi':pls_dyn.pls_particle.phi,'gphi':pls_dyn.pls_particle.grad_phi,'r':pls_dyn.pls_particle.radius},\
+        {'num':pls_dyn.pls_particle.cur_num[None],'phi':pls_dyn.pls_particle.phi,'gphi':pls_dyn.pls_particle.grad_phi,'r':pls_dyn.pls_particle.radius,'tn':pls_dyn.pls_particle.trad_n,'on':pls_dyn.pls_particle.our_n},\
         pdir+'/pls_particle.'+str(frame_idx))      
 
 
