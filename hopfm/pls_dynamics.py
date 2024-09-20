@@ -196,7 +196,11 @@ class ParticleLevelSetDynamics:
             our_n[i]=on-(ti.Matrix.diag(dim,1)-on.outer_product(on))@grad_u.transpose()@on*dt
             our_n[i]=our_n[i].normalized()
 
+    @ti.kernel
+    def update_particles_hessian_n(self, grad_phi: ti.template(),hessian_phi: ti.template(),hessian_n: ti.template()):
 
+        for i in grad_phi:
+            hessian_n[i]=grad_phi[i]*hessian_phi[i].trace()
 
     @ti.kernel
     def advect_quantity(self, dt:ti.f32):
@@ -221,6 +225,7 @@ class ParticleLevelSetDynamics:
         self.RK4_T_grad_forward(self.pls_particle.x, self.pls_particle.T_bc, self.pls_particle.grad, self.mac_grid_u.data[0], self.mac_grid_u.data[1], dt, 1)
         self.update_particles_dphi_hphi(self.pls_particle.grad_phi, self.pls_particle.grad_phi0, self.pls_particle.hessian_phi, self.pls_particle.hessian_phi0, self.pls_particle.T_bc)
         self.update_particles_n(self.pls_particle.x,self.pls_particle.trad_n,self.pls_particle.our_n,self.mac_grid_u.data[0], self.mac_grid_u.data[1],dt)
+        self.update_particles_hessian_n(self.pls_particle.grad_phi,self.pls_particle.hessian_phi,self.pls_particle.hessian_n)
 
         self.advect_quantity(dt)
         self.level_set.phi.copy_from(self.level_set.phi_temp)

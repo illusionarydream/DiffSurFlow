@@ -40,7 +40,7 @@ def output(frame_idx,pdir,lsdir):
     write_scalar_field_vtk(pls_dyn.level_set.phi, pls_dyn.level_set.dx, lsdir+'/phi_'+str(frame_idx))
 
     write_particle_vtk(pls_dyn.pls_particle.x,\
-        {'num':pls_dyn.pls_particle.cur_num[None],'phi':pls_dyn.pls_particle.phi,'gphi':pls_dyn.pls_particle.grad_phi,'r':pls_dyn.pls_particle.radius,'tn':pls_dyn.pls_particle.trad_n,'on':pls_dyn.pls_particle.our_n},\
+        {'num':pls_dyn.pls_particle.cur_num[None],'phi':pls_dyn.pls_particle.phi,'gphi':pls_dyn.pls_particle.grad_phi,'r':pls_dyn.pls_particle.radius,'tn':pls_dyn.pls_particle.trad_n,'on':pls_dyn.pls_particle.our_n,'hn':pls_dyn.pls_particle.hessian_n},\
         pdir+'/pls_particle.'+str(frame_idx))      
 
 
