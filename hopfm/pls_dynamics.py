@@ -173,14 +173,14 @@ class ParticleLevelSetDynamics:
                 # dgT=add_tt(dgT,mul_ts(dgTdt3,2))
                 # dgT=add_tt(dgT,dgTdt4)
                 # dgT=mul_ts(dgT, 1. / 6)
-                # grad.gt[i] = add_tt(grad.gt[i],dgT)
+                # grad.gt[i] = add_tt(grad.gt[i],dgT) # TODO: this is wrong now
     
     @ti.kernel
     def update_particles_dphi_hphi(self, dphi: ti.template(), dphi0: ti.template(), hphi:ti.template(), hphi0:ti.template(), 
-                            T: ti.template()):
+                            T: ti.template(), grad: ti.template()):
         for i in dphi:
             dphi[i] = T[i].transpose() @ dphi0[i]
-            hphi[i] = T[i].transpose() @ hphi0[i] @ T[i] # +grad_T@m0
+            hphi[i] = T[i].transpose() @ hphi0[i] @ T[i]# + mul_tv(transpose_t(grad.gt[i]),dphi0[i]) 
 
 
     @ti.kernel
@@ -197,10 +197,10 @@ class ParticleLevelSetDynamics:
             our_n[i]=our_n[i].normalized()
 
     @ti.kernel
-    def update_particles_hessian_n(self, grad_phi: ti.template(),hessian_phi: ti.template(),hessian_n: ti.template()):
+    def update_particles_hessian_n(self, grad_phi: ti.template(),hessian_phi: ti.template(),hessian_n: ti.template(),n:ti.template()):
 
         for i in grad_phi:
-            hessian_n[i]=grad_phi[i]*hessian_phi[i].trace()
+            hessian_n[i]=grad_phi[i]*(hessian_phi[i]@(ti.Matrix.diag(dim,1)-n[i].outer_product(n[i]))).trace()
 
     @ti.kernel
     def advect_quantity(self, dt:ti.f32):
@@ -223,9 +223,9 @@ class ParticleLevelSetDynamics:
         # evolve grad m
         # RK4 for T_bc and x
         self.RK4_T_grad_forward(self.pls_particle.x, self.pls_particle.T_bc, self.pls_particle.grad, self.mac_grid_u.data[0], self.mac_grid_u.data[1], dt, 1)
-        self.update_particles_dphi_hphi(self.pls_particle.grad_phi, self.pls_particle.grad_phi0, self.pls_particle.hessian_phi, self.pls_particle.hessian_phi0, self.pls_particle.T_bc)
+        self.update_particles_dphi_hphi(self.pls_particle.grad_phi, self.pls_particle.grad_phi0, self.pls_particle.hessian_phi, self.pls_particle.hessian_phi0, self.pls_particle.T_bc, self.pls_particle.grad)
         self.update_particles_n(self.pls_particle.x,self.pls_particle.trad_n,self.pls_particle.our_n,self.mac_grid_u.data[0], self.mac_grid_u.data[1],dt)
-        self.update_particles_hessian_n(self.pls_particle.grad_phi,self.pls_particle.hessian_phi,self.pls_particle.hessian_n)
+        self.update_particles_hessian_n(self.pls_particle.grad_phi,self.pls_particle.hessian_phi,self.pls_particle.hessian_n,self.pls_particle.our_n)
 
         self.advect_quantity(dt)
         self.level_set.phi.copy_from(self.level_set.phi_temp)

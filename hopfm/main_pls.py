@@ -33,6 +33,8 @@ def init_scene():
     split_central_vector(pls_dyn.level_set.grad_phi, pls_dyn.mac_grid_grad_phi.data[0], pls_dyn.mac_grid_grad_phi.data[1])
 
     pls_dyn.init_particles()
+    pls_dyn.pls_particle.grad.fill(0)
+
     pls_dyn.reinit_map()
 
 def output(frame_idx,pdir,lsdir):
