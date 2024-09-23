@@ -39,4 +39,5 @@ use_particle_level_set = False
 
 # surface tension form
 use_grid_surface_tension = True
+use_particle_surface_tension = False
 sigma = 7.28e-2

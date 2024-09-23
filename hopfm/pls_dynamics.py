@@ -19,6 +19,7 @@ from mgpcg_poisson_solver import *
 from pressure_project import PressureProjectStrategy
 from volume_control import PressureProjectWithVolumeControlStrategy
 from surface_tension import SurfaceTension
+from particle_surface_tension import ParticleSurfaceTension
 
 # from tracer import Tracer
 
@@ -49,6 +50,7 @@ class ParticleLevelSetDynamics:
                                   self.real)
 
         # particle storage
+        self.particles_per_cell=param.particles_per_cell
         initial_particle_num = res[0] * res[1] * param.particles_per_cell
         self.particle_num = initial_particle_num * param.total_particles_num_ratio
         self.pls_particle = PlsParticle(self.dim, self.particle_num)
@@ -84,6 +86,7 @@ class ParticleLevelSetDynamics:
                                          self.real)        
         # capillary surface tension [Zheng et al. 2006]
         self.surface_tension = SurfaceTension(simulator = self, sigma=param.sigma)
+        self.particle_surface_tension = ParticleSurfaceTension(simulator = self, sigma=param.sigma)
 
         
         self.p0 = 1e-3 # the standard atmospheric pressure
@@ -489,7 +492,30 @@ class ParticleLevelSetDynamics:
             self.apply_pressure(dt)
             self.extrap_velocity()
             self.enforce_boundary()
+        elif param.use_particle_surface_tension:
+            self.enforce_boundary()
+            self.extrap_velocity()
+            self.enforce_boundary()
+            self.solve_pressure(dt, self.strategy)
+            
+            prs = np.max(self.pressure.to_numpy())
+            print(f'\033[36mMax pressure: {prs}\033[0m')
+            
+            self.apply_pressure(dt)
+            self.extrap_velocity()
+            self.enforce_boundary()
 
+            self.particle_surface_tension.solve_surface_tension(dt)
+            self.extrap_velocity()
+            self.enforce_boundary()
+            # print('3v0[]',self.mac_grid_u.data[0][63,63],'v1[]',self.mac_grid_u.data[1][63,63])
+            # Apply another projection step to enforce the divergence-free condition for the final state
+            self.solve_pressure(dt, self.volume_control_stragtegy) # with a volume correction term
+            prs = np.max(self.pressure.to_numpy())
+            print(f'\033[36mMax pressure: {prs}\033[0m')
+            self.apply_pressure(dt)
+            self.extrap_velocity()
+            self.enforce_boundary()
     def reinit_particle(self):
         # TODO:
         pass
