@@ -10,9 +10,17 @@ from pls_particle import PlsParticle
 from level_set import LevelSet, FastSweepingLevelSet, FastMarchingLevelSet
 from intp import GridInterpolator
 
-from pls_hyperparameters import *
+import pls_hyperparameters as param
 
 import level_set_utils
+
+from mgpcg import *
+from mgpcg_poisson_solver import *
+from pressure_project import PressureProjectStrategy
+from volume_control import PressureProjectWithVolumeControlStrategy
+from surface_tension import SurfaceTension
+
+from tracer import Tracer
 
 FAST_MARCHING_METHOD = 2
 FAST_SWEEPING_METHOD = 3
@@ -22,12 +30,13 @@ class ParticleLevelSetDynamics:
     def __init__(self, dim, res):
         self.dim=dim
         self.res=res
+        self.real = float
         
-        self.tracer_res = [res_x + 1, res_y + 1]
-        self.dx = 1. / (res[1] - 1) ## TODO: ?????
-        print(res[1],self.dx)
-
-        self.level_set=LevelSet(dim=dim,res=res,dx=self.dx,real=float)
+        # self.tracer_res = [res_x + 1, res_y + 1]
+        # self.dx = 1. / (res[1] - 1) ## TODO: ?????
+        # print(res[1],self.dx)
+        self.dx = 1. / res[1]
+        self.level_set=LevelSet(dim=dim,res=res,dx=self.dx,real=self.real)
         
         # Level-Set
         self.loop_order = FAST_MARCHING_METHOD
@@ -35,40 +44,105 @@ class ParticleLevelSetDynamics:
             self.level_set = FastSweepingLevelSet(self.dim, 
                                   self.res, 
                                   self.dx, 
-                                  float)
+                                  self.real)
         else:
             self.level_set = FastMarchingLevelSet(self.dim, 
                                   self.res, 
                                   self.dx, 
-                                  float)
+                                  self.real)
 
         # particle storage
-        initial_particle_num = res[0] * res[1] * particles_per_cell
-        self.particle_num = initial_particle_num * total_particles_num_ratio
+        initial_particle_num = res[0] * res[1] * param.particles_per_cell
+        self.particle_num = initial_particle_num * param.total_particles_num_ratio
         self.pls_particle = PlsParticle(self.dim, self.particle_num)
 
-        self.grid_X=ti.Vector.field(dim, float, shape=res)
-        self.grid_u = ti.Vector.field(dim, float, shape=res) # velocity for visualization
-        self.mac_grid_u=MacField(dim, res, float, float)
-        # self.mac_grid_grad_phi=MacField(dim, res, ti.math.vec2,float)
-        self.mac_grid_grad_phi=MacField(dim, res, float,float)
+        self.grid_X=ti.Vector.field(dim, self.real, shape=res)
+        self.grid_u = ti.Vector.field(dim, self.real, shape=res) # velocity for visualization
+        self.mac_grid_u=MacField(dim, res, self.real, self.real)
+        self.mac_grid_u_backup=MacField(dim, res, self.real, self.real)
+
+        # self.mac_grid_grad_phi=MacField(dim, res, ti.math.vec2,self.real)
+        self.mac_grid_grad_phi=MacField(dim, res, self.real,self.real)
         center_coords_func(self.grid_X, self.dx)
 
         self.grid_intp=GridInterpolator(dim=dim, intp_order=2)
 
         # CFL related
-        self.max_speed = ti.field(float, shape=())
+        self.max_speed = ti.field(self.real, shape=())
 
+        ##########
+        ## Dynamics
+        # surface tension
+        boundary_types = ti.Matrix([[2, 2], [2, 2]], ti.i32)  # boundaries: 1 means Dirichlet, 2 means Neumann
+        self.n_mg_levels = 4
+        self.pre_and_post_smoothing = 2
+        self.bottom_smoothing = 10
+        self.iterations = 500
+        self.verbose = False
+        self.solver = MGPCGPoissonSolver(self.dim, 
+                                         self.res, 
+                                         self.n_mg_levels,
+                                         self.pre_and_post_smoothing,
+                                         self.bottom_smoothing,
+                                         self.real)        
+        # capillary surface tension [Zheng et al. 2006]
+        self.surface_tension = SurfaceTension(simulator = self, sigma=param.sigma)
+
+        
+        self.p0 = 1e-3 # the standard atmospheric pressure
+        self.rho = 1000.0 # density
+        self.gravity = [0, -9.8] # body force
+        self.total_t = 0.0 # total simulation time
+        
+        # incompressibility
+        self.ghost_fluid_method = True # Gibou et al. [GFCK02]
+        self.strategy = PressureProjectStrategy(self.dim,
+                                                self.mac_grid_u,
+                                                self.ghost_fluid_method, 
+                                                self.level_set.phi, 
+                                                self.p0)
+        self.volume_control_stragtegy = PressureProjectWithVolumeControlStrategy(self.dim,
+                                                                                 self.mac_grid_u,
+                                                                                 self.ghost_fluid_method, 
+                                                                                 self.level_set.phi, 
+                                                                                 self.p0,
+                                                                                 self.level_set) # [Losasso et al. 2008]
+        # cell_type
+        self.cell_type = ti.field(dtype=ti.i32, shape=self.res)
+        self.pressure = ti.field(dtype=self.real, shape=self.res)
+        
+        # extrap utils
+        self.valid = [ti.field(dtype=ti.i32) for _ in range(self.dim)]
+        self.valid_temp = [ti.field(dtype=ti.i32) for _ in range(self.dim)]
+        indices = ti.ijk if self.dim == 3 else ti.ij    
+        for d in range(self.dim):
+            ti.root.dense(indices, [res[_] + (d == _) for _ in range(self.dim)]).place(self.valid[d], self.valid_temp[d])
+
+        ## Tracer
+        self.tracer=Tracer(res,dim,real) # set tracer
+        x=np.linspace(0,1,res[0]+1)     
+        y=np.linspace(0,1,res[1]+1)        
+        xx,yy=np.meshgrid(x,y)
+        verts=np.concatenate((xx.reshape((-1,1)),yy.reshape((-1,1))),axis=1)
+        self.tracer.reset(verts)
+
+    # @ti.kernel
+    # def init_kernel(self):
+    #     for i, j in self.cell_type:
+    #         if i * self.dx >= self.x0 and i * self.dx < self.x1 and j * self.dx >= self.y0 and j * self.dx < self.y1:
+    #             self.cell_type[i, j] = level_set_utils.FLUID
+    #         else:
+    #             self.cell_type[i, j] = level_set_utils.AIR
 
     @ti.kernel
-    def init_particles(self):
+    def init_leveque_particles(self):
         # sample particles
         self.pls_particle.cur_num[None] = 0
         for I in ti.grouped(self.grid_X):
             if ti.abs(self.level_set.phi[I]) < 8.0*self.dx:
-                for offset in ti.static(ti.grouped(ti.ndrange(*((0, particles_per_cell_axis), ) * self.dim))):
+                for offset in ti.static(ti.grouped(ti.ndrange(*((0, param.particles_per_cell_axis), ) * self.dim))):
                     num = ti.atomic_add(self.pls_particle.cur_num[None], 1)
-                    self.pls_particle.x[num] = (I + (offset/particles_per_cell_axis) )* self.dx
+                    self.pls_particle.x[num] = (I + (offset/param.particles_per_cell_axis) )* self.dx
                     self.pls_particle.phi[num] = (self.pls_particle.x[num] - [0.5, 0.75]).norm() - 0.15
                     self.pls_particle.grad_phi0[num] = (self.pls_particle.x[num] - [0.5, 0.75]).normalized()
                     self.pls_particle.grad_phi[num] = self.pls_particle.grad_phi0[num]
@@ -84,6 +158,27 @@ class ParticleLevelSetDynamics:
             self.pls_particle.hessian_phi0[i] =ti.Matrix.rows([hessian_phi_x, hessian_phi_y])
             self.pls_particle.hessian_phi[i]=self.pls_particle.hessian_phi0[i]
 
+    @ti.kernel
+    def init_particles(self):
+        # sample particles
+        self.pls_particle.cur_num[None] = 0
+        for I in ti.grouped(self.grid_X):
+            if ti.abs(self.level_set.phi[I]) < 8.0*self.dx:
+                for offset in ti.static(ti.grouped(ti.ndrange(*((0, param.particles_per_cell_axis), ) * self.dim))):
+                    num = ti.atomic_add(self.pls_particle.cur_num[None], 1)
+                    self.pls_particle.x[num] = (I + (offset/param.particles_per_cell_axis) )* self.dx
+                    self.pls_particle.phi[num] = level_set_utils.sample(self.level_set.phi, self.pls_particle.x[num] / self.dx - 0.5)
+
+                    grad_phi, hessian_phi = self.grid_intp.interp_u_MAC_grad(self.mac_grid_grad_phi.data[0],self.mac_grid_grad_phi.data[1],self.pls_particle.x[num],self.dx)
+        
+                    self.pls_particle.grad_phi0[num] = grad_phi.normalized()
+                    self.pls_particle.grad_phi[num] = grad_phi.normalized()
+                    self.pls_particle.hessian_phi0[num] = hessian_phi
+                    self.pls_particle.hessian_phi[num] = hessian_phi
+                    
+                    self.pls_particle.trad_n[num] = self.pls_particle.grad_phi0[num]
+                    self.pls_particle.our_n[num] = self.pls_particle.grad_phi0[num]
+                    self.pls_particle.radius[num] = 0.1 * self.dx
 
     @ti.kernel
     def calc_max_speed(self, ):
@@ -203,12 +298,145 @@ class ParticleLevelSetDynamics:
             hessian_n[i]=grad_phi[i]*(hessian_phi[i]@(ti.Matrix.diag(dim,1)-n[i].outer_product(n[i]))).trace()
 
     @ti.kernel
-    def advect_quantity(self, dt:ti.f32):
+    def advect_level_set(self, dt:ti.f32):
         for I in ti.grouped(self.level_set.phi):
             self.advect_midpoint(I, self.level_set.phi_temp, self.level_set.phi, self.level_set.grad_phi, self.level_set.grad_grad_phi, 0.5, dt)
-
+    
+    @ti.kernel
+    def advect_velocity(self, dt:ti.f32):
+        for k in ti.static(range(self.dim)):
+            offset = 0.5 * (1 - ti.Vector.unit(self.dim, k))
+            for I in ti.grouped(self.grid_u):
+                self.advect_midpoint(I, self.mac_grid_u_backup.data[k], self.mac_grid_u.data[k], self.level_set.grad_phi, self.level_set.grad_grad_phi, offset, dt)
 
 ##################
+# Cell type, boundary
+##################
+
+    @ti.func
+    def is_valid(self, I):
+        return all(I >= 0) and all(I < self.res)
+
+    @ti.func
+    def is_fluid(self, I):
+        return self.is_valid(I) and self.cell_type[I] == level_set_utils.FLUID
+
+    @ti.func
+    def is_solid(self, I):
+        return not self.is_valid(I) or self.cell_type[I] == level_set_utils.SOLID
+
+    @ti.func
+    def is_air(self, I):
+        return self.is_valid(I) and self.cell_type[I] == level_set_utils.AIR
+
+    @ti.kernel
+    def mark_valid(self, k : ti.template()):
+        for I in ti.grouped(self.mac_grid_u.data[k]):
+            # NOTE that the the air-liquid interface is valid
+            I_1 = I - ti.Vector.unit(self.dim, k)
+            if self.is_fluid(I_1) or self.is_fluid(I):
+                self.valid[k][I] = 1              
+            else:
+                self.valid[k][I] = 0
+
+
+    @ti.kernel
+    def apply_markers(self):
+        for I in ti.grouped(self.cell_type):
+            if self.cell_type[I] != level_set_utils.SOLID:
+                self.cell_type[I] = level_set_utils.AIR
+
+        for I in ti.grouped(self.cell_type):
+            if self.cell_type[I] != level_set_utils.SOLID and self.level_set.phi[I] <= 0:
+                self.cell_type[I] = level_set_utils.FLUID
+
+##################
+# Boundary, extrapolation
+##################
+
+    def clean_cell(self):
+        self.cell_type.fill(level_set_utils.AIR)
+
+    @ti.kernel
+    def init_boundary_cell(self):
+        for I in ti.grouped(self.cell_type):
+            if any(I == 0) or any(I + 1 == self.res):
+                self.cell_type[I] = level_set_utils.SOLID
+
+    @ti.kernel
+    def enforce_boundary(self):
+        for I in ti.grouped(self.cell_type):
+            if self.cell_type[I] == level_set_utils.SOLID:
+                for k in ti.static(range(self.dim)):
+                    self.grid_u[I][k] = 0
+                    self.grid_u[I + ti.Vector.unit(self.dim, k)][k] = 0
+
+    @ti.kernel
+    def diffuse_quantity(self, dst : ti.template(), src : ti.template(), valid_dst : ti.template(), valid : ti.template()):
+        for I in ti.grouped(dst):
+            if valid[I] == 0:
+                tot = ti.cast(0, self.real)
+                cnt = 0
+                for offset in ti.static(ti.grouped(ti.ndrange(*((-1, 2), ) * self.dim))):
+                    if valid[I + offset] == 1:
+                        tot += src[I + offset]
+                        cnt += 1
+                if cnt > 0:
+                    dst[I] = tot / ti.cast(cnt, self.real)
+                    valid_dst[I] = 1
+
+    def extrap_velocity(self):
+        for k in range(self.dim):
+            self.mark_valid(k)
+            for i in range(10):
+                self.mac_grid_u_backup.data[k].copy_from(self.mac_grid_u.data[k])
+                self.valid_temp[k].copy_from(self.valid[k])
+                self.diffuse_quantity(self.mac_grid_u.data[k], self.mac_grid_u_backup.data[k], self.valid[k], self.valid_temp[k])
+
+##################
+# Pressure
+##################
+
+    def solve_pressure(self, dt, strategy):
+        strategy.scale_A = dt / (self.rho * self.dx * self.dx)
+        strategy.scale_b = 1 / self.dx
+
+        start1 = time.perf_counter()
+        self.solver.reinitialize(self.cell_type, strategy)
+        end1 = time.perf_counter()
+
+        start2 = time.perf_counter()
+        self.solver.solve(self.iterations, self.verbose)
+        end2 = time.perf_counter()
+
+        print(f'\033[33minit cost {end1 - start1}s, solve cost {end2 - start2}s\033[0m')
+        self.pressure.copy_from(self.solver.x)
+
+    @ti.kernel
+    def apply_pressure(self, dt : ti.f32):
+        scale = dt / (self.rho * self.dx)
+
+        for k in ti.static(range(self.dim)):
+            for I in ti.grouped(self.cell_type):
+                I_1 = I - ti.Vector.unit(self.dim, k)
+                if self.is_fluid(I_1) or self.is_fluid(I):
+                    if self.is_solid(I_1) or self.is_solid(I): self.mac_grid_u.data[k][I] = 0
+                    # FLuid-Air
+                    elif self.is_air(I): 
+                        if ti.static(self.ghost_fluid_method):
+                            c = (self.level_set.phi[I_1] - self.level_set.phi[I]) / self.level_set.phi[I_1]
+                            self.mac_grid_u.data[k][I] -= scale * (self.p0 - self.pressure[I_1]) * min(c, 1e3) # # limit the coefficient
+                        else: self.mac_grid_u.data[k][I] -= scale * (self.p0 - self.pressure[I_1])
+                    # Air-Fluid
+                    elif self.is_air(I_1):
+                        if ti.static(self.ghost_fluid_method):
+                            c = (self.level_set.phi[I] - self.level_set.phi[I_1]) / self.level_set.phi[I]
+                            self.mac_grid_u.data[k][I] -= scale * (self.pressure[I] - self.p0) * min(c, 1e3)
+                        else: self.mac_grid_u.data[k][I] -= scale * (self.pressure[I] - self.p0)
+                    # Fluid-Fluid
+                    else: self.mac_grid_u.data[k][I] -= scale * (self.pressure[I] - self.pressure[I_1])
+
+
 ##################
 ##################
 
@@ -227,12 +455,51 @@ class ParticleLevelSetDynamics:
         self.update_particles_n(self.pls_particle.x,self.pls_particle.trad_n,self.pls_particle.our_n,self.mac_grid_u.data[0], self.mac_grid_u.data[1],dt)
         self.update_particles_hessian_n(self.pls_particle.grad_phi,self.pls_particle.hessian_phi,self.pls_particle.hessian_n,self.pls_particle.our_n)
 
-        self.advect_quantity(dt)
+        # advect level set
+        self.advect_level_set(dt)
         self.level_set.phi.copy_from(self.level_set.phi_temp)
-        self.level_set.build_from_particles(self.pls_particle.x, self.pls_particle.phi, self.pls_particle.radius, self.pls_particle.cur_num)
 
-        
-    
+        # advect velocity
+        self.advect_velocity(dt)
+        self.mac_grid_u.data[0].copy_from(self.mac_grid_u_backup.data[0])
+        self.mac_grid_u.data[1].copy_from(self.mac_grid_u_backup.data[1])
+
+        if param.use_level_set_only:
+            self.level_set.redistance()
+        elif param.use_particle_level_set:
+            self.level_set.build_from_particles(self.pls_particle.x, self.pls_particle.phi, self.pls_particle.radius, self.pls_particle.cur_num)
+
+        self.apply_markers()
+
+        if param.use_grid_surface_tension:
+            self.enforce_boundary()
+            # dynamics
+            # if self.dim == 3:
+            #     self.add_gravity(dt)
+            self.enforce_boundary()
+            self.extrap_velocity()
+            self.enforce_boundary()
+            self.solve_pressure(dt, self.strategy)
+            
+            prs = np.max(self.pressure.to_numpy())
+            print(f'\033[36mMax pressure: {prs}\033[0m')
+            
+            self.apply_pressure(dt)
+            self.extrap_velocity()
+            self.enforce_boundary()
+
+            self.surface_tension.solve_surface_tension()
+            self.extrap_velocity()
+            self.enforce_boundary()
+            # print('3v0[]',self.mac_grid_u.data[0][63,63],'v1[]',self.mac_grid_u.data[1][63,63])
+            # Apply another projection step to enforce the divergence-free condition for the final state
+            self.solve_pressure(dt, self.volume_control_stragtegy) # with a volume correction term
+            prs = np.max(self.pressure.to_numpy())
+            print(f'\033[36mMax pressure: {prs}\033[0m')
+            self.apply_pressure(dt)
+            self.extrap_velocity()
+            self.enforce_boundary()
+
     def reinit_particle(self):
         # TODO:
         pass

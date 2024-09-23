@@ -138,7 +138,7 @@ class LevelSet:
             self.phiNegative[I] = self.phi[I]
         for p in range(total_particles[None]):
             _sign = ti.math.sign(particle_phi[p])
-            tphi = level_set_utils.sample(self.phi, particle_x[p])
+            tphi = level_set_utils.sample(self.phi, particle_x[p] - 0.5)
             radius = particle_radius[p]
             if _sign * tphi < 0 and ti.abs(tphi) > radius:
                 I = (particle_x[p] / self.dx).cast(int) 
@@ -212,34 +212,25 @@ class LevelSet:
         return ti.Vector([partial_x, partial_y])
 
     @ti.kernel
-    def reset_grad_phi(self):     
+    def reset_grad_phi(self):
         for I in ti.grouped(self.grad_phi):
             index_x, index_y = I
-            bound_x, bound_y = self.res
 
-            if index_x > 0 and index_x < bound_x and index_y > 0 and index_y < bound_y:
+            if index_x > 0 and index_x < self.res[0] - 1 and index_y > 0 and index_y < self.res[1] - 1:
                 partial_x = (self.phi[index_x + 1, index_y] - self.phi[index_x - 1, index_y]) / (2 * self.dx) 
                 partial_y = (self.phi[index_x, index_y + 1] - self.phi[index_x, index_y - 1]) / (2 * self.dx) 
                 self.grad_phi[I] = ti.Vector([partial_x, partial_y])                
-                if ti.abs(partial_x) > 1 or ti.abs(partial_y) > 1:
-                    self.grad_phi[I] = ti.Vector([0, 0])      
-
-
-                #     print("self.phi[index_x + 1, index_y] =", self.phi[index_x + 1, index_y], ", self.phi[index_x - 1, index_y] =", self.phi[index_x - 1, index_y])
-                #     print("(self.phi[index_x + 1, index_y] - self.phi[index_x - 1, index_y]) =", (self.phi[index_x + 1, index_y] - self.phi[index_x - 1, index_y]))
-                #     print("(self.phi[index_x + 1, index_y] - self.phi[index_x - 1, index_y]) / (2 * self.dx) =", (self.phi[index_x + 1, index_y] - self.phi[index_x - 1, index_y]) / (2 * self.dx))
 
         for I in ti.grouped(self.grad_phi):
             index_x, index_y = I
-            bound_x, bound_y = self.res
 
             if index_x == 0: 
                 self.grad_phi[I] = self.grad_phi[index_x + 1, index_y]
-            if index_x == bound_x: 
+            if index_x == index_x - 1: 
                 self.grad_phi[I] = self.grad_phi[index_x - 1, index_y]    
             if index_y == 0: 
                 self.grad_phi[I] = self.grad_phi[index_x, index_y + 1]         
-            if index_y == bound_y:
+            if index_y == self.res[1] - 1:
                 self.grad_phi[I] = self.grad_phi[index_x, index_y - 1]
 
     @ti.kernel
@@ -303,6 +294,8 @@ class FastMarchingLevelSet(LevelSet):
         self.init_queue()
         self.propagate()
         self.phi.copy_from(self.phi_temp)
+        self.reset_grad_phi()
+        self.reset_grad_grad_phi()
 
     @ti.kernel
     def markers_propagate(self, markers : ti.template(), total_mk : ti.template()):
@@ -332,7 +325,7 @@ class FastMarchingLevelSet(LevelSet):
     def reradius_particle(self, particle_x : ti.template(), particle_phi : ti.template(), particle_radius : ti.template(), total_particles : ti.template()):
         for p in range(total_particles[None]):
             _sign = ti.math.sign(particle_phi[p])
-            radius = _sign * level_set_utils.sample(self.phi, particle_x[p])
+            radius = _sign * level_set_utils.sample(self.phi, particle_x[p] - 0.5)
             particle_radius[p] = max(0.1 * self.dx, min(radius, 0.5 * self.dx))
 
     def build_from_markers(self, markers, total_mk):
@@ -355,7 +348,6 @@ class FastMarchingLevelSet(LevelSet):
         
         # reinitialization
         self.valid_vis.fill(-1)
-        # self.redistance()
         self.valid.fill(-1)
         self.target_surface()
         self.init_queue()
@@ -363,8 +355,9 @@ class FastMarchingLevelSet(LevelSet):
         self.phi.copy_from(self.phi_temp)        
         
         self.correct_levelset(particle_x, particle_phi, particle_radius, total_particles)
-        # self.resample_particle()
         self.reradius_particle(particle_x, particle_phi, particle_radius, total_particles)
+
+        self.reset_grad_phi()
 
 # H. Zhao. A fast sweeping method for Eikonal equations. Math. Comp., 74:603–627, 2005.
 @ti.data_oriented

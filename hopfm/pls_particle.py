@@ -26,6 +26,11 @@ class PlsParticle:
         self.our_n = ti.Vector.field(self.dim, float, shape=self.num)
         self.hessian_n = ti.Vector.field(self.dim, float, shape=self.num)
 
+        self.v = ti.Vector.field(self.dim, float, shape=self.num) # velocities
+        # self.p_cp = [ti.Vector.field(self.dim, dtype=real) for _ in range(self.dim)] # affine-velocities
+        # for d in range(self.dim):
+        #     ti.root.dense(ti.i, self.num).place(self.p_cp[d])
+
         # back flow map
         self.T_ac = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)  # T_ac
         self.T_ab = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)  # T_ab

@@ -1,4 +1,5 @@
 import taichi as ti
+import level_set_utils
 
 @ti.func
 def angular_vel_func(r, rad, strength):
@@ -94,3 +95,38 @@ def leveque_sphere_level_set_func(x: ti.template(), phi:ti.template(), grad_phi:
         _phi = r.norm() - radius
         phi[I] = _phi
         grad_phi[I] = r.normalized()
+
+@ti.func
+def distance_of_aabb(x, x0, x1):
+    phi = ti.cast(0, float)
+    if all(x > x0) and all(x < x1): # (inside)
+        phi = (ti.max(x0 - x, x - x1)).max()
+    else: # (outside)
+        # Find the closest point (p,q,r) on the surface of the box
+        p = ti.zero(x)
+        for k in ti.static(range(x.n)):
+            if x[k] < x0[k]: p[k] = x0[k]
+            elif x[k] > x1[k]: p[k] = x1[k]
+            else: p[k] = x[k]
+        phi = (x - p).norm()
+
+    return phi
+
+
+@ti.kernel
+def cubic_droplet_level_set_func(x: ti.template(), phi:ti.template(), cell_type:ti.template()):
+    x_min=ti.Vector([0.25, 0.25])
+    x_max=ti.Vector([0.75, 0.75])
+
+    # one_vec=ti.Vector([1.]*dim)
+
+    # xx_min=one_vec*x_min
+    # xx_max=one_vec*x_max
+
+    for I in ti.grouped(x):
+        if all(x[I] >= x_min) and all(x[I] < x_max):
+            cell_type[I] = level_set_utils.FLUID
+        else:
+            cell_type[I] = level_set_utils.AIR
+        
+        phi[I] = distance_of_aabb(x[I], x_min, x_max)

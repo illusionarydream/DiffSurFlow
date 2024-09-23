@@ -4,7 +4,8 @@ save_frame_each_step = False
 
 res_x = 256
 res_y = 256
-visualize_dt = 0.1
+res=[res_x,res_y]
+visualize_dt = 0.01
 
 CFL = 1.0
 from_frame = 0
@@ -27,3 +28,15 @@ particles_per_cell_axis = int(particles_per_cell**(1./dim))
 print(particles_per_cell_axis)
 
 max_delete_particle_try_num = 100000
+
+# initialization
+init_single_vortex = False
+init_cubic_droplet = True
+
+# geometry form
+use_level_set_only = True
+use_particle_level_set = False
+
+# surface tension form
+use_grid_surface_tension = True
+sigma = 7.28e-1
