@@ -13,7 +13,7 @@ class SurfaceTensionStrategy:
     def __init__(self, simulator, surface_tension):
         self.dim = simulator.dim
         self.res = simulator.res
-        self.dt = 1e-4 # TODO: do not define here!
+        self.dt = 1 # will be updated when solve_surface_tension()
         self.dx = simulator.dx
         self.real = simulator.real
         self.sigma = surface_tension.sigma
@@ -139,7 +139,8 @@ class SurfaceTension:
                 self.kappa[I] += (level_set_utils.sample(self.n, I + unit * 0.5) - \
                                   level_set_utils.sample(self.n, I - unit * 0.5))[k] / self.dx
 
-    def solve_surface_tension(self):
+    def solve_surface_tension(self, dt):
+        self.strategy.dt=dt
         for k in range(self.dim):
             self.calc_n(k, self.level_set.phi)
             self.calc_kappa(k, self.level_set.phi)

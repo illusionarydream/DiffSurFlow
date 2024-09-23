@@ -20,7 +20,7 @@ from pressure_project import PressureProjectStrategy
 from volume_control import PressureProjectWithVolumeControlStrategy
 from surface_tension import SurfaceTension
 
-from tracer import Tracer
+# from tracer import Tracer
 
 FAST_MARCHING_METHOD = 2
 FAST_SWEEPING_METHOD = 3
@@ -32,9 +32,6 @@ class ParticleLevelSetDynamics:
         self.res=res
         self.real = float
         
-        # self.tracer_res = [res_x + 1, res_y + 1]
-        # self.dx = 1. / (res[1] - 1) ## TODO: ?????
-        # print(res[1],self.dx)
         self.dx = 1. / res[1]
         self.level_set=LevelSet(dim=dim,res=res,dx=self.dx,real=self.real)
         
@@ -118,21 +115,14 @@ class ParticleLevelSetDynamics:
         for d in range(self.dim):
             ti.root.dense(indices, [res[_] + (d == _) for _ in range(self.dim)]).place(self.valid[d], self.valid_temp[d])
 
-        ## Tracer
-        self.tracer=Tracer(res,dim,real) # set tracer
-        x=np.linspace(0,1,res[0]+1)     
-        y=np.linspace(0,1,res[1]+1)        
-        xx,yy=np.meshgrid(x,y)
-        verts=np.concatenate((xx.reshape((-1,1)),yy.reshape((-1,1))),axis=1)
-        self.tracer.reset(verts)
+        # ## Tracer
+        # self.tracer=Tracer(res,dim,real) # set tracer
+        # x=np.linspace(0,1,res[0]+1)     
+        # y=np.linspace(0,1,res[1]+1)        
+        # xx,yy=np.meshgrid(x,y)
+        # verts=np.concatenate((xx.reshape((-1,1)),yy.reshape((-1,1))),axis=1)
+        # self.tracer.reset(verts)
 
-    # @ti.kernel
-    # def init_kernel(self):
-    #     for i, j in self.cell_type:
-    #         if i * self.dx >= self.x0 and i * self.dx < self.x1 and j * self.dx >= self.y0 and j * self.dx < self.y1:
-    #             self.cell_type[i, j] = level_set_utils.FLUID
-    #         else:
-    #             self.cell_type[i, j] = level_set_utils.AIR
 
     @ti.kernel
     def init_leveque_particles(self):
@@ -488,7 +478,7 @@ class ParticleLevelSetDynamics:
             self.extrap_velocity()
             self.enforce_boundary()
 
-            self.surface_tension.solve_surface_tension()
+            self.surface_tension.solve_surface_tension(dt)
             self.extrap_velocity()
             self.enforce_boundary()
             # print('3v0[]',self.mac_grid_u.data[0][63,63],'v1[]',self.mac_grid_u.data[1][63,63])

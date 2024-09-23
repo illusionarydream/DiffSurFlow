@@ -1,5 +1,4 @@
 import taichi as ti
-from mgpcg import *
 from mgpcg_poisson_solver import *
 import level_set_utils
 

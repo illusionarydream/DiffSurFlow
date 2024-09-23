@@ -66,38 +66,38 @@ def output(frame_idx,pdir,lsdir):
         {'num':pls_dyn.pls_particle.cur_num[None],'phi':pls_dyn.pls_particle.phi,'gphi':pls_dyn.pls_particle.grad_phi,'r':pls_dyn.pls_particle.radius,'tn':pls_dyn.pls_particle.trad_n,'on':pls_dyn.pls_particle.our_n,'hn':pls_dyn.pls_particle.hessian_n},\
         pdir+'/pls_particle.'+str(frame_idx))      
 
-    @ti.kernel
-    def compute_tracer():
-        for I in ti.grouped(pls_dyn.tracer.x):
-            pos_x = pls_dyn.tracer.x[I][0]
-            pos_y = pls_dyn.tracer.x[I][1]
-            index_x = int(pos_x / pls_dyn.dx)
-            index_y = int(pos_y / pls_dyn.dx)
-            pls_dyn.tracer.phi[I] = pls_dyn.level_set.phi[index_x, index_y]
-            pls_dyn.tracer.grad_phi[I] = pls_dyn.level_set.grad_phi[index_x, index_y]
-            pls_dyn.tracer.grad_grad_phi[I] = pls_dyn.level_set.grad_grad_phi[index_x, index_y]
-            pls_dyn.tracer.cell_type[I] = pls_dyn.cell_type[index_x, index_y]
-            v, grad_v=pls_dyn.grid_intp.interp_u_MAC_grad(pls_dyn.mac_grid_u.data[0],pls_dyn.mac_grid_u.data[1],pls_dyn.tracer.x[I],pls_dyn.dx)
-            pls_dyn.tracer.v[I] = v
-        for I in ti.grouped(pls_dyn.tracer.x_0):
-            pos_x = pls_dyn.tracer.x_0[I][0]
-            pos_y = pls_dyn.tracer.x_0[I][1]
-            index_x = int(pos_x / pls_dyn.dx)
-            index_y = int(pos_y / pls_dyn.dx)    
-            pls_dyn.tracer.mac_grid_u_0[I][0] = pls_dyn.mac_grid_u.data[0][index_x, index_y]       
-            pls_dyn.tracer.mac_grid_u_0[I][1] = 0       
-            pls_dyn.tracer.valid_0[I] = pls_dyn.valid[0][index_x, index_y]             
-            # pls_dyn.tracer.mac_grid_F_0[I] = pls_dyn.mac_grid_F.data[0][index_x, index_y] 
-        for I in ti.grouped(pls_dyn.tracer.x_1):
-            pos_x = pls_dyn.tracer.x_1[I][0]
-            pos_y = pls_dyn.tracer.x_1[I][1]
-            index_x = int(pos_x / pls_dyn.dx)
-            index_y = int(pos_y / pls_dyn.dx)    
-            pls_dyn.tracer.mac_grid_u_1[I][0] = 0
-            pls_dyn.tracer.mac_grid_u_1[I][1] = pls_dyn.mac_grid_u.data[1][index_x, index_y]  
-            pls_dyn.tracer.valid_1[I] = pls_dyn.valid[1][index_x, index_y]    
-            # pls_dyn.tracer.mac_grid_F_1[I] = pls_dyn.mac_grid_F.data[1][index_x, index_y]         
-    compute_tracer()
+    # @ti.kernel
+    # def compute_tracer():
+    #     for I in ti.grouped(pls_dyn.tracer.x):
+    #         pos_x = pls_dyn.tracer.x[I][0]
+    #         pos_y = pls_dyn.tracer.x[I][1]
+    #         index_x = int(pos_x / pls_dyn.dx)
+    #         index_y = int(pos_y / pls_dyn.dx)
+    #         pls_dyn.tracer.phi[I] = pls_dyn.level_set.phi[index_x, index_y]
+    #         pls_dyn.tracer.grad_phi[I] = pls_dyn.level_set.grad_phi[index_x, index_y]
+    #         pls_dyn.tracer.grad_grad_phi[I] = pls_dyn.level_set.grad_grad_phi[index_x, index_y]
+    #         pls_dyn.tracer.cell_type[I] = pls_dyn.cell_type[index_x, index_y]
+    #         v, grad_v=pls_dyn.grid_intp.interp_u_MAC_grad(pls_dyn.mac_grid_u.data[0],pls_dyn.mac_grid_u.data[1],pls_dyn.tracer.x[I],pls_dyn.dx)
+    #         pls_dyn.tracer.v[I] = v
+    #     for I in ti.grouped(pls_dyn.tracer.x_0):
+    #         pos_x = pls_dyn.tracer.x_0[I][0]
+    #         pos_y = pls_dyn.tracer.x_0[I][1]
+    #         index_x = int(pos_x / pls_dyn.dx)
+    #         index_y = int(pos_y / pls_dyn.dx)    
+    #         pls_dyn.tracer.mac_grid_u_0[I][0] = pls_dyn.mac_grid_u.data[0][index_x, index_y]       
+    #         pls_dyn.tracer.mac_grid_u_0[I][1] = 0       
+    #         pls_dyn.tracer.valid_0[I] = pls_dyn.valid[0][index_x, index_y]             
+    #         # pls_dyn.tracer.mac_grid_F_0[I] = pls_dyn.mac_grid_F.data[0][index_x, index_y] 
+    #     for I in ti.grouped(pls_dyn.tracer.x_1):
+    #         pos_x = pls_dyn.tracer.x_1[I][0]
+    #         pos_y = pls_dyn.tracer.x_1[I][1]
+    #         index_x = int(pos_x / pls_dyn.dx)
+    #         index_y = int(pos_y / pls_dyn.dx)    
+    #         pls_dyn.tracer.mac_grid_u_1[I][0] = 0
+    #         pls_dyn.tracer.mac_grid_u_1[I][1] = pls_dyn.mac_grid_u.data[1][index_x, index_y]  
+    #         pls_dyn.tracer.valid_1[I] = pls_dyn.valid[1][index_x, index_y]    
+    #         # pls_dyn.tracer.mac_grid_F_1[I] = pls_dyn.mac_grid_F.data[1][index_x, index_y]         
+    # compute_tracer()
 
     write_particle_vtk(pls_dyn.pls_particle.x,\
         {'num':pls_dyn.pls_particle.cur_num[None],'phi':pls_dyn.pls_particle.phi,'gphi':pls_dyn.pls_particle.grad_phi,'r':pls_dyn.pls_particle.radius,'tn':pls_dyn.pls_particle.trad_n,'on':pls_dyn.pls_particle.our_n,'hn':pls_dyn.pls_particle.hessian_n},\
@@ -105,12 +105,12 @@ def output(frame_idx,pdir,lsdir):
     # write_particle_vtk(pls_dyn.tracer.x,\
     #     {'phi':pls_dyn.tracer.phi, 'gradphi':pls_dyn.tracer.grad_phi, 'gradgradphi':pls_dyn.tracer.grad_grad_phi, 'v':pls_dyn.tracer.v, 'cell_type':pls_dyn.tracer.cell_type},\
     #     lsdir+'/phi.'+str(frame_idx))
-    write_particle_vtk(pls_dyn.tracer.x_0,\
-        {'mac_grid_u_0':pls_dyn.tracer.mac_grid_u_0, 'tracer_valid_0':pls_dyn.tracer.valid_0, 'tracer_mac_grid_F_0':pls_dyn.tracer.mac_grid_F_0},\
-        lsdir+'/mac_grid_u_0.'+str(frame_idx))
-    write_particle_vtk(pls_dyn.tracer.x_1,\
-        {'mac_grid_u_1':pls_dyn.tracer.mac_grid_u_1, 'tracer_valid_1':pls_dyn.tracer.valid_1, 'tracer_mac_grid_F_1':pls_dyn.tracer.mac_grid_F_1},\
-        lsdir+'/mac_grid_u_1.'+str(frame_idx))
+    # write_particle_vtk(pls_dyn.tracer.x_0,\
+    #     {'mac_grid_u_0':pls_dyn.tracer.mac_grid_u_0, 'tracer_valid_0':pls_dyn.tracer.valid_0, 'tracer_mac_grid_F_0':pls_dyn.tracer.mac_grid_F_0},\
+    #     lsdir+'/mac_grid_u_0.'+str(frame_idx))
+    # write_particle_vtk(pls_dyn.tracer.x_1,\
+    #     {'mac_grid_u_1':pls_dyn.tracer.mac_grid_u_1, 'tracer_valid_1':pls_dyn.tracer.valid_1, 'tracer_mac_grid_F_1':pls_dyn.tracer.mac_grid_F_1},\
+    #     lsdir+'/mac_grid_u_1.'+str(frame_idx))
 
 # main function
 def main(from_frame=0):
@@ -153,8 +153,9 @@ def main(from_frame=0):
         # determine dt
         pls_dyn.calc_max_speed()  # saved to max_speed[None]
         curr_dt = param.CFL * pls_dyn.dx / pls_dyn.max_speed[None]
-        # if curr_dt <= 0:
-        #     curr_dt=param.visualize_dt
+        # if pls_dyn.max_speed[None]>0:
+        #     curr_dt = param.CFL * pls_dyn.dx / pls_dyn.max_speed[None]
+        # else:
         curr_dt=1e-3
 
         if param.save_frame_each_step:
