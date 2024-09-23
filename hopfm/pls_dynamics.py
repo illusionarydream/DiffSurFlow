@@ -269,6 +269,7 @@ class ParticleLevelSetDynamics:
         for i in dphi:
             dphi[i] = T[i].transpose() @ dphi0[i]
             hphi[i] = T[i].transpose() @ hphi0[i] @ T[i]# + mul_tv(transpose_t(grad.gt[i]),dphi0[i]) 
+            # TODO: without the hphi, the particle laplacian is correct TAT
 
 
     @ti.kernel

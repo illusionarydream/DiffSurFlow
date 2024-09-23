@@ -32,6 +32,7 @@ max_delete_particle_try_num = 100000
 # initialization
 init_single_vortex = False
 init_cubic_droplet = True
+init_capsule_droplet = False
 
 # geometry form
 use_level_set_only = True
