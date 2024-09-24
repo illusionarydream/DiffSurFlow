@@ -209,11 +209,12 @@ class ParticleLevelSetDynamics:
                 u1, grad_u_at_psi, hessian_u_at_psi = self.grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi[i], self.dx)
                 dTdt1 = T[i] @ grad_u_at_psi
                 # prepare second
-                T_one=ti.Matrix.diag(dim,1)-grad_u_at_psi*dt
-                left=mul_tm(mul_t_imk_m_mj(grad.gt[i],T_one),T_one)
-                right=mul_mt(T[i]*dt,hessian_u_at_psi)
-                dgTdt1=minus_tt(minus_tt(left,right),grad.gt[i])
-                gT1=add_tt(grad.gt[i],mul_ts(dgTdt1, 0.5))
+                A=mul_t_imk_m_mj(grad.gt[i],grad_u_at_psi)
+                B=mul_tm(grad.gt[i],grad_u_at_psi)
+                C=mul_mt(T[i],hessian_u_at_psi)
+                dgTdt1=add_tt(C,add_tt(A,B))
+
+                gT1 = add_tt(grad.gt[i], mul_ts(dgTdt1, -0.5*dt))
                 psi1 = psi[i] + 0.5 * dt * u1  # advance 0.5 steps
                 T1=T[i] - 0.5 * dt * dTdt1
 
@@ -221,11 +222,12 @@ class ParticleLevelSetDynamics:
                 u2, grad_u_at_psi, hessian_u_at_psi = self.grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi1, self.dx)
                 dTdt2 = T1 @ grad_u_at_psi
                 # prepare third
-                T_one=ti.Matrix.diag(dim,1)-grad_u_at_psi*dt
-                left=mul_tm(mul_t_imk_m_mj(gT1,T_one),T_one)
-                right=mul_mt(T1*dt,hessian_u_at_psi)
-                dgTdt2=minus_tt(minus_tt(left,right),grad.gt[i])
-                gT2=add_tt(grad.gt[i],mul_ts(dgTdt2, 0.5))
+                A=mul_t_imk_m_mj(gT1,grad_u_at_psi)
+                B=mul_tm(gT1,grad_u_at_psi)
+                C=mul_mt(T1,hessian_u_at_psi)
+                dgTdt2=add_tt(C,add_tt(A,B))
+
+                gT2 = add_tt(grad.gt[i], mul_ts(dgTdt2, -0.5*dt))
                 psi_x2 = psi[i] + 0.5 * dt * u2  # advance 0.5 again
                 T2=T[i] - 0.5 * dt * dTdt2
                 
@@ -234,11 +236,11 @@ class ParticleLevelSetDynamics:
                 dTdt3 = T2 @ grad_u_at_psi
                 
                 # prepare fourth
-                T_one=ti.Matrix.diag(dim,1)-grad_u_at_psi*dt
-                left=mul_tm(mul_t_imk_m_mj(gT2,T_one),T_one)
-                right=mul_mt(T2*dt,hessian_u_at_psi)
-                dgTdt3=minus_tt(minus_tt(left,right),grad.gt[i])
-                gT3=add_tt(grad.gt[i],mul_ts(dgTdt3, 1.0))
+                A=mul_t_imk_m_mj(gT2,grad_u_at_psi)
+                B=mul_tm(gT2,grad_u_at_psi)
+                C=mul_mt(T2,hessian_u_at_psi)
+                dgTdt3=add_tt(C,add_tt(A,B))
+                gT3 = add_tt(grad.gt[i], mul_ts(dgTdt3, -1.0*dt))
                 psi_x3 = psi[i] + 1.0 * dt * u3
                 T3 = T[i] - 1.0 * dt * dTdt3  # advance 1.0
 
@@ -246,29 +248,28 @@ class ParticleLevelSetDynamics:
                 u4, grad_u_at_psi, hessian_u_at_psi = self.grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi_x3, self.dx)
                 dTdt4 = T3 @ grad_u_at_psi
 
-                T_one=ti.Matrix.diag(dim,1)-grad_u_at_psi*dt
-                left=mul_tm(mul_t_imk_m_mj(gT3,T_one),T_one)
-                right=mul_mt(T3*dt,hessian_u_at_psi)
-                dgTdt4=minus_tt(minus_tt(left,right),grad.gt[i])
-                gT4=add_tt(grad.gt[i],mul_ts(dgTdt4, 1.0))
+                A=mul_t_imk_m_mj(gT3,grad_u_at_psi)
+                B=mul_tm(gT3,grad_u_at_psi)
+                C=mul_mt(T3,hessian_u_at_psi)
+                dgTdt4=add_tt(C,add_tt(A,B))
                 
                 # final advance
                 if advect_psi:
                     psi[i] = psi[i] + dt * 1. / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
                 T[i] = T[i] - dt * 1. / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
 
-                # dgT=add_tt(dgTdt1,mul_ts(dgTdt2,2))
-                # dgT=add_tt(dgT,mul_ts(dgTdt3,2))
-                # dgT=add_tt(dgT,dgTdt4)
-                # dgT=mul_ts(dgT, 1. / 6)
-                # grad.gt[i] = add_tt(grad.gt[i],dgT) # TODO: this is wrong now
+                dgTdt = add_tt(dgTdt1,mul_ts(dgTdt2, 2))
+                dgTdt = add_tt(dgTdt,mul_ts(dgTdt3, 2))
+                dgTdt = add_tt(dgTdt,dgTdt4)
+                dgTdt = mul_ts(dgTdt, - dt * 1. / 6)
+                grad.gt[i] = add_tt(grad.gt[i], dgTdt)
     
     @ti.kernel
     def update_particles_dphi_hphi(self, dphi: ti.template(), dphi0: ti.template(), hphi:ti.template(), hphi0:ti.template(), 
                             T: ti.template(), grad: ti.template()):
         for i in dphi:
             dphi[i] = T[i].transpose() @ dphi0[i]
-            hphi[i] = T[i].transpose() @ hphi0[i] @ T[i]# + mul_tv(transpose_t(grad.gt[i]),dphi0[i]) 
+            hphi[i] = T[i].transpose() @ hphi0[i] @ T[i] + mul_tv(transpose_t(grad.gt[i]),dphi0[i]) 
             # TODO: without the hphi, the particle laplacian is correct TAT
 
 
@@ -362,8 +363,8 @@ class ParticleLevelSetDynamics:
         for I in ti.grouped(self.cell_type):
             if self.cell_type[I] == level_set_utils.SOLID:
                 for k in ti.static(range(self.dim)):
-                    self.grid_u[I][k] = 0
-                    self.grid_u[I + ti.Vector.unit(self.dim, k)][k] = 0
+                    self.mac_grid_u.data[k][I]=0
+                    self.mac_grid_u.data[k][I + ti.Vector.unit(self.dim, k)]=0
 
     @ti.kernel
     def diffuse_quantity(self, dst : ti.template(), src : ti.template(), valid_dst : ti.template(), valid : ti.template()):

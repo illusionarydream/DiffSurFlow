@@ -9,7 +9,7 @@ import shutil
 import time
 
 import init_func
-from write_vtk import write_particle_vtk, write_scalar_field_vtk
+from write_vtk import write_particle_vtk, write_scalar_field_vtk, write_grid_vtk
 
 from pls_dynamics import ParticleLevelSetDynamics
 import level_set_utils
@@ -73,12 +73,16 @@ def init_scene():
 
 def output(frame_idx,pdir,lsdir):
     
-    write_scalar_field_vtk(pls_dyn.level_set.phi, pls_dyn.level_set.dx, lsdir+'/phi_'+str(frame_idx))
-    write_scalar_field_vtk(pls_dyn.cell_type, pls_dyn.level_set.dx, lsdir+'/cell_type_'+str(frame_idx))
+    # write_scalar_field_vtk(pls_dyn.level_set.phi, pls_dyn.level_set.dx, lsdir+'/phi_'+str(frame_idx))
+    # write_scalar_field_vtk(pls_dyn.cell_type, pls_dyn.level_set.dx, lsdir+'/cell_type_'+str(frame_idx))
 
     write_particle_vtk(pls_dyn.pls_particle.x,\
         {'num':pls_dyn.pls_particle.cur_num[None],'phi':pls_dyn.pls_particle.phi,'gphi':pls_dyn.pls_particle.grad_phi,'r':pls_dyn.pls_particle.radius,'tn':pls_dyn.pls_particle.trad_n,'on':pls_dyn.pls_particle.our_n,'hn':pls_dyn.pls_particle.hessian_n},\
-        pdir+'/pls_particle.'+str(frame_idx))      
+        pdir+'/pls_particle.'+str(frame_idx))
+    
+    get_central_vector(pls_dyn.mac_grid_u.data[0], pls_dyn.mac_grid_u.data[1], pls_dyn.grid_u)
+    write_grid_vtk(pls_dyn.res, pls_dyn.dx, \
+        {'phi':pls_dyn.level_set.phi, 'ctype':pls_dyn.cell_type, 'u':pls_dyn.grid_u}, lsdir+'/cell_'+str(frame_idx))
 
     # @ti.kernel
     # def compute_tracer():
@@ -113,9 +117,6 @@ def output(frame_idx,pdir,lsdir):
     #         # pls_dyn.tracer.mac_grid_F_1[I] = pls_dyn.mac_grid_F.data[1][index_x, index_y]         
     # compute_tracer()
 
-    write_particle_vtk(pls_dyn.pls_particle.x,\
-        {'num':pls_dyn.pls_particle.cur_num[None],'phi':pls_dyn.pls_particle.phi,'gphi':pls_dyn.pls_particle.grad_phi,'r':pls_dyn.pls_particle.radius,'tn':pls_dyn.pls_particle.trad_n,'on':pls_dyn.pls_particle.our_n,'hn':pls_dyn.pls_particle.hessian_n},\
-        pdir+'/pls_particle.'+str(frame_idx))      
     # write_particle_vtk(pls_dyn.tracer.x,\
     #     {'phi':pls_dyn.tracer.phi, 'gradphi':pls_dyn.tracer.grad_phi, 'gradgradphi':pls_dyn.tracer.grad_grad_phi, 'v':pls_dyn.tracer.v, 'cell_type':pls_dyn.tracer.cell_type},\
     #     lsdir+'/phi.'+str(frame_idx))
