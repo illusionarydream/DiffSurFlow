@@ -301,7 +301,7 @@ class ParticleLevelSetDynamics:
     def advect_velocity(self, dt:ti.f32):
         for k in ti.static(range(self.dim)):
             offset = 0.5 * (1 - ti.Vector.unit(self.dim, k))
-            for I in ti.grouped(self.grid_u):
+            for I in ti.grouped(self.mac_grid_u.data[k]):
                 self.advect_midpoint(I, self.mac_grid_u_backup.data[k], self.mac_grid_u.data[k], self.level_set.grad_phi, self.level_set.grad_grad_phi, offset, dt)
 
 ##################
@@ -521,3 +521,29 @@ class ParticleLevelSetDynamics:
     def reinit_particle(self):
         # TODO:
         pass
+    
+    
+    def copy_sym_field(self,mac_u,mac_u_backup):
+        @ti.kernel
+        def _copy_sym_field():
+            for k in ti.static(range(self.dim)):
+                offset = 0.5 * (1 - ti.Vector.unit(self.dim, k))
+                for I in ti.grouped(mac_u.data[k]):
+                    mac_u_backup.data[k][I]=mac_u.data[k][I]
+                
+                for I in ti.grouped(mac_u.data[k]):
+                    src_I=I
+                    sign=1
+                    if I[k]>=(self.res[k]+1)/2:
+                        src_I[k]=(self.res[k]+1-1)-I[k]
+                        sign=-1
+                    if I[1-k]>=(self.res[1-k])/2:
+                        src_I[1-k]=(self.res[k]-1)-I[1-k]
+
+                    mac_u_backup.data[k][I]=mac_u.data[k][src_I]*sign
+            
+            for k in ti.static(range(self.dim)):
+                for I in ti.grouped(mac_u.data[k]):
+                    mac_u.data[k][I]=mac_u_backup.data[k][I]
+        
+        _copy_sym_field()
