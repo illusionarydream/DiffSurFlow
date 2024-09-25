@@ -64,6 +64,11 @@ class ParticleLevelSetDynamics:
         self.mac_grid_grad_phi=MacField(dim, res, self.real,self.real)
         center_coords_func(self.grid_X, self.dx)
 
+        # for transfer
+        self.p2g_weight = ti.field(self.real, shape=res)
+        self.phi_valid = ti.field(int, shape=res)
+
+
         self.grid_intp=GridInterpolator(dim=dim, intp_order=2)
 
         # CFL related
@@ -95,7 +100,7 @@ class ParticleLevelSetDynamics:
         self.total_t = 0.0 # total simulation time
         
         # incompressibility
-        self.ghost_fluid_method = True # Gibou et al. [GFCK02]
+        self.ghost_fluid_method = False # Gibou et al. [GFCK02]
         self.strategy = PressureProjectStrategy(self.dim,
                                                 self.mac_grid_u,
                                                 self.ghost_fluid_method, 
@@ -204,6 +209,7 @@ class ParticleLevelSetDynamics:
     def RK4_T_grad_forward(self, psi: ti.template(), T: ti.template(), grad: ti.template(),
                     u_x0: ti.template(), u_y0: ti.template(), dt: float, advect_psi: int):
         for i in psi:
+            if i < self.pls_particle.cur_num[None]:
             # if particles_active[i] == 1:
                 # first
                 u1, grad_u_at_psi, hessian_u_at_psi = self.grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi[i], self.dx)
@@ -303,6 +309,50 @@ class ParticleLevelSetDynamics:
             offset = 0.5 * (1 - ti.Vector.unit(self.dim, k))
             for I in ti.grouped(self.mac_grid_u.data[k]):
                 self.advect_midpoint(I, self.mac_grid_u_backup.data[k], self.mac_grid_u.data[k], self.level_set.grad_phi, self.level_set.grad_grad_phi, offset, dt)
+
+##################
+# Particle <-> Grid
+##################
+
+    @ti.kernel
+    def P2G_phi(self, p_phi: ti.template(), p_grad_phi: ti.template(), p_hessian_phi: ti.template(), p_x: ti.template(), g_phi: ti.template(), phi_valid: ti.template(), 
+                        p2g_weight: ti.template()):
+        g_phi.fill(0.0)
+        # imp_x.fill(0.0)
+        # imp_y.fill(0.0)
+        p2g_weight.fill(0.0)
+        phi_valid.fill(0)
+
+
+        for i in p_phi:
+            if i < self.pls_particle.cur_num[None]:
+                # horizontal impulse
+                pos = p_x[i] / self.dx
+                # base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 0)) + ti.Vector.unit(dim, 0)
+                base_center_id = int(pos)
+                for offset in ti.static(ti.grouped(ti.ndrange(*((self.grid_intp.shape_min, self.grid_intp.shape_max),) * dim))):
+                    center_id = base_center_id + offset
+                    if 0 <= center_id[0] < self.res[0] and 0 <= center_id[1] < self.res[1]:
+                        weight = self.grid_intp.shape_N((pos[0] - center_id[0] - 0.5)) * self.grid_intp.shape_N((pos[1] - center_id[1] - 0.5))
+                        dpos = ti.Vector([center_id[0] + 0.5 - pos[0] , center_id[1] + 0.5 - pos[1]]) * self.dx
+                        if not dpos.norm() > param.search_kernel * self.dx:
+                            p2g_weight[center_id] += weight
+                            delta2 = p_hessian_phi[i] @ dpos
+                            delta = (ti.math.normalize(p_grad_phi[i] + delta2)).dot(dpos)
+                            g_phi[center_id] += (p_phi[i] + delta) * weight
+
+
+        for I in ti.grouped(p2g_weight):
+            if p2g_weight[I] > 0:
+                scale = 1. / p2g_weight[I]
+                g_phi[I] *= scale
+                phi_valid[I] = 1
+
+    @ti.kernel
+    def G2G_phi(self, g_phi_dst: ti.template(), g_phi_src: ti.template(), phi_valid: ti.template()):
+        for I in ti.grouped(phi_valid):
+            if phi_valid[I] <= 0:
+                g_phi_dst[I] = g_phi_src[I]
 
 ##################
 # Cell type, boundary
@@ -462,7 +512,16 @@ class ParticleLevelSetDynamics:
         if param.use_level_set_only:
             self.level_set.redistance()
         elif param.use_particle_level_set:
-            self.level_set.build_from_particles(self.pls_particle.x, self.pls_particle.phi, self.pls_particle.radius, self.pls_particle.cur_num)
+            # self.level_set.build_from_particles(self.pls_particle.x, self.pls_particle.phi, self.pls_particle.radius, self.pls_particle.cur_num)
+            
+            # Only partial feature of PFM-Levelset
+            # P2G for narrowband cells, onto phi_temp
+            self.P2G_phi(self.pls_particle.phi, self.pls_particle.grad_phi, self.pls_particle.hessian_phi, self.pls_particle.x, self.level_set.phi_temp, self.phi_valid, self.p2g_weight)
+            # G2G for far-space cells, onto phi_temp
+            self.G2G_phi(self.level_set.phi_temp, self.level_set.phi, self.phi_valid)
+            # phi_temp to phi
+            self.level_set.phi.copy_from(self.level_set.phi_temp)
+            self.level_set.redistance()
 
         self.apply_markers()
 
@@ -522,7 +581,7 @@ class ParticleLevelSetDynamics:
         # TODO:
         pass
     
-    
+    # a debug function
     def copy_sym_field(self,mac_u,mac_u_backup):
         @ti.kernel
         def _copy_sym_field():

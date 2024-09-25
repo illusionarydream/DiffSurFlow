@@ -31,92 +31,94 @@ class ParticleSurfaceTension:
 
         # explicit part
         for i in self.simulator.pls_particle.x:
-            # 1. compute surface tension on particle
-            n=self.simulator.pls_particle.our_n[i]
-            phi=self.simulator.pls_particle.phi[i]
-            grad_phi=self.simulator.pls_particle.grad_phi[i]
-            hessian_phi=self.simulator.pls_particle.hessian_phi[i]
-            
-            delta=self.level_set.delta(phi)/self.simulator.particles_per_cell
+            if i < self.simulator.pls_particle.cur_num[None]:
+                # 1. compute surface tension on particle
+                phi=self.simulator.pls_particle.phi[i]
+                grad_phi=self.simulator.pls_particle.grad_phi[i]
+                hessian_phi=self.simulator.pls_particle.hessian_phi[i]
+                n=grad_phi.normalized()
+                
+                delta=self.level_set.delta(phi)/self.simulator.particles_per_cell
 
-            f_st=-self.sigma*grad_phi*(hessian_phi@(ti.Matrix.diag(self.dim,1)-n.outer_product(n))).trace()
+                f_st=-self.sigma*grad_phi*(hessian_phi@(ti.Matrix.diag(self.dim,1)-n.outer_product(n))).trace()
 
-            # 2. P2G
-            pos = self.simulator.pls_particle.x[i]/self.simulator.dx
-            base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 1))
-            for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
-                face_id = base_face_id + offset
-                if 0 <= face_id[0] <= self.res[0] and 0 <= face_id[1] < self.res[1]:
-                    weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0]) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1] - 0.5)
-                    # dpos = ti.Vector([face_id[0] - pos[0], face_id[1] + 0.5 - pos[1]]) * dx
-                    # p2g_weight_x[face_id] += weight
-                    # delta = grad_m[i][0,:].dot(dpos)
-                    self.dv_buffer.data[0][face_id] += (f_st[0] * dt) * weight
-                    # psi_x_grid[face_id] += psi[i] * weight
+                # 2. P2G
+                pos = self.simulator.pls_particle.x[i]/self.simulator.dx
+                base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 1))
+                for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
+                    face_id = base_face_id + offset
+                    if 0 <= face_id[0] <= self.res[0] and 0 <= face_id[1] < self.res[1]:
+                        weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0]) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1] - 0.5)
+                        # dpos = ti.Vector([face_id[0] - pos[0], face_id[1] + 0.5 - pos[1]]) * dx
+                        # p2g_weight_x[face_id] += weight
+                        # delta = grad_m[i][0,:].dot(dpos)
+                        self.dv_buffer.data[0][face_id] += (f_st[0] * dt) * weight
+                        # psi_x_grid[face_id] += psi[i] * weight
 
-            base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 0))
-            for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
-                face_id = base_face_id + offset
-                if 0 <= face_id[0] < self.res[0] and 0 <= face_id[1] <= self.res[1]:
-                    weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0] - 0.5) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1])
-                    # dpos = ti.Vector([face_id[0] + 0.5 - pos[0], face_id[1] - pos[1]]) * dx
-                    # p2g_weight_y[face_id] += weight
-                    # delta = grad_m[i][1,:].dot(dpos)
-                    self.dv_buffer.data[1][face_id] += (f_st[1] * dt) * weight
-                    # psi_y_grid[face_id] += psi[i] * weight
+                base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 0))
+                for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
+                    face_id = base_face_id + offset
+                    if 0 <= face_id[0] < self.res[0] and 0 <= face_id[1] <= self.res[1]:
+                        weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0] - 0.5) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1])
+                        # dpos = ti.Vector([face_id[0] + 0.5 - pos[0], face_id[1] - pos[1]]) * dx
+                        # p2g_weight_y[face_id] += weight
+                        # delta = grad_m[i][1,:].dot(dpos)
+                        self.dv_buffer.data[1][face_id] += (f_st[1] * dt) * weight
+                        # psi_y_grid[face_id] += psi[i] * weight
 
         # # d(f_st)/dt
         # for i in self.simulator.pls_particle.x:
+        #     if i < self.simulator.pls_particle.cur_num[None]:
 
-        #     # 1. compute surface tension derivative on particle
-        #     x = self.simulator.pls_particle.x[i]
-        #     n=self.simulator.pls_particle.our_n[i]
-        #     phi=self.simulator.pls_particle.phi[i]
-        #     grad_phi=self.simulator.pls_particle.grad_phi[i]
-        #     hessian_phi=self.simulator.pls_particle.hessian_phi[i]
-            
-        #     delta=self.level_set.delta(phi)/self.simulator.particles_per_cell
-            
-        #     u, grad_u, hessian_u = self.simulator.grid_intp.interp_u_MAC_grad_hessian(self.simulator.mac_grid_u.data[0], self.simulator.mac_grid_u.data[1], x, self.simulator.dx)
-            
-        #     P=(ti.Matrix.diag(self.dim,1)-n.outer_product(n))
+        #         # 1. compute surface tension derivative on particle
+        #         x = self.simulator.pls_particle.x[i]
+        #         # n=self.simulator.pls_particle.our_n[i]
+        #         phi=self.simulator.pls_particle.phi[i]
+        #         grad_phi=self.simulator.pls_particle.grad_phi[i]
+        #         hessian_phi=self.simulator.pls_particle.hessian_phi[i]
+        #         n=grad_phi.normalized()
+                
+        #         delta=self.level_set.delta(phi)/self.simulator.particles_per_cell
+                
+        #         u, grad_u, hessian_u = self.simulator.grid_intp.interp_u_MAC_grad_hessian(self.simulator.mac_grid_u.data[0], self.simulator.mac_grid_u.data[1], x, self.simulator.dx)
 
-        #     grad_n=P@hessian_phi/grad_phi.norm()
-        #     div_n=grad_n.trace()
-            
+        #         m=grad_phi
+        #         grad_m=hessian_phi
 
-        #     m=grad_phi
-        #     grad_m=hessian_phi
+        #         P=(ti.Matrix.diag(self.dim,1)-n.outer_product(n))
 
-        #     # d(div m)*n
-        #     dfdt=-(grad_m@P@grad_u@P + grad_m@P@grad_u.transpose()@P).trace()*n
-        #     dfdt+=-(mul_tv(transpose_t(hessian_u),m)@P).trace()*n
-        #     # div m*d(n)
-        #     dfdt+=-(grad_m@P).trace()*grad_u.transpose()@n
+        #         grad_n=P@hessian_phi/grad_phi.norm()
+        #         div_n=grad_n.trace()
 
-        #     # 2. P2G
-        #     pos = self.simulator.pls_particle.x[i]/self.simulator.dx
-        #     base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 1))
-        #     for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
-        #         face_id = base_face_id + offset
-        #         if 0 <= face_id[0] <= self.res[0] and 0 <= face_id[1] < self.res[1]:
-        #             weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0]) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1] - 0.5)
-        #             # dpos = ti.Vector([face_id[0] - pos[0], face_id[1] + 0.5 - pos[1]]) * dx
-        #             # p2g_weight_x[face_id] += weight
-        #             # delta = grad_m[i][0,:].dot(dpos)
-        #             self.dv_buffer.data[0][face_id] += (dfdt[0] * dt * dt * 0.5) * weight
-        #             # psi_x_grid[face_id] += psi[i] * weight
+        #         # d(div m)*n
+        #         dfdt=-(grad_m@P@grad_u@P + grad_m@P@grad_u.transpose()@P).trace()*n
+        #         dfdt+=-(mul_tv(transpose_t(hessian_u),m)@P).trace()*n
+        #         # div m*d(n)
+        #         dfdt+=-(grad_m@P).trace()*grad_u.transpose()@n
 
-        #     base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 0))
-        #     for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
-        #         face_id = base_face_id + offset
-        #         if 0 <= face_id[0] < self.res[0] and 0 <= face_id[1] <= self.res[1]:
-        #             weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0] - 0.5) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1])
-        #             # dpos = ti.Vector([face_id[0] + 0.5 - pos[0], face_id[1] - pos[1]]) * dx
-        #             # p2g_weight_y[face_id] += weight
-        #             # delta = grad_m[i][1,:].dot(dpos)
-        #             self.dv_buffer.data[1][face_id] += (dfdt[1] * dt * dt * 0.5) * weight
-        #             # psi_y_grid[face_id] += psi[i] * weight
+        #         # 2. P2G
+        #         pos = self.simulator.pls_particle.x[i]/self.simulator.dx
+        #         base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 1))
+        #         for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
+        #             face_id = base_face_id + offset
+        #             if 0 <= face_id[0] <= self.res[0] and 0 <= face_id[1] < self.res[1]:
+        #                 weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0]) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1] - 0.5)
+        #                 # dpos = ti.Vector([face_id[0] - pos[0], face_id[1] + 0.5 - pos[1]]) * dx
+        #                 # p2g_weight_x[face_id] += weight
+        #                 # delta = grad_m[i][0,:].dot(dpos)
+        #                 self.dv_buffer.data[0][face_id] += (dfdt[0] * dt * dt * 0.5) * weight
+        #                 # psi_x_grid[face_id] += psi[i] * weight
+
+        #         base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 0))
+        #         for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
+        #             face_id = base_face_id + offset
+        #             if 0 <= face_id[0] < self.res[0] and 0 <= face_id[1] <= self.res[1]:
+        #                 weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0] - 0.5) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1])
+        #                 # dpos = ti.Vector([face_id[0] + 0.5 - pos[0], face_id[1] - pos[1]]) * dx
+        #                 # p2g_weight_y[face_id] += weight
+        #                 # delta = grad_m[i][1,:].dot(dpos)
+        #                 self.dv_buffer.data[1][face_id] += (dfdt[1] * dt * dt * 0.5) * weight
+        #                 # psi_y_grid[face_id] += psi[i] * weight
 
             
         # add to velocity

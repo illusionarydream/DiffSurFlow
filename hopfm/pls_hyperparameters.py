@@ -9,7 +9,7 @@ visualize_dt = 0.01
 
 CFL = 1.0
 from_frame = 0
-total_frames = 50
+total_frames = 100
 use_total_steps = False
 total_steps = 1
 exp_name = "2D_single_vortex_256x256"
@@ -35,10 +35,12 @@ init_cubic_droplet = True
 init_capsule_droplet = False
 
 # geometry form
-use_level_set_only = True
-use_particle_level_set = False
+use_level_set_only = False
+use_particle_level_set = True
 
 # surface tension form
-use_grid_surface_tension = True
-use_particle_surface_tension = False
+use_grid_surface_tension = False
+use_particle_surface_tension = True
 sigma = 7.28e-2
+
+search_kernel=2.0

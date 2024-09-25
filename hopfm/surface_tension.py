@@ -42,11 +42,6 @@ class SurfaceTensionStrategy:
             
             # calculate D2u/Dn2
             D2 = ti.Matrix.zero(self.real, self.dim, self.dim)
-            for k in ti.static(range(self.dim)):
-                unit = ti.Vector.unit(self.dim, k)
-                if I[k] - 1 >= 0: D2[k, k] += velocity[I - unit] - velocity[I]
-                if I[k] + 1 < self.res[k]: D2[k, k] += velocity[I + unit] - velocity[I]
-                D2[k, k] /= (self.dx ** 2)
             
             for k1 in ti.static(range(self.dim)):
                 for k2 in ti.static(range(self.dim)):
@@ -63,11 +58,11 @@ class SurfaceTensionStrategy:
                     v11 = level_set_utils.sample(velocity, I + unit1 * 0.5 + unit2 * 0.5)
 
                     D2[k1, k2] = (v11 + v00 - v10 - v01) / (self.dx ** 2)
-            # D2u_Dn2 = (n[I].transpose() @ D2 @ n[I])[0, 0]
+            # D2u_Dn2 = (n[I].outer_product(D2 @ n[I]))[0, 0]
             D2u_Dn2 = (n[I].dot(D2 @ n[I]))
-            # print('',n[I].outer_product(D2 @ n[I]))
 
-            b[I] -= scale * (kappa[I] * n[I][self.d] + self.dt * (D2u_Dn2 + kappa[I] * Du_Dn))
+            # b[I] -= scale * (kappa[I] * n[I][self.d] + self.dt * (D2u_Dn2 + kappa[I] * Du_Dn)) # TODO: D2uDn2 is wrong!
+            b[I] -= scale * (kappa[I] * n[I][self.d] + self.dt * (kappa[I] * Du_Dn))
 
     def build_b(self, solver : MGPCGPoissonSolver):
         self.build_b_kernel(self.simulator.mac_grid_u.data[self.d], self.surface_tension.kappa, self.surface_tension.n, solver.b)
