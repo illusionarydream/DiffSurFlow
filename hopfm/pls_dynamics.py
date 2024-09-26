@@ -60,6 +60,7 @@ class ParticleLevelSetDynamics:
         self.grid_u = ti.Vector.field(dim, self.real, shape=res) # velocity for visualization
         self.mac_grid_u=MacField(dim, res, self.real, self.real)
         self.mac_grid_u_backup=MacField(dim, res, self.real, self.real)
+        self.mac_grid_hessian_u=MacField(dim, res, ti.math.mat2, self.real)
         
         # self.test_grid_dethu=ti.Vector.field(dim, self.real, shape=res)
         # self.test_grid_trhu=ti.Vector.field(dim, self.real, shape=res)
@@ -71,7 +72,6 @@ class ParticleLevelSetDynamics:
         # for transfer
         self.p2g_weight = ti.field(self.real, shape=res)
         self.phi_valid = ti.field(int, shape=res)
-
 
         self.grid_intp=GridInterpolator(dim=dim, intp_order=2)
 
@@ -161,10 +161,9 @@ class ParticleLevelSetDynamics:
 
         # G2P init
         for i in self.pls_particle.x:
-            grad_phi, _, hessian_phi_x, hessian_phi_y = self.grid_intp.interp_u_MAC_grad_imp(self.mac_grid_grad_phi.data[0], self.mac_grid_grad_phi.data[1], self.pls_particle.x[i], self.dx)
-            # TODO: check correctness
-            self.pls_particle.hessian_phi0[i] =ti.Matrix.rows([hessian_phi_x, hessian_phi_y])
-            self.pls_particle.hessian_phi[i]=self.pls_particle.hessian_phi0[i]
+            grad_phi, hessian_phi = self.grid_intp.interp_u_MAC_grad(self.mac_grid_grad_phi.data[0], self.mac_grid_grad_phi.data[1], self.pls_particle.x[i], self.dx)
+            self.pls_particle.hessian_phi0[i]=hessian_phi
+            self.pls_particle.hessian_phi[i]=hessian_phi
 
     @ti.kernel
     def init_particles(self):
@@ -217,12 +216,13 @@ class ParticleLevelSetDynamics:
 
     @ti.kernel
     def RK4_T_grad_forward(self, psi: ti.template(), T: ti.template(), grad: ti.template(),
-                    u_x0: ti.template(), u_y0: ti.template(), dt: float, advect_psi: int):
+                    u_x0: ti.template(), u_y0: ti.template(), hu_x0: ti.template(), hu_y0: ti.template(), dt: float, advect_psi: int):
         for i in psi:
             if i < self.pls_particle.cur_num[None]:
             # if particles_active[i] == 1:
                 # first
                 u1, grad_u_at_psi, hessian_u_at_psi = self.grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi[i], self.dx)
+                hessian_u_at_psi = self.grid_intp.interp_dT_MAC(hu_x0, hu_y0, psi[i], self.dx)
                 dTdt1 = T[i] @ grad_u_at_psi
                 # prepare second
                 A=mul_t_imk_m_mj(grad.gt[i],grad_u_at_psi)
@@ -236,6 +236,7 @@ class ParticleLevelSetDynamics:
 
                 # second
                 u2, grad_u_at_psi, hessian_u_at_psi = self.grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi1, self.dx)
+                hessian_u_at_psi = self.grid_intp.interp_dT_MAC(hu_x0, hu_y0, psi1, self.dx)
                 dTdt2 = T1 @ grad_u_at_psi
                 # prepare third
                 A=mul_t_imk_m_mj(gT1,grad_u_at_psi)
@@ -249,6 +250,7 @@ class ParticleLevelSetDynamics:
                 
                 # third
                 u3, grad_u_at_psi, hessian_u_at_psi = self.grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi_x2, self.dx)
+                hessian_u_at_psi = self.grid_intp.interp_dT_MAC(hu_x0, hu_y0, psi_x2, self.dx)
                 dTdt3 = T2 @ grad_u_at_psi
                 
                 # prepare fourth
@@ -262,6 +264,7 @@ class ParticleLevelSetDynamics:
 
                 # fourth
                 u4, grad_u_at_psi, hessian_u_at_psi = self.grid_intp.interp_u_MAC_grad_hessian(u_x0, u_y0, psi_x3, self.dx)
+                hessian_u_at_psi = self.grid_intp.interp_dT_MAC(hu_x0, hu_y0, psi_x3, self.dx)
                 dTdt4 = T3 @ grad_u_at_psi
 
                 A=mul_t_imk_m_mj(gT3,grad_u_at_psi)
@@ -320,6 +323,23 @@ class ParticleLevelSetDynamics:
             for I in ti.grouped(self.mac_grid_u.data[k]):
                 self.advect_midpoint(I, self.mac_grid_u_backup.data[k], self.mac_grid_u.data[k], self.level_set.grad_phi, self.level_set.grad_grad_phi, offset, dt)
 
+    @ti.kernel
+    def compute_hessian_velocity(self):
+        for d in ti.static(range(self.dim)):
+            for I in ti.grouped(self.mac_grid_hessian_u.data[d]):
+                D2 = ti.Matrix.zero(self.real, self.dim, self.dim)
+                
+                for k1 in ti.static(range(self.dim)):
+                    for k2 in ti.static(range(self.dim)):
+                        unit1 = ti.Vector.unit(self.dim, k1)
+                        unit2 = ti.Vector.unit(self.dim, k2)
+                        v00 = level_set_utils.sample(self.mac_grid_u.data[d], I - unit1 * 0.5 - unit2 * 0.5)
+                        v10 = level_set_utils.sample(self.mac_grid_u.data[d], I + unit1 * 0.5 - unit2 * 0.5)
+                        v01 = level_set_utils.sample(self.mac_grid_u.data[d], I - unit1 * 0.5 + unit2 * 0.5)
+                        v11 = level_set_utils.sample(self.mac_grid_u.data[d], I + unit1 * 0.5 + unit2 * 0.5)
+
+                        D2[k1, k2] = (v11 + v00 - v10 - v01) / (self.dx ** 2)
+                self.mac_grid_hessian_u.data[d][I]=D2
 ##################
 # Particle <-> Grid
 ##################
@@ -505,7 +525,8 @@ class ParticleLevelSetDynamics:
         
         # evolve grad m
         # RK4 for T_bc and x
-        self.RK4_T_grad_forward(self.pls_particle.x, self.pls_particle.T_bc, self.pls_particle.grad, self.mac_grid_u.data[0], self.mac_grid_u.data[1], dt, 1)
+        self.compute_hessian_velocity()
+        self.RK4_T_grad_forward(self.pls_particle.x, self.pls_particle.T_bc, self.pls_particle.grad, self.mac_grid_u.data[0], self.mac_grid_u.data[1], self.mac_grid_hessian_u.data[0], self.mac_grid_hessian_u.data[1], dt, 1)
         self.update_particles_dphi_hphi(self.pls_particle.grad_phi, self.pls_particle.grad_phi0, self.pls_particle.hessian_phi, self.pls_particle.hessian_phi0, self.pls_particle.T_bc, self.pls_particle.grad)
         self.update_particles_n(self.pls_particle.x,self.pls_particle.trad_n,self.pls_particle.our_n,self.mac_grid_u.data[0], self.mac_grid_u.data[1],dt)
         self.update_particles_hessian_n(self.pls_particle.grad_phi,self.pls_particle.hessian_phi,self.pls_particle.hessian_n,self.pls_particle.our_n)
@@ -576,6 +597,7 @@ class ParticleLevelSetDynamics:
             self.extrap_velocity()
             self.enforce_boundary()
 
+            self.compute_hessian_velocity()
             self.particle_surface_tension.solve_surface_tension(dt)
             self.extrap_velocity()
             self.enforce_boundary()

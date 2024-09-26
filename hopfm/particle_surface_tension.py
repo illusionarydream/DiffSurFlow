@@ -11,6 +11,7 @@ class ParticleSurfaceTension:
     def __init__(self, simulator, sigma):
         self.dim = simulator.dim
         self.res = simulator.res
+        self.mac_res = simulator.mac_res
         self.dx = simulator.dx
         self.real = simulator.real
 
@@ -47,7 +48,7 @@ class ParticleSurfaceTension:
                 base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 1))
                 for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
                     face_id = base_face_id + offset
-                    if 0 <= face_id[0] <= self.res[0] and 0 <= face_id[1] < self.res[1]:
+                    if 0 <= face_id[0] <= self.mac_res[0][0] and 0 <= face_id[1] < self.mac_res[0][1]:
                         weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0]) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1] - 0.5)
                         # dpos = ti.Vector([face_id[0] - pos[0], face_id[1] + 0.5 - pos[1]]) * dx
                         # p2g_weight_x[face_id] += weight
@@ -58,7 +59,7 @@ class ParticleSurfaceTension:
                 base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 0))
                 for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
                     face_id = base_face_id + offset
-                    if 0 <= face_id[0] < self.res[0] and 0 <= face_id[1] <= self.res[1]:
+                    if 0 <= face_id[0] < self.mac_res[1][0] and 0 <= face_id[1] <= self.mac_res[1][1]:
                         weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0] - 0.5) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1])
                         # dpos = ti.Vector([face_id[0] + 0.5 - pos[0], face_id[1] - pos[1]]) * dx
                         # p2g_weight_y[face_id] += weight
@@ -82,8 +83,11 @@ class ParticleSurfaceTension:
                 
         #         u, grad_u, hessian_u = self.simulator.grid_intp.interp_u_MAC_grad_hessian(self.simulator.mac_grid_u.data[0], self.simulator.mac_grid_u.data[1], x, self.simulator.dx)
 
+        #         hessian_u = self.simulator.grid_intp.interp_dT_MAC(self.simulator.mac_grid_hessian_u.data[0], self.simulator.mac_grid_hessian_u.data[1], x, self.simulator.dx)
+
         #         m=grad_phi
         #         grad_m=hessian_phi
+        #         grad_m=(grad_m+grad_m)*0.5
 
         #         P=(ti.Matrix.diag(self.dim,1)-n.outer_product(n))
 
@@ -92,7 +96,7 @@ class ParticleSurfaceTension:
 
         #         # d(div m)*n
         #         dfdt=-(grad_m@P@grad_u@P + grad_m@P@grad_u.transpose()@P).trace()*n
-        #         dfdt+=-(mul_tv(transpose_t(hessian_u),m)@P).trace()*n
+        #         dfdt+=-(mul_tv(transpose_t(hessian_u),m)@P).trace()*n ## TODO: this term is wrong
         #         # div m*d(n)
         #         dfdt+=-(grad_m@P).trace()*grad_u.transpose()@n
 
@@ -101,7 +105,7 @@ class ParticleSurfaceTension:
         #         base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 1))
         #         for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
         #             face_id = base_face_id + offset
-        #             if 0 <= face_id[0] <= self.res[0] and 0 <= face_id[1] < self.res[1]:
+        #             if 0 <= face_id[0] <= self.mac_res[0][0] and 0 <= face_id[1] < self.mac_res[0][1]:
         #                 weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0]) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1] - 0.5)
         #                 # dpos = ti.Vector([face_id[0] - pos[0], face_id[1] + 0.5 - pos[1]]) * dx
         #                 # p2g_weight_x[face_id] += weight
@@ -112,7 +116,7 @@ class ParticleSurfaceTension:
         #         base_face_id = int(pos - 0.5 * ti.Vector.unit(self.dim, 0))
         #         for offset in ti.static(ti.grouped(ti.ndrange(*((self.simulator.grid_intp.shape_min, self.simulator.grid_intp.shape_max),) * self.dim))):
         #             face_id = base_face_id + offset
-        #             if 0 <= face_id[0] < self.res[0] and 0 <= face_id[1] <= self.res[1]:
+        #             if 0 <= face_id[0] < self.mac_res[1][0] and 0 <= face_id[1] <= self.mac_res[1][1]:
         #                 weight = self.simulator.grid_intp.shape_N(pos[0] - face_id[0] - 0.5) * self.simulator.grid_intp.shape_N(pos[1] - face_id[1])
         #                 # dpos = ti.Vector([face_id[0] + 0.5 - pos[0], face_id[1] - pos[1]]) * dx
         #                 # p2g_weight_y[face_id] += weight
