@@ -31,6 +31,7 @@ class ParticleLevelSetDynamics:
     def __init__(self, dim, res):
         self.dim=dim
         self.res=res
+        self.mac_res=[[res[_]+(d==_) for _ in range(self.dim)] for d in range(self.dim)] # res for mac grid
         self.real = float
         
         self.dx = 1. / res[1]
@@ -59,6 +60,9 @@ class ParticleLevelSetDynamics:
         self.grid_u = ti.Vector.field(dim, self.real, shape=res) # velocity for visualization
         self.mac_grid_u=MacField(dim, res, self.real, self.real)
         self.mac_grid_u_backup=MacField(dim, res, self.real, self.real)
+        
+        # self.test_grid_dethu=ti.Vector.field(dim, self.real, shape=res)
+        # self.test_grid_trhu=ti.Vector.field(dim, self.real, shape=res)
 
         # self.mac_grid_grad_phi=MacField(dim, res, ti.math.vec2,self.real)
         self.mac_grid_grad_phi=MacField(dim, res, self.real,self.real)
@@ -88,7 +92,13 @@ class ParticleLevelSetDynamics:
                                          self.n_mg_levels,
                                          self.pre_and_post_smoothing,
                                          self.bottom_smoothing,
-                                         self.real)        
+                                         self.real)
+        self.mac_solver = [MGPCGPoissonSolver(self.dim, 
+                                         res, 
+                                         self.n_mg_levels,
+                                         self.pre_and_post_smoothing,
+                                         self.bottom_smoothing,
+                                         self.real) for res in self.mac_res]
         # capillary surface tension [Zheng et al. 2006]
         self.surface_tension = SurfaceTension(simulator = self, sigma=param.sigma)
         self.particle_surface_tension = ParticleSurfaceTension(simulator = self, sigma=param.sigma)
@@ -577,6 +587,8 @@ class ParticleLevelSetDynamics:
             self.apply_pressure(dt)
             self.extrap_velocity()
             self.enforce_boundary()
+        # self.test_d2u2(self.test_grid_dethu,self.test_grid_trhu)
+
     def reinit_particle(self):
         # TODO:
         pass
@@ -606,3 +618,36 @@ class ParticleLevelSetDynamics:
                     mac_u.data[k][I]=mac_u_backup.data[k][I]
         
         _copy_sym_field()
+    
+    # @ti.kernel
+    # def test_d2u2(self,test_grid_dethu: ti.template(),test_grid_trhu: ti.template()):
+        
+    #     for I in ti.grouped(test_grid_dethu):
+    #         n=ti.Vector.zero(self.real, self.dim)
+    #         for d in ti.static(range(self.dim)):
+    #             unit = ti.Vector.unit(self.dim, d)
+    #             n[d] = \
+    #                     (level_set_utils.sample(self.level_set.phi, I + unit * 0.5) - \
+    #                     level_set_utils.sample(self.level_set.phi, I - unit * 0.5)) / self.dx
+    #         norm = n.norm()
+    #         if norm > 0: 
+    #             n /= norm # conditional normalize for numerical safety
+
+    #         for d in ti.static(range(self.dim)):
+    #             offset = 0.5 * (1 - ti.Vector.unit(self.dim, d))
+    #             D2 = ti.Matrix.zero(self.real, self.dim, self.dim)
+
+    #             for k1 in ti.static(range(self.dim)):
+    #                 for k2 in ti.static(range(self.dim)):
+    #                     unit1 = ti.Vector.unit(self.dim, k1)
+    #                     unit2 = ti.Vector.unit(self.dim, k2)
+    #                     v00 = level_set_utils.sample(self.mac_grid_u.data[d], I + 0.5 - offset - unit1 * 1.0 - unit2 * 1.0)
+    #                     v10 = level_set_utils.sample(self.mac_grid_u.data[d], I + 0.5 - offset + unit1 * 1.0 - unit2 * 1.0)
+    #                     v01 = level_set_utils.sample(self.mac_grid_u.data[d], I + 0.5 - offset - unit1 * 1.0 + unit2 * 1.0)
+    #                     v11 = level_set_utils.sample(self.mac_grid_u.data[d], I + 0.5 - offset + unit1 * 1.0 + unit2 * 1.0)
+
+    #                     D2[k1, k2] = (v11 + v00 - v10 - v01) / (4*self.dx ** 2)
+
+    #             test_grid_dethu[I][d]=D2.determinant()
+    #             test_grid_trhu[I][d]=n.dot(D2@n)
+    #         # print(test_grid_dethu[I],test_grid_trhu[I])
