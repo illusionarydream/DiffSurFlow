@@ -81,7 +81,7 @@ class PfmDynamics:
     def init_particles_imp(self, particles_imp: ti.template(), particles_init_imp: ti.template(), particles_pos: ti.template(),
                         u_x: ti.template(), u_y: ti.template(), dx: float):
         for i in particles_imp:
-            particles_imp[i], _, new_C_x, new_C_y = self.grid_intp.interp_u_MAC_grad_imp(u_x, u_y, particles_pos[i], dx)
+            particles_imp[i], new_C = self.grid_intp.interp_u_MAC_grad(u_x, u_y, particles_pos[i], dx)
             particles_init_imp[i] = particles_imp[i]
 
     @ti.kernel
@@ -89,8 +89,8 @@ class PfmDynamics:
                                     u_x: ti.template(), u_y: ti.template(),
                                     C: ti.template(), dx: float):
         for i in particles_imp:
-            particles_imp[i], _, new_C_x, new_C_y = self.grid_intp.interp_u_MAC_grad_imp(u_x, u_y, particles_pos[i], dx)
-            C[i] = ti.Matrix.rows([new_C_x, new_C_y])
+            particles_imp[i], new_C = self.grid_intp.interp_u_MAC_grad(u_x, u_y, particles_pos[i], dx)
+            C[i] = new_C
 
 
     @ti.kernel
