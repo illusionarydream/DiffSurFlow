@@ -132,6 +132,36 @@ def cubic_droplet_level_set_func(x: ti.template(), phi:ti.template(), cell_type:
         phi[I] = distance_of_aabb(x[I], x_min, x_max)
 
 @ti.kernel
+def droplet_bridge_level_set_func(x: ti.template(), phi:ti.template(), cell_type:ti.template()):
+    
+    center0=ti.Vector([0.275, 0.5])
+    center1=ti.Vector([0.725, 0.5])
+    radius=0.175
+
+    half_thick=0.08
+
+    # one_vec=ti.Vector([1.]*dim)
+
+    # xx_min=one_vec*x_min
+    # xx_max=one_vec*x_max
+
+    for I in ti.grouped(x):
+        d0=(x[I]-center0).norm()-radius
+        d1=(x[I]-center1).norm()-radius
+        d2=ti.abs(x[I][1]-0.5)-half_thick
+        if x[I][0]<center0[0] or x[I][0]>center1[0]:
+            d2=1e2
+        
+
+        if d0<0 or d1<0 or d2<0:
+            cell_type[I] = level_set_utils.FLUID
+        else:
+            cell_type[I] = level_set_utils.AIR
+        
+        phi[I] = min(min(d0,d1),d2)
+
+
+@ti.kernel
 def capsule_droplet_level_set_func(x: ti.template(), phi:ti.template(), cell_type:ti.template()):
     head=ti.Vector([0.4, 0.5])
     tail=ti.Vector([0.6, 0.5])
