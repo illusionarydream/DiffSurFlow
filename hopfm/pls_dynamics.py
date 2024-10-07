@@ -19,6 +19,7 @@ from mgpcg_poisson_solver import *
 from pressure_project import PressureProjectStrategy
 from volume_control import PressureProjectWithVolumeControlStrategy
 from surface_tension import SurfaceTension
+from area_surface_tension import AreaSurfaceTension
 from particle_surface_tension import ParticleSurfaceTension
 
 # from tracer import Tracer
@@ -66,7 +67,12 @@ class ParticleLevelSetDynamics:
         # self.test_grid_trhu=ti.Vector.field(dim, self.real, shape=res)
 
         # self.mac_grid_grad_phi=MacField(dim, res, ti.math.vec2,self.real)
-        self.mac_grid_grad_phi=MacField(dim, res, self.real,self.real)
+        self.mac_grid_grad_phi=MacField(dim, res, self.real,self.real) # for init
+
+        # self.mac_grid_phi=MacField(dim, res, self.real, self.real)
+        # self.mac_grid_dphi=MacField(dim, res, ti.math.vec2, self.real)
+        # self.mac_p2g_weight=MacField(dim, res, self.real, self.real)
+
         center_coords_func(self.grid_X, self.dx)
 
         # for transfer
@@ -101,6 +107,7 @@ class ParticleLevelSetDynamics:
                                          self.real) for res in self.mac_res]
         # capillary surface tension [Zheng et al. 2006]
         self.surface_tension = SurfaceTension(simulator = self, sigma=param.sigma)
+        self.area_surface_tension = AreaSurfaceTension(simulator = self, sigma=param.sigma)
         self.particle_surface_tension = ParticleSurfaceTension(simulator = self, sigma=param.sigma)
 
         
@@ -384,6 +391,63 @@ class ParticleLevelSetDynamics:
             if phi_valid[I] <= 0:
                 g_phi_dst[I] = g_phi_src[I]
 
+    @ti.kernel
+    def P2G_mac_phi(self, p_phi: ti.template(), p_grad_phi: ti.template(), p_hessian_phi: ti.template(), p_x: ti.template(), 
+                        g_phi_x: ti.template(), g_phi_y: ti.template(), 
+                        g_dphi_x: ti.template(), g_dphi_y: ti.template(), 
+                        p2g_weight_x: ti.template(), p2g_weight_y: ti.template()):
+        g_phi_x.fill(0.0)
+        g_phi_y.fill(0.0)
+        g_dphi_x.fill(0.0)
+        g_dphi_y.fill(0.0)
+        
+        p2g_weight_x.fill(0.0)
+        p2g_weight_y.fill(0.0)
+
+        for i in p_phi:
+            if i < self.pls_particle.cur_num[None]:
+                # horizontal impulse
+                pos = p_x[i] / self.dx
+                # base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 0)) + ti.Vector.unit(dim, 0)
+                base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 1))
+                for offset in ti.static(ti.grouped(ti.ndrange(*((self.grid_intp.shape_min, self.grid_intp.shape_max),) * dim))):
+                    face_id = base_face_id + offset
+                    if 0 <= face_id[0] <= self.res[0] and 0 <= face_id[1] < self.res[1]:
+                        weight = self.grid_intp.shape_N(pos[0] - face_id[0]) * self.grid_intp.shape_N(pos[1] - face_id[1] - 0.5)
+                        dpos = ti.Vector([face_id[0] - pos[0], face_id[1] + 0.5 - pos[1]]) * dx
+                        p2g_weight_x[face_id] += weight
+                        delta2 = p_hessian_phi[i] @ dpos
+                        delta = (ti.math.normalize(p_grad_phi[i] + delta2)).dot(dpos)
+                        
+                        g_phi_x[face_id] += (p_phi[i] + delta) * weight
+                        g_dphi_x[face_id] += (p_grad_phi[i] + delta2) * weight
+                        
+                base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 0))
+                for offset in ti.static(ti.grouped(ti.ndrange(*((self.grid_intp.shape_min, self.grid_intp.shape_max),) * dim))):
+                    face_id = base_face_id + offset
+                    if 0 <= face_id[0] < self.res[0] and 0 <= face_id[1] <= self.res[1]:
+                        weight = self.grid_intp.shape_N(pos[0] - face_id[0] - 0.5) * self.grid_intp.shape_N(pos[1] - face_id[1])
+                        dpos = ti.Vector([face_id[0] + 0.5 - pos[0], face_id[1] - pos[1]]) * dx
+                        p2g_weight_y[face_id] += weight
+                        delta2 = p_hessian_phi[i] @ dpos
+                        delta = (ti.math.normalize(p_grad_phi[i] + delta2)).dot(dpos)
+                        
+                        g_phi_y[face_id] += (p_phi[i] + delta) * weight
+                        g_dphi_y[face_id] += (p_grad_phi[i] + delta2) * weight
+
+        for I in ti.grouped(p2g_weight_x):
+            if p2g_weight_x[I] > 0:
+                scale = 1. / p2g_weight_x[I]
+                g_phi_x[I] *= scale
+                g_dphi_x[I] *= scale
+        
+        for I in ti.grouped(p2g_weight_y):
+            if p2g_weight_y[I] > 0:
+                scale = 1. / p2g_weight_y[I]
+                g_phi_y[I] *= scale
+                g_dphi_y[I] *= scale
+                
+
 ##################
 # Cell type, boundary
 ##################
@@ -554,6 +618,11 @@ class ParticleLevelSetDynamics:
             self.level_set.phi.copy_from(self.level_set.phi_temp)
             self.level_set.redistance()
 
+            # self.P2G_mac_phi(self.pls_particle.phi, self.pls_particle.grad_phi, self.pls_particle.hessian_phi, self.pls_particle.x, 
+            #     self.mac_grid_phi.data[0], self.mac_grid_phi.data[1],
+            #     self.mac_grid_dphi.data[0], self.mac_grid_dphi.data[1],
+            #     self.mac_p2g_weight.data[0], self.mac_p2g_weight.data[1])
+
         self.apply_markers()
 
         if param.use_grid_surface_tension:
@@ -599,6 +668,34 @@ class ParticleLevelSetDynamics:
 
             self.compute_hessian_velocity()
             self.particle_surface_tension.solve_surface_tension(dt)
+            self.extrap_velocity()
+            self.enforce_boundary()
+            # print('3v0[]',self.mac_grid_u.data[0][63,63],'v1[]',self.mac_grid_u.data[1][63,63])
+            # Apply another projection step to enforce the divergence-free condition for the final state
+            self.solve_pressure(dt, self.volume_control_stragtegy) # with a volume correction term
+            prs = np.max(self.pressure.to_numpy())
+            print(f'\033[36mMax pressure: {prs}\033[0m')
+            self.apply_pressure(dt)
+            self.extrap_velocity()
+            self.enforce_boundary()
+        elif param.use_area_surface_tension:
+            self.enforce_boundary()
+            # dynamics
+            # if self.dim == 3:
+            #     self.add_gravity(dt)
+            self.enforce_boundary()
+            self.extrap_velocity()
+            self.enforce_boundary()
+            self.solve_pressure(dt, self.strategy)
+            
+            prs = np.max(self.pressure.to_numpy())
+            print(f'\033[36mMax pressure: {prs}\033[0m')
+            
+            self.apply_pressure(dt)
+            self.extrap_velocity()
+            self.enforce_boundary()
+
+            self.area_surface_tension.solve_surface_tension(dt)
             self.extrap_velocity()
             self.enforce_boundary()
             # print('3v0[]',self.mac_grid_u.data[0][63,63],'v1[]',self.mac_grid_u.data[1][63,63])

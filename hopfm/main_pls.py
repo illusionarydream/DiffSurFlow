@@ -48,7 +48,23 @@ def init_scene():
         pls_dyn.level_set.reset_grad_grad_phi()
         split_central_vector(pls_dyn.level_set.grad_phi, pls_dyn.mac_grid_grad_phi.data[0], pls_dyn.mac_grid_grad_phi.data[1])
 
-        pls_dyn.init_particles()    
+        pls_dyn.init_particles()
+    elif param.init_spherical_droplet:
+        pls_dyn.grid_u.fill(0)
+        pls_dyn.mac_grid_u.data[0].fill(0)
+        pls_dyn.mac_grid_u.data[1].fill(0)
+
+        print("spherical_droplet_level_set_func shape",len(pls_dyn.grid_X.shape))
+
+        pls_dyn.clean_cell()
+        init_func.spherical_droplet_level_set_func(pls_dyn.grid_X, pls_dyn.level_set.phi, pls_dyn.cell_type)
+        pls_dyn.init_boundary_cell()
+
+        pls_dyn.level_set.reset_grad_phi()
+        pls_dyn.level_set.reset_grad_grad_phi()
+        split_central_vector(pls_dyn.level_set.grad_phi, pls_dyn.mac_grid_grad_phi.data[0], pls_dyn.mac_grid_grad_phi.data[1])
+
+        pls_dyn.init_particles()
     elif param.init_droplet_bridge:
         pls_dyn.grid_u.fill(0)
         pls_dyn.mac_grid_u.data[0].fill(0)
