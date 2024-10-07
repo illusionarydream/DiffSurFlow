@@ -39,6 +39,7 @@ class SurfaceTensionStrategy:
                 grad_u[k] += (level_set_utils.sample(velocity, I + unit * 0.5) - \
                                 level_set_utils.sample(velocity, I - unit * 0.5)) / self.dx
             Du_Dn = grad_u.dot(n[I])
+            # Du_Dn = (self.surface_tension.mac_grad_u[self.d][I].transpose()@(n[I]))[self.d]# this is wrong! should be gradu.transpose()@n!
             
             # calculate D2u/Dn2
             D2 = ti.Matrix.zero(self.real, self.dim, self.dim)
@@ -146,5 +147,5 @@ class SurfaceTension:
             self.mac_poisson_solver[k].solve(self.poisson_solve_iterations, self.simulator.verbose)
             end2 = time.perf_counter()
 
-            print(f'\033[33msolve surface tension ({k}), init cost {end1 - start1}s, solve cost {end2 - start2}s\033[0m')
+            print(f'\033[33msolve implicit grid surface tension ({k}), init cost {end1 - start1}s, solve cost {end2 - start2}s\033[0m')
             level_set_utils.copy(self.mac_poisson_solver[k].x, self.simulator.mac_grid_u.data[k])

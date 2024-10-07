@@ -229,4 +229,6 @@ class AreaSurfaceTension:
             end2 = time.perf_counter()
 
             print(f'\033[33msolve surface tension ({k}), init cost {end1 - start1}s, solve cost {end2 - start2}s\033[0m')
+        
+        for k in range(self.dim):
             level_set_utils.copy(self.mac_poisson_solver[k].x, self.simulator.mac_grid_u.data[k])
