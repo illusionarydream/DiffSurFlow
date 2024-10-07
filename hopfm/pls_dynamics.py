@@ -19,6 +19,7 @@ from mgpcg_poisson_solver import *
 from pressure_project import PressureProjectStrategy
 from volume_control import PressureProjectWithVolumeControlStrategy
 from surface_tension import SurfaceTension
+from explicit_surface_tension import ExplicitSurfaceTension
 from area_surface_tension import AreaSurfaceTension
 from particle_surface_tension import ParticleSurfaceTension
 
@@ -107,6 +108,7 @@ class ParticleLevelSetDynamics:
                                          self.real) for res in self.mac_res]
         # capillary surface tension [Zheng et al. 2006]
         self.surface_tension = SurfaceTension(simulator = self, sigma=param.sigma)
+        self.explicit_surface_tension = ExplicitSurfaceTension(simulator = self, sigma=param.sigma)
         self.area_surface_tension = AreaSurfaceTension(simulator = self, sigma=param.sigma)
         self.particle_surface_tension = ParticleSurfaceTension(simulator = self, sigma=param.sigma)
 
@@ -696,6 +698,34 @@ class ParticleLevelSetDynamics:
             self.enforce_boundary()
 
             self.area_surface_tension.solve_surface_tension(dt)
+            self.extrap_velocity()
+            self.enforce_boundary()
+            # print('3v0[]',self.mac_grid_u.data[0][63,63],'v1[]',self.mac_grid_u.data[1][63,63])
+            # Apply another projection step to enforce the divergence-free condition for the final state
+            self.solve_pressure(dt, self.volume_control_stragtegy) # with a volume correction term
+            prs = np.max(self.pressure.to_numpy())
+            print(f'\033[36mMax pressure: {prs}\033[0m')
+            self.apply_pressure(dt)
+            self.extrap_velocity()
+            self.enforce_boundary()
+        elif param.use_explicit_surface_tension:
+            self.enforce_boundary()
+            # dynamics
+            # if self.dim == 3:
+            #     self.add_gravity(dt)
+            self.enforce_boundary()
+            self.extrap_velocity()
+            self.enforce_boundary()
+            self.solve_pressure(dt, self.strategy)
+            
+            prs = np.max(self.pressure.to_numpy())
+            print(f'\033[36mMax pressure: {prs}\033[0m')
+            
+            self.apply_pressure(dt)
+            self.extrap_velocity()
+            self.enforce_boundary()
+
+            self.explicit_surface_tension.solve_surface_tension(dt)
             self.extrap_velocity()
             self.enforce_boundary()
             # print('3v0[]',self.mac_grid_u.data[0][63,63],'v1[]',self.mac_grid_u.data[1][63,63])

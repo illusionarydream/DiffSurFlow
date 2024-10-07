@@ -67,10 +67,10 @@ class AreaSurfaceTensionStrategy:
 
             Du2_x,Du2_y = self.dudx2(I,self.d)
 
-            # print('D',Du2_x, Du2_y)
-            # print('dot',n[I].dot(Du2_x@n[I]), n[I].dot(Du2_y@n[I]))
+            ## with laplacian
             # PDu_Dx2=ti.Vector([Du2_x.trace(),Du2_y.trace()])\
             #         -ti.Vector([n[I].dot(Du2_x@n[I]),n[I].dot(Du2_y@n[I])])
+            ## without laplacian
             PDu_Dx2=-ti.Vector([n[I].dot(Du2_x@n[I]),n[I].dot(Du2_y@n[I])])
             D2u_Dn2=PDu_Dx2.dot(n[I])*n[I][self.d]
             
