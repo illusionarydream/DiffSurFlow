@@ -70,6 +70,9 @@ class ParticleLevelSetDynamics:
         # self.mac_grid_grad_phi=MacField(dim, res, ti.math.vec2,self.real)
         self.mac_grid_grad_phi=MacField(dim, res, self.real,self.real) # for init
 
+        self.grid_dfst_our=ti.Vector.field(dim, self.real, shape=res)
+        self.grid_dfst_implicit=ti.Vector.field(dim, self.real, shape=res)
+
         # self.mac_grid_phi=MacField(dim, res, self.real, self.real)
         # self.mac_grid_dphi=MacField(dim, res, ti.math.vec2, self.real)
         # self.mac_p2g_weight=MacField(dim, res, self.real, self.real)

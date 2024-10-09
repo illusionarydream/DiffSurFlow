@@ -98,13 +98,16 @@ class AreaSurfaceTensionStrategy:
             tr_term=(Dn@P@Du + Dn@P@Du.transpose()).trace()*n_I
 
             Du2_x,Du2_y = self.dudx2(I,-1)
-            PDu_Dx2=-ti.Vector([n_I.dot(Du2_x@n_I),n_I.dot(Du2_y@n_I)])            
-            D2u_Dn2=PDu_Dx2.dot(n_I)*n_I
+            D2u_Dn2=ti.Vector([n_I.dot(Du2_x@n_I),n_I.dot(Du2_y@n_I)])            
+            D2u_Dn2=D2u_Dn2.dot(n_I)*n_I
 
             D2u_Lap=ti.Vector([Du2_x.trace(),Du2_y.trace()])
+            D2u_proj_Lap=D2u_Lap.dot(n_I)*n_I
 
             # our_b[I] -= scale * (Dn.trace() * n_I - self.dt * (D2u_Dn2 + Dn.trace() * Du_Dn + tr_term))
-            our_b[I] =- scale * (- self.dt * (D2u_Dn2 + Dn.trace() * Du_Dn + tr_term))
+            our_b[I] = scale * ( self.dt * (D2u_proj_Lap - D2u_Dn2 + Dn.trace() * Du_Dn + tr_term))
+            # our_b[I] = scale * ( self.dt * ( - D2u_Dn2 + Dn.trace() * Du_Dn + tr_term))
+            # our_b[I] = scale * ( self.dt * ( - D2u_Dn2))
 
         for I in ti.grouped(implicit_b):
             implicit_b[I] = self.u(I,-1) / self.dt
@@ -120,9 +123,12 @@ class AreaSurfaceTensionStrategy:
             
             Du2_x,Du2_y = self.dudx2(I,-1)
             D2u_Dn2=ti.Vector([n_I.dot(Du2_x@n_I),n_I.dot(Du2_y@n_I)])
+            D2u_Lap=ti.Vector([Du2_x.trace(),Du2_y.trace()])
 
             # implicit_b[I] -= scale * (Dn.trace() * n_I + self.dt * (D2u_Dn2 + Dn.trace() * Du_Dn))
-            implicit_b[I] =- scale * (self.dt * (D2u_Dn2 + Dn.trace() * Du_Dn))
+            implicit_b[I] = scale * (self.dt * (D2u_Lap - D2u_Dn2 - Dn.trace() * Du_Dn))
+            # implicit_b[I] = scale * (self.dt * ( - D2u_Dn2 - Dn.trace() * Du_Dn))
+            # implicit_b[I] = scale * (self.dt * ( - D2u_Dn2))
 
     @ti.func
     def u(self, I, d):

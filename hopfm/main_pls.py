@@ -114,7 +114,7 @@ def output(frame_idx,pdir,lsdir):
     
     get_central_vector(pls_dyn.mac_grid_u.data[0], pls_dyn.mac_grid_u.data[1], pls_dyn.grid_u)
     write_grid_vtk(pls_dyn.res, pls_dyn.dx, \
-        {'phi':pls_dyn.level_set.phi, 'ctype':pls_dyn.cell_type, 'u':pls_dyn.grid_u}, lsdir+'/cell_'+str(frame_idx))
+        {'phi':pls_dyn.level_set.phi, 'ctype':pls_dyn.cell_type, 'u':pls_dyn.grid_u, 'dfst_our':pls_dyn.grid_dfst_our, 'dfst_implicit':pls_dyn.grid_dfst_implicit}, lsdir+'/cell_'+str(frame_idx))
 
     # @ti.kernel
     # def compute_tracer():
