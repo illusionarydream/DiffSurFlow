@@ -17,7 +17,7 @@ from pfm_dynamics import PfmDynamics
 from intp import GridInterpolator
 from tensor import *
 from mac_field import MacField
-from write_vtk import write_particle_vtk
+from write_vtk import write_particle_vtk, write_grid_vtk
 
 #
 import os
@@ -73,11 +73,19 @@ def output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy):
     
     write_field(w_numpy, vortdir, frame_idx, pfm_dyn.pfm_particle.x.to_numpy() / pfm_dyn.dx, vmin=w_min, vmax=w_max,
                 plot_particles=plot_particles, dpi=dpi_vor)
+    
+    write_particle_vtk(pfm_dyn.pfm_particle.x,\
+        {'num':pfm_dyn.pfm_particle.num,'m':pfm_dyn.pfm_particle.m},\
+        ckptdir+'/pfm_particle.'+str(frame_idx))
+    
+    write_grid_vtk(pfm_dyn.pfm_grid.res, pfm_dyn.pfm_grid.dx, \
+        {'u':pfm_dyn.grid_u, 'vort':pfm_dyn.grid_w}, ckptdir+'/cell_'+str(frame_idx))
+    
 
-    if frame_idx % ckpt_every == 0 and save_ckpt:
-        np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_u.data[0].to_numpy())
-        np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_u.data[1].to_numpy())
-        # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
+    # if frame_idx % ckpt_every == 0 and save_ckpt:
+    #     np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_u.data[0].to_numpy())
+    #     np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_u.data[1].to_numpy())
+    #     # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
 
 
 
