@@ -28,8 +28,8 @@ class PfmGrid:
         # vertical_coords_func(mac_X.data[1], dx)
 
         # grid back flow map
-        self.mac_T=MacField(dim, res, vecr, float)
-        self.mac_psi=MacField(dim, res, vecr, float)
+        self.mac_T=MacField(dim, res, vecr, float) # backward deformation gradient
+        self.mac_psi=MacField(dim, res, vecr, float) # backward deformation map
 
         # P2G weight storage
         self.mac_p2g_weight=MacField(dim, res, float, float)

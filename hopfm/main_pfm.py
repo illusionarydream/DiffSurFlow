@@ -122,8 +122,8 @@ def main(from_frame=0):
     frame_idx = from_frame
     last_output_substep = 0
     num_reinits = 0  # number of reinitializations already performed
-    i = 0
-    ik = 0
+    i = 0 # total step
+    ik = 0 # last long map reinit step
 
     frame_times = np.zeros(total_steps)
     curl(pfm_dyn.grid_u, pfm_dyn.grid_w, pfm_dyn.dx)
@@ -135,6 +135,7 @@ def main(from_frame=0):
     output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy)
 
     while True:
+
         start_time = time.time()
         
         j = i % reinit_every
@@ -143,7 +144,7 @@ def main(from_frame=0):
         # j_next = i_next % reinit_every
         print("[Simulate] Running step: ", i, " / substep: ", j)
 
-        # determine dt
+        # * Determine dt by CFL condition
         pfm_dyn.calc_max_speed()  # saved to max_speed[None]
         curr_dt = CFL * pfm_dyn.dx / pfm_dyn.max_speed[None]
 
@@ -162,6 +163,7 @@ def main(from_frame=0):
                 print(f'Visualize time {sub_t}/{visualize_dt}')
                 output_frame = False
 
+        # * Reinitialize long&short flow map
         # reinitialize long flow map if j == 0:
         if j == 0:
             print("[Simulate] Reinitializing the flow map for the: ", num_reinits, " time!")
@@ -176,6 +178,7 @@ def main(from_frame=0):
             pfm_dyn.reinit_short_map()
             print(f'reinit short-distance mapping at step {i}')
 
+        # * Main simulation step: Advection => P2G => Poisson => G2P(Reinitialization).
         pfm_dyn.advance_velocity(curr_dt)
         # advect_smoke(init_smoke, smoke, psi_x_grid, psi_y_grid, dx)
 

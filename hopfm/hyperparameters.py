@@ -24,11 +24,11 @@ dpi_vor = 512 if plot_particles else 512 // 8
 # N_batch = 40000 #25000
 # success_threshold = 3.e-8
 # simulation hyperparameters
-res_x = 1024
-res_y = 256
+res_x = 1024 # grid resolution x-axis
+res_y = 256 # grid resolution y-axis
 visualize_dt = 0.1
-reinit_every = 20
-reinit_every_grad_m = 8
+reinit_every = 20 # long map reinit
+reinit_every_grad_m = 8 # short map reinit
 ckpt_every = 1
 CFL = 1.0
 from_frame = 0
