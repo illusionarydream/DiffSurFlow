@@ -12,7 +12,6 @@ class PlsParticle:
         self.num=num
 
         self.x = ti.Vector.field(self.dim, float, shape=self.num) # x
-        self.x_tmp = ti.Vector.field(self.dim, float, shape=self.num) 
         self.phi = ti.field(dtype=real, shape=self.num)
         self.radius = ti.field(dtype=real, shape=self.num)
         

@@ -36,5 +36,5 @@ class PfmGrid:
 
         # velocity storage
         self.mac_u=MacField(dim, res, float, float)
-        self.mac_grad_u=MacField(dim, res, matr, float)
+        self.mac_grad_u=MacField(dim, res, matr, float) 
         self.mac_u_tmp=MacField(dim, res, float, float)

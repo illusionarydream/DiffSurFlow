@@ -51,7 +51,6 @@ def init_scene():
                               pfm_dyn.pfm_particle.grad_m_b, pfm_dyn.dx)
     # reset_T_to_identity(T_x_grad_m, T_y_grad_m)
     pfm_dyn.pfm_particle.T_bc.fill(ti.Matrix.diag(dim,1))
-    pfm_dyn.backup_particles_pos(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_particle.x_tmp)
     pfm_dyn.init_particles_imp(pfm_dyn.pfm_particle.m, pfm_dyn.pfm_particle.m_a, pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.dx)
 
 
@@ -88,10 +87,45 @@ def output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy):
     #     # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
 
 
+def one_step(i: int):
+    """
+    One step of the complete simulation.
+
+    Parameters:
+    i (int): The current global step number.
+    """
+
+    j = i % reinit_every # The current substep number (from last long map reinit).
+    k = j % reinit_every_grad_m # The current substep number (from last short map reinit).
+    
+
+    # * Determine dt by CFL condition
+    pfm_dyn.calc_max_speed()
+    curr_dt = CFL * pfm_dyn.dx / pfm_dyn.max_speed[None]
+
+
+    # * Reinitialize long&short flow map
+    # reinitialize long flow map if j == 0:
+    if j == 0:
+        print("[Simulate] Reinitializing the flow map")
+        pfm_dyn.reinit_long_map()
+        print(f'reinit long-distance mapping at step {i}')
+    # reinitialize short flow map
+    if k == 0:
+        pfm_dyn.reinit_short_map()
+        print(f'reinit short-distance mapping at step {i}')
+
+
+    # * Main simulation step: Advection => P2G => Poisson => G2P(Reinitialization).
+    pfm_dyn.advance_velocity(curr_dt)
+    # advect_smoke(init_smoke, smoke, psi_x_grid, psi_y_grid, dx)
+
+
 
 # main function
 def main(from_frame=0):
     from_frame = max(0, from_frame)
+
     # create some folders
     logsdir = os.path.join('logs', exp_name)
     os.makedirs(logsdir, exist_ok=True)
@@ -116,16 +150,12 @@ def main(from_frame=0):
 
     shutil.copyfile('./hyperparameters.py', f'{logsdir}/hyperparameters.py')
 
+    # ==============================================================================
+
     init_scene()
     
-    sub_t = 0.  # the time since last reinit
     frame_idx = from_frame
-    last_output_substep = 0
-    num_reinits = 0  # number of reinitializations already performed
-    i = 0 # total step
-    ik = 0 # last long map reinit step
 
-    frame_times = np.zeros(total_steps)
     curl(pfm_dyn.grid_u, pfm_dyn.grid_w, pfm_dyn.dx)
     w_numpy = pfm_dyn.grid_w.to_numpy()
     w_max = max(np.abs(w_numpy.max()), np.abs(w_numpy.min()))
@@ -134,84 +164,25 @@ def main(from_frame=0):
     frame_energy = np.zeros(total_frames + 1)
     output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy)
 
-    while True:
+    for i in range(total_steps):
 
-        start_time = time.time()
-        
+        # * Run one step of the simulation
         j = i % reinit_every
-        # k = i % reinit_every_grad_m
-        # i_next = i + 1
-        # j_next = i_next % reinit_every
         print("[Simulate] Running step: ", i, " / substep: ", j)
 
-        # * Determine dt by CFL condition
-        pfm_dyn.calc_max_speed()  # saved to max_speed[None]
-        curr_dt = CFL * pfm_dyn.dx / pfm_dyn.max_speed[None]
-
-        if save_frame_each_step:
-            output_frame = True
-            frame_idx += 1
-        else:
-            if sub_t + curr_dt >= visualize_dt:  # if over
-                curr_dt = visualize_dt - sub_t
-                sub_t = 0.  # empty sub_t
-                frame_idx += 1
-                print(f'Visualized frame {frame_idx}')
-                output_frame = True
-            else:
-                sub_t += curr_dt
-                print(f'Visualize time {sub_t}/{visualize_dt}')
-                output_frame = False
-
-        # * Reinitialize long&short flow map
-        # reinitialize long flow map if j == 0:
-        if j == 0:
-            print("[Simulate] Reinitializing the flow map for the: ", num_reinits, " time!")
-            pfm_dyn.reinit_long_map()
-            ik = i
-            num_reinits += 1
-            print(f'reinit long-distance mapping at step {i}')
-
-        k = (i - ik) % reinit_every_grad_m
-        # reinitialize short flow map
-        if k == 0:
-            pfm_dyn.reinit_short_map()
-            print(f'reinit short-distance mapping at step {i}')
-
-        # * Main simulation step: Advection => P2G => Poisson => G2P(Reinitialization).
-        pfm_dyn.advance_velocity(curr_dt)
-        # advect_smoke(init_smoke, smoke, psi_x_grid, psi_y_grid, dx)
-
+        start_time = time.time()
+        one_step(i)
         end_time = time.time()
-        frame_time = end_time - start_time
-        print(f'frame execution time: {frame_time:.6f} seconds')
-
-        if use_total_steps:
-            frame_times[i] = frame_time
+        step_time = end_time - start_time
+        print(f'Step execution time: {step_time:.6f} seconds')
 
         print("[Simulate] Done with step: ", i, " / substep: ", j, "\n", flush=True)
 
-        if output_frame:
+        # * Visualization
+        if i >= from_frame and frame_idx < total_frames and i % 10 == 0:
+            frame_idx += 1
             output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy)
-            print("\n[Simulate] Finished frame: ", frame_idx, " in ", i - last_output_substep, "substeps \n\n")
-            last_output_substep = i
-
-            # if reached desired number of frames
-            if frame_idx >= total_frames:
-                # energy_dir = 'energy'
-                # energy_dir = os.path.join(logsdir, energy_dir)
-                # os.makedirs(f'{energy_dir}', exist_ok=True)
-                # np.save(f'{energy_dir}/energy.npy', frame_energy)
-                break
-
-        if use_total_steps and i >= total_steps - 1:
-            frame_time_dir = 'frame_time'
-            frame_time_dir = os.path.join(logsdir, frame_time_dir)
-            os.makedirs(f'{frame_time_dir}', exist_ok=True)
-            np.save(f'{frame_time_dir}/frame_times.npy', frame_times)
-            break
-        
-        i += 1
+            print("[Visualize] Output frame: ", frame_idx, "\n", flush=True)
 
 
 if __name__ == '__main__':

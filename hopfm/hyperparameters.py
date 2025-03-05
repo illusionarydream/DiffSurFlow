@@ -2,7 +2,7 @@
 dim = 2
 # use_neural = False
 save_ckpt = True
-save_frame_each_step = False
+save_frame_each_step = True
 # use_BFECC = False
 use_midpoint_vel = True
 use_APIC = True
@@ -26,15 +26,19 @@ dpi_vor = 512 if plot_particles else 512 // 8
 # simulation hyperparameters
 res_x = 1024 # grid resolution x-axis
 res_y = 256 # grid resolution y-axis
-visualize_dt = 0.1
 reinit_every = 20 # long map reinit
 reinit_every_grad_m = 8 # short map reinit
 ckpt_every = 1
 CFL = 1.0
+
+# time phase, mainly for visualization
+visualize_dt = 0.1 # visualize per viusalize_dt
 from_frame = 0
 total_frames = 5000
-use_total_steps = False
-total_steps = 1
+
+# step phase, mainly for simulation
+use_total_steps = True
+total_steps = 100
 exp_name = "2D_leapfrog_1024x256_reinit-20-8"
 
 particles_per_cell = 16

@@ -10,7 +10,6 @@ class PfmParticle:
         self.num=num
 
         self.x = ti.Vector.field(self.dim, float, shape=self.num) # x
-        self.x_tmp = ti.Vector.field(self.dim, float, shape=self.num) 
         self.m = ti.Vector.field(self.dim, float, shape=self.num) # m
         self.m_a = ti.Vector.field(self.dim, float, shape=self.num) # m_a
         self.m_b = ti.Vector.field(self.dim, float, shape=self.num)
@@ -24,5 +23,3 @@ class PfmParticle:
         # APIC
         self.grad_m = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)
         self.grad_m_b = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)
-
-        self.grad=ti.Struct.field({'gt':Tensor2}, shape=self.num)
