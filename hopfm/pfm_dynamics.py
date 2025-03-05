@@ -85,11 +85,11 @@ class PfmDynamics:
             particles_init_imp[i] = particles_imp[i]
 
     @ti.kernel
-    def init_particles_imp_grad_m(self, particles_imp: ti.template(), particles_pos: ti.template(),
+    def init_particles_imp_grad_m(self, particles_pos: ti.template(),
                                     u_x: ti.template(), u_y: ti.template(),
                                     C: ti.template(), dx: float):
-        for i in particles_imp:
-            particles_imp[i], new_C = self.grid_intp.interp_u_MAC_grad(u_x, u_y, particles_pos[i], dx) # value, gradient
+        for i in C:
+            _, new_C = self.grid_intp.interp_u_MAC_grad(u_x, u_y, particles_pos[i], dx) # value, gradient
             C[i] = new_C
 
 
@@ -124,10 +124,9 @@ class PfmDynamics:
             self.pfm_grid.mac_T.data[1][I]=ti.Vector.unit(dim, 1)
 
     @ti.kernel
-    def reset_to_identity(self, psi:ti.template(), T:ti.template()): # type: ignore
-        # reset the particles psi and T to identity. (particle_idx)
-        for i in psi: 
-            psi[i] = self.pfm_particle.x[i]
+    def reset_to_identity(self, T:ti.template()): # type: ignore
+        # reset the particles T to identity. (particle_idx)
+        for i in T: 
             T[i] = ti.Matrix.diag(dim,1)
 
 
@@ -297,7 +296,6 @@ class PfmDynamics:
     # * MAIN FUNCTION: P2G
     @ti.kernel
     def P2G(self, m: ti.template(), grad_m: ti.template(), x: ti.template(), u_x: ti.template(), u_y: ti.template(),
-            psi: ti.template(), psi_x_grid: ti.template(), psi_y_grid: ti.template(),
             p2g_weight_x: ti.template(), p2g_weight_y: ti.template(), dx: float):
         """
         m, grad_m: particle impulse and gradient. mp, grad mp.
@@ -317,8 +315,6 @@ class PfmDynamics:
         u_y.fill(0.0)
         # imp_x.fill(0.0)
         # imp_y.fill(0.0)
-        psi_x_grid.fill(0.0)
-        psi_y_grid.fill(0.0)
         p2g_weight_x.fill(0.0)
         p2g_weight_y.fill(0.0)
 
@@ -341,8 +337,6 @@ class PfmDynamics:
                         else:
                             u_x[face_id] += (m[i][0]) * weight
 
-                        psi_x_grid[face_id] += psi[i] * weight
-
                 # vertical impulse
                 # base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 1)) + ti.Vector.unit(dim, 1)
                 base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 0))
@@ -358,20 +352,17 @@ class PfmDynamics:
                         else:
                             u_y[face_id] += (m[i][1]) * weight
 
-                        psi_y_grid[face_id] += psi[i] * weight
 
         for I in ti.grouped(p2g_weight_x):
             if p2g_weight_x[I] > 0:
                 scale = 1. / p2g_weight_x[I]
                 u_x[I] *= scale
-                psi_x_grid[I] *= scale
                 # imp_x[I] = u_x[I]
 
         for I in ti.grouped(p2g_weight_y):
             if p2g_weight_y[I] > 0:
                 scale = 1. / p2g_weight_y[I]
                 u_y[I] *= scale
-                psi_y_grid[I] *= scale
                 # imp_y[I] = u_y[I]
     
 ##################
@@ -386,7 +377,7 @@ class PfmDynamics:
         2. Reset T_bc and T_ac.
         """
         # pfm eq19: u -> grad_m
-        self.init_particles_imp_grad_m(self.pfm_particle.m_b, self.pfm_particle.x, self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_u.data[1], self.pfm_particle.grad_m_b, self.dx)
+        self.init_particles_imp_grad_m(self.pfm_particle.x, self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_u.data[1], self.pfm_particle.grad_m_b, self.dx)
 
         # T_bc=I
         self.pfm_particle.T_bc.fill(ti.Matrix.diag(dim,1))
@@ -404,7 +395,7 @@ class PfmDynamics:
         self.init_particles_pos_uniform(self.pfm_particle.x, self.pfm_grid.X, self.res[0], particles_per_cell, self.dx, particles_per_cell_axis, self.dist_between_neighbor)
         
         self.init_particles_imp(self.pfm_particle.m, self.pfm_particle.m_a, self.pfm_particle.x, self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_u.data[1], self.dx)
-        self.reset_to_identity(self.pfm_particle.psi, self.pfm_particle.T_ac)
+        self.reset_to_identity(self.pfm_particle.T_ac)
         self.pfm_particle.T_ab.fill(ti.Matrix.diag(dim,1))
 
     # * MAIN FUNCTION: Advection -> P2G -> Poisson -> G2P
@@ -441,5 +432,5 @@ class PfmDynamics:
         self.update_particles_imp(self.pfm_particle.m, self.pfm_particle.m_a, self.pfm_particle.T_ac)
 
 
-        self.P2G(self.pfm_particle.m, self.pfm_particle.grad_m, self.pfm_particle.x, self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_u.data[1], self.pfm_particle.psi, self.pfm_grid.mac_psi.data[0], self.pfm_grid.mac_psi.data[1], self.pfm_grid.mac_p2g_weight.data[0], self.pfm_grid.mac_p2g_weight.data[1],self.dx)
+        self.P2G(self.pfm_particle.m, self.pfm_particle.grad_m, self.pfm_particle.x, self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_p2g_weight.data[0], self.pfm_grid.mac_p2g_weight.data[1],self.dx)
         self.solver.Poisson(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_u.data[1])

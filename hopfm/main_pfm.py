@@ -47,7 +47,7 @@ def init_scene():
     # active_init_particles(particles_active, initial_particle_num)
     pfm_dyn.init_particles_pos_uniform(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.X, res[0], particles_per_cell, pfm_dyn.dx,
                                particles_per_cell_axis, pfm_dyn.dist_between_neighbor)
-    pfm_dyn.init_particles_imp_grad_m(pfm_dyn.pfm_particle.m_b, pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1],
+    pfm_dyn.init_particles_imp_grad_m(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1],
                               pfm_dyn.pfm_particle.grad_m_b, pfm_dyn.dx)
     # reset_T_to_identity(T_x_grad_m, T_y_grad_m)
     pfm_dyn.pfm_particle.T_bc.fill(ti.Matrix.diag(dim,1))

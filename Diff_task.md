@@ -8,16 +8,14 @@
       - pfm_particle.m <- pfm_grid.mac_u, pfm_particle.x.
       - pfm_particle.m_a <- pfm_grid.mac_u, pfm_particle.x.
     - **particle flowmap reset**:
-      - pfm_particle.psi <- constant.
       - pfm_particle.T_ac <- constant.
       - pfm_particle.T_ab <- constant.
   - Reinitialize short term flowmap.
     - **particle impulse gradient reset**: 
-      - pfm_particle.m_b <- pfm_grid.mac_u, pfm_particle.x.
       - pfm_particle.grad_m_b <- pfm_grid.mac_u, pfm_particle.x.
     - **particle flowmap reset**:
       - pfm_particle.T_bc <- constant.
-      - pfm_particle.T_ac <- pfm_particle.T_ab.
+      - pfm_particle.T_ab <- pfm_particle.T_ac.
 - Advance:
   - Advection.
     - Midpoint method:
@@ -45,8 +43,6 @@
   - P2G.
     - **transfer particle impulse to grid**:
       - pfm_grid.mac_u <- pfm_particle.m, pfm_particle.grad_m, pfm_particle.x.
-    - **transfer particle psi to grid**:
-      - pfm_grid.mac_psi <- pfm_particle.psi, pfm_particle.x.
   - Poisson: 
     - pfm_grid.mac_u <- pfm_grid.mac_u.
 

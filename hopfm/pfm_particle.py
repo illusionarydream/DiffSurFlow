@@ -12,13 +12,11 @@ class PfmParticle:
         self.x = ti.Vector.field(self.dim, float, shape=self.num) # x
         self.m = ti.Vector.field(self.dim, float, shape=self.num) # m
         self.m_a = ti.Vector.field(self.dim, float, shape=self.num) # m_a
-        self.m_b = ti.Vector.field(self.dim, float, shape=self.num)
 
         # back flow map
         self.T_ac = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)  # T_ac
         self.T_ab = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)  # T_ab
         self.T_bc = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)  # T_bc
-        self.psi = ti.Vector.field(self.dim, float, shape=self.num)  # x coordinate
         
         # APIC
         self.grad_m = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)
