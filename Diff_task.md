@@ -49,4 +49,5 @@
 ## Task
 1. Split the main loop from origin code.
 2. Define the gradient variables.
-3. Design the advance process: t -> t+1.
+3. Tune the pipeline and remove the mac_u.
+4. Design the advance process: t -> t+1.
