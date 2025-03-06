@@ -29,7 +29,11 @@ res=[res_x,res_y]
 
 ti.init(arch=ti.cuda, device_memory_GB=4.0, debug=False)
 
-pfm_dyn=PfmDynamics(dim, res, total_steps)
+
+# total steps, short reinit total steps, long reinit total steps
+total_steps_shape = (total_steps, short_total_steps, long_total_steps)
+print('[Steps] Total steps shape:', total_steps_shape)
+pfm_dyn=PfmDynamics(dim, res, total_steps_shape)
 
 def init_scene():
     # initial condition
@@ -48,10 +52,10 @@ def init_scene():
     pfm_dyn.init_particles_pos_uniform(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.X, res[0], particles_per_cell, pfm_dyn.dx,
                                particles_per_cell_axis, pfm_dyn.dist_between_neighbor, 0)
     pfm_dyn.init_particles_imp_grad_m(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1],
-                              pfm_dyn.pfm_particle.grad_m_b, pfm_dyn.dx, 0)
+                              pfm_dyn.pfm_particle.grad_m_b, pfm_dyn.dx, 0, 0)
     # reset_T_to_identity(T_x_grad_m, T_y_grad_m)
-    pfm_dyn.pfm_particle.T_bc.fill(ti.Matrix.diag(dim,1))
-    pfm_dyn.init_particles_imp(pfm_dyn.pfm_particle.m, pfm_dyn.pfm_particle.m_a, pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.dx, 0)
+    fill_with_time2D(pfm_dyn.pfm_particle.T_bc, ti.Matrix.diag(dim,1), 0)
+    pfm_dyn.init_particles_imp(pfm_dyn.pfm_particle.m, pfm_dyn.pfm_particle.m_a, pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.dx, 0, 0)
 
 
 def output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, i: int):
@@ -69,11 +73,12 @@ def output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, 
     # write_image(levels_display[..., np.newaxis], levelsdir, frame_idx)
     curl(pfm_dyn.grid_u, pfm_dyn.grid_w, pfm_dyn.dx)
     w_numpy = pfm_dyn.grid_w.to_numpy()
-    
-    write_field(w_numpy, vortdir, frame_idx, pfm_dyn.pfm_particle.x.to_numpy()[i] / pfm_dyn.dx, vmin=w_min, vmax=w_max,
+    x_numpy = pfm_dyn.pfm_particle.x.to_numpy()
+
+    write_field(w_numpy, vortdir, frame_idx, x_numpy[i] / pfm_dyn.dx, vmin=w_min, vmax=w_max,
                 plot_particles=plot_particles, dpi=dpi_vor)
     
-    write_particle_vtk(pfm_dyn.pfm_particle.x.to_numpy()[i],\
+    write_particle_vtk(x_numpy[i],\
         {'num':pfm_dyn.pfm_particle.num,'m':pfm_dyn.pfm_particle.m},\
         ckptdir+'/pfm_particle.'+str(frame_idx))
     
@@ -81,13 +86,13 @@ def output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, 
         {'u':pfm_dyn.grid_u, 'vort':pfm_dyn.grid_w}, ckptdir+'/cell_'+str(frame_idx))
     
 
-    # if frame_idx % ckpt_every == 0 and save_ckpt:
-    #     np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_u.data[0].to_numpy())
-    #     np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_u.data[1].to_numpy())
-    #     # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
+    if frame_idx % ckpt_every == 0 and save_ckpt:
+        np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_u.data[0].to_numpy())
+        np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_u.data[1].to_numpy())
+        # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
 
 
-def one_step(i: int):
+def one_step(i: int, iL: int, iS: int):
     """
     One step of the complete simulation.
 
@@ -97,7 +102,6 @@ def one_step(i: int):
 
     j = i % reinit_every # The current substep number (from last long map reinit).
     k = j % reinit_every_grad_m # The current substep number (from last short map reinit).
-    
 
     # * Determine dt by CFL condition
     pfm_dyn.calc_max_speed(i)
@@ -108,17 +112,21 @@ def one_step(i: int):
     # reinitialize long flow map if j == 0:
     if j == 0:
         print("[Simulate] Reinitializing the flow map")
-        pfm_dyn.reinit_long_map(i)
+        iL += 1
+        pfm_dyn.reinit_long_map(i, iL, iS)
         print(f'reinit long-distance mapping at step {i}')
     # reinitialize short flow map
     if k == 0:
-        pfm_dyn.reinit_short_map(i)
+        iS += 1
+        pfm_dyn.reinit_short_map(i, iL, iS)
         print(f'reinit short-distance mapping at step {i}')
 
 
     # * Main simulation step: Advection => P2G => Poisson => G2P(Reinitialization).
-    pfm_dyn.advance_velocity(curr_dt, i)
+    pfm_dyn.advance_velocity(curr_dt, i, iL, iS)
     # advect_smoke(init_smoke, smoke, psi_x_grid, psi_y_grid, dx)
+
+    return iL, iS
 
 
 
@@ -164,6 +172,8 @@ def main(from_frame=0):
     frame_energy = np.zeros(total_frames + 1)
     output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, 0)
 
+
+    iL, iS = -1, -1 # long map reinit cumulated steps, short map reinit cumulated steps
     for i in range(total_steps):
 
         # * Run one step of the simulation
@@ -171,7 +181,7 @@ def main(from_frame=0):
         print("[Simulate] Running step: ", i, " / substep: ", j)
 
         start_time = time.time()
-        one_step(i)
+        iL, iS = one_step(i, iL, iS)
         end_time = time.time()
         step_time = end_time - start_time
         print(f'Step execution time: {step_time:.6f} seconds')

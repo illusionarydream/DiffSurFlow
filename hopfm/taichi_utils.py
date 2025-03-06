@@ -21,6 +21,12 @@ def copy_to(source: ti.template(), dest: ti.template()):
     for I in ti.grouped(source):
         dest[I] = source[I]
 
+@ti.kernel
+def copy_to_with_time(source: ti.template(), dest: ti.template(), time_step: int):
+    for I in ti.grouped(source):
+        dest[time_step, I] = source[I]
+
+
 @ti.func
 def sample(qf: ti.template(), u: float, v: float):
     u_dim, v_dim = qf.shape
@@ -130,4 +136,14 @@ def random_initialize(data: ti.types.ndarray()):
     for I in ti.grouped(data):
         data[I] = (ti.random() * 2.0 - 1.0) * 1e-4
 
+@ti.kernel
+def fill_with_time2D(data: ti.template(), value: ti.template(), time_step: int):
+    for i in ti.ndrange(data.shape[1]):
+        data[time_step, i] = value
+        
+
+@ti.kernel
+def fill_with_time3D(data: ti.template(), value: ti.template(), time_step: int):
+    for i, j in ti.ndrange(data.shape[1], data.shape[2]):
+        data[time_step, i, j] = value
     
