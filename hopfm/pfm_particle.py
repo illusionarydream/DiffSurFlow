@@ -5,11 +5,12 @@ from tensor import *
 
 @ti.data_oriented
 class PfmParticle:
-    def __init__(self, dim, num):
+    def __init__(self, dim, num, steps):
         self.dim=dim
         self.num=num
+        self.steps=steps
 
-        self.x = ti.Vector.field(self.dim, float, shape=self.num) # x
+        self.x = ti.Vector.field(self.dim, float, shape=(self.steps, self.num)) # x
         self.m = ti.Vector.field(self.dim, float, shape=self.num) # m
         self.m_a = ti.Vector.field(self.dim, float, shape=self.num) # m_a
 

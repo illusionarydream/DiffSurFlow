@@ -29,7 +29,7 @@ res=[res_x,res_y]
 
 ti.init(arch=ti.cuda, device_memory_GB=4.0, debug=False)
 
-pfm_dyn=PfmDynamics(dim,res)
+pfm_dyn=PfmDynamics(dim, res, total_steps)
 
 def init_scene():
     # initial condition
@@ -46,15 +46,15 @@ def init_scene():
 
     # active_init_particles(particles_active, initial_particle_num)
     pfm_dyn.init_particles_pos_uniform(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.X, res[0], particles_per_cell, pfm_dyn.dx,
-                               particles_per_cell_axis, pfm_dyn.dist_between_neighbor)
+                               particles_per_cell_axis, pfm_dyn.dist_between_neighbor, 0)
     pfm_dyn.init_particles_imp_grad_m(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1],
-                              pfm_dyn.pfm_particle.grad_m_b, pfm_dyn.dx)
+                              pfm_dyn.pfm_particle.grad_m_b, pfm_dyn.dx, 0)
     # reset_T_to_identity(T_x_grad_m, T_y_grad_m)
     pfm_dyn.pfm_particle.T_bc.fill(ti.Matrix.diag(dim,1))
-    pfm_dyn.init_particles_imp(pfm_dyn.pfm_particle.m, pfm_dyn.pfm_particle.m_a, pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.dx)
+    pfm_dyn.init_particles_imp(pfm_dyn.pfm_particle.m, pfm_dyn.pfm_particle.m_a, pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.dx, 0)
 
 
-def output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy):
+def output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, i: int):
     # for visualization
     get_central_vector(pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.grid_u)
     u_x_np = pfm_dyn.pfm_grid.mac_u.data[0].to_numpy()
@@ -70,10 +70,10 @@ def output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy):
     curl(pfm_dyn.grid_u, pfm_dyn.grid_w, pfm_dyn.dx)
     w_numpy = pfm_dyn.grid_w.to_numpy()
     
-    write_field(w_numpy, vortdir, frame_idx, pfm_dyn.pfm_particle.x.to_numpy() / pfm_dyn.dx, vmin=w_min, vmax=w_max,
+    write_field(w_numpy, vortdir, frame_idx, pfm_dyn.pfm_particle.x.to_numpy()[i] / pfm_dyn.dx, vmin=w_min, vmax=w_max,
                 plot_particles=plot_particles, dpi=dpi_vor)
     
-    write_particle_vtk(pfm_dyn.pfm_particle.x,\
+    write_particle_vtk(pfm_dyn.pfm_particle.x.to_numpy()[i],\
         {'num':pfm_dyn.pfm_particle.num,'m':pfm_dyn.pfm_particle.m},\
         ckptdir+'/pfm_particle.'+str(frame_idx))
     
@@ -100,7 +100,7 @@ def one_step(i: int):
     
 
     # * Determine dt by CFL condition
-    pfm_dyn.calc_max_speed()
+    pfm_dyn.calc_max_speed(i)
     curr_dt = CFL * pfm_dyn.dx / pfm_dyn.max_speed[None]
 
 
@@ -108,16 +108,16 @@ def one_step(i: int):
     # reinitialize long flow map if j == 0:
     if j == 0:
         print("[Simulate] Reinitializing the flow map")
-        pfm_dyn.reinit_long_map()
+        pfm_dyn.reinit_long_map(i)
         print(f'reinit long-distance mapping at step {i}')
     # reinitialize short flow map
     if k == 0:
-        pfm_dyn.reinit_short_map()
+        pfm_dyn.reinit_short_map(i)
         print(f'reinit short-distance mapping at step {i}')
 
 
     # * Main simulation step: Advection => P2G => Poisson => G2P(Reinitialization).
-    pfm_dyn.advance_velocity(curr_dt)
+    pfm_dyn.advance_velocity(curr_dt, i)
     # advect_smoke(init_smoke, smoke, psi_x_grid, psi_y_grid, dx)
 
 
@@ -162,7 +162,7 @@ def main(from_frame=0):
     w_min = -1 * w_max
 
     frame_energy = np.zeros(total_frames + 1)
-    output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy)
+    output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, 0)
 
     for i in range(total_steps):
 
@@ -181,7 +181,7 @@ def main(from_frame=0):
         # * Visualization
         if i >= from_frame and frame_idx < total_frames and i % 10 == 0:
             frame_idx += 1
-            output(frame_idx,energy_dir,vortdir,ckptdir,w_min,w_max,frame_energy)
+            output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, i)
             print("[Visualize] Output frame: ", frame_idx, "\n", flush=True)
 
 
