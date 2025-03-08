@@ -78,12 +78,12 @@ class PfmDynamics:
             particles_pos[t, i] = (ti.Vector([id_x, id_y]) + 0.5) * dist_between_neighbor
                 
     @ti.kernel
-    def init_particles_imp(self, particles_imp: ti.template(), particles_init_imp: ti.template(), particles_pos: ti.template(), # type: ignore
+    def init_particles_imp(self, particles_init_imp: ti.template(), particles_pos: ti.template(), # type: ignore
                         u_x: ti.template(), u_y: ti.template(), dx: float, t: int, tL: int):
         
-        for i in particles_imp:
-            particles_imp[i], new_C = self.grid_intp.interp_u_MAC_grad(u_x, u_y, particles_pos[t, i], dx)
-            particles_init_imp[tL, i] = particles_imp[i]
+        for i in ti.ndrange(particles_pos.shape[1]):
+            particles_init_imp[tL, i], new_C = self.grid_intp.interp_u_MAC_grad(u_x, u_y, particles_pos[t, i], dx)
+            
 
     @ti.kernel
     def init_particles_imp_grad_m(self, particles_pos: ti.template(),
@@ -341,7 +341,7 @@ class PfmDynamics:
         """
         self.init_particles_pos_uniform(self.pfm_particle.x, self.pfm_grid.X, self.res[0], particles_per_cell, self.dx, particles_per_cell_axis, self.dist_between_neighbor, t)
         
-        self.init_particles_imp(self.pfm_particle.m, self.pfm_particle.m_a, self.pfm_particle.x, self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_u.data[1], self.dx, t, tL)
+        self.init_particles_imp(self.pfm_particle.m_a, self.pfm_particle.x, self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_u.data[1], self.dx, t, tL)
         self.reset_to_identity(self.pfm_particle.T_ac)
         fill_with_time2D(self.pfm_particle.T_ab, ti.Matrix.diag(dim,1), tS)
 

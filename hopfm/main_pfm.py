@@ -55,7 +55,7 @@ def init_scene():
                               pfm_dyn.pfm_particle.grad_m_b, pfm_dyn.dx, 0, 0)
     # reset_T_to_identity(T_x_grad_m, T_y_grad_m)
     fill_with_time2D(pfm_dyn.pfm_particle.T_bc, ti.Matrix.diag(dim,1), 0)
-    pfm_dyn.init_particles_imp(pfm_dyn.pfm_particle.m, pfm_dyn.pfm_particle.m_a, pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.dx, 0, 0)
+    pfm_dyn.init_particles_imp(pfm_dyn.pfm_particle.m_a, pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.dx, 0, 0)
 
 
 def output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, i: int):
