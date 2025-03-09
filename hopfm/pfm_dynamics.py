@@ -304,6 +304,7 @@ class PfmDynamics:
                             T: ti.template(), t: int, tL: int):
         for i in m:
             m[i] = T[i].transpose() @ m0[tL, i]
+    
 
     # * MAIN FUNCTION: P2G
     @ti.kernel
@@ -321,12 +322,6 @@ class PfmDynamics:
         1. mp, grad mp -> ui (actually mi).
         2. psi_p -> psi_g.
         """
-
-        u_x.fill(0.0)
-        u_y.fill(0.0)
-        p2g_weight_x.fill(0.0)
-        p2g_weight_y.fill(0.0)
-
         for i in m:
             # if particles_active[i] == 1:
                 # horizontal impulse
@@ -452,6 +447,10 @@ class PfmDynamics:
         self.update_particles_grad_m(self.pfm_particle.grad_m, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, t, tS)
 
         # P2G: m_c, grad_m_c -> mac_u
+        self.pfm_grid.mac_u.data[0].fill(0)
+        self.pfm_grid.mac_u.data[1].fill(0)
+        self.pfm_grid.mac_p2g_weight.data[0].fill(0)
+        self.pfm_grid.mac_p2g_weight.data[1].fill(0)
         self.P2G(self.pfm_particle.m, self.pfm_particle.grad_m, self.pfm_particle.x, self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_p2g_weight.data[0], self.pfm_grid.mac_p2g_weight.data[1],self.dx, t)
 
         # Poisson

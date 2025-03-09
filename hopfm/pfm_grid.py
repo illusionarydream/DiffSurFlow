@@ -38,5 +38,5 @@ class PfmGrid:
         # velocity storage
         self.mac_u=MacField(dim, res, float, float, need_grad=True) # velocity
         self.mac_uprime=MacField(dim, res, float, float, need_grad=True) # velocity after solving Poisson
-        self.mac_umid=MacField(dim, res, float, float) # velocity after midpoint advection
-        self.mac_umidprime=MacField(dim, res, float, float) # velocity after midpoint advection and solving Poisson
+        self.mac_umid=MacField(dim, res, float, float, need_grad=True) # velocity after midpoint advection
+        self.mac_umidprime=MacField(dim, res, float, float, need_grad=True) # velocity after midpoint advection and solving Poisson

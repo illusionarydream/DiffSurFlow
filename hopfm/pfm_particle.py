@@ -11,16 +11,16 @@ class PfmParticle:
         self.steps_shape=steps_shape
 
         self.x0 = ti.Vector.field(self.dim, float, shape=self.num) # x0, constant
-        self.x = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num)) # x, t variable
-        self.m = ti.Vector.field(self.dim, float, shape=self.num) # m, temporal
-        self.m_a = ti.Vector.field(self.dim, float, shape=(self.steps_shape[2], self.num)) # m_a, tL
+        self.x = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num), needs_grad=True) # x, t variable
+        self.m = ti.Vector.field(self.dim, float, shape=self.num, needs_grad=True) # m, temporal
+        self.m_a = ti.Vector.field(self.dim, float, shape=(self.steps_shape[2], self.num), needs_grad=True) # m_a, tL
 
         # back flow map
-        self.T_ac = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)  # T_ac, temporal
-        self.T_ab = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[1], self.num))  # T_ab, ts variable
-        self.T_bc0 = ti.Matrix.field(self.dim, self.dim, float, shape=(self.num)) # T_bc, constant
-        self.T_bc = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[0], self.num))  # T_bc, t variable
+        self.T_ac = ti.Matrix.field(self.dim, self.dim, float, shape=self.num, needs_grad=True)  # T_ac, temporal
+        self.T_ab = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[1], self.num), needs_grad=True)  # T_ab, ts variable
+        self.T_bc0 = ti.Matrix.field(self.dim, self.dim, float, shape=(self.num), needs_grad=True) # T_bc, constant
+        self.T_bc = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[0], self.num), needs_grad=True)  # T_bc, t variable
         
         # APIC
-        self.grad_m = ti.Matrix.field(self.dim, self.dim, float, shape=self.num) # grad_m, temporal
-        self.grad_m_b = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[1], self.num)) # grad_m_b, ts variable
+        self.grad_m = ti.Matrix.field(self.dim, self.dim, float, shape=self.num, needs_grad=True) # grad_m, temporal
+        self.grad_m_b = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[1], self.num), needs_grad=True) # grad_m_b, ts variable

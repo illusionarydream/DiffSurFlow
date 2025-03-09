@@ -3,6 +3,7 @@ from hyperparameters import *
 from taichi_utils import *
 from mgpcg import *
 from io_utils import *
+from loss_func import *
 import torch
 import sys
 import shutil
@@ -31,6 +32,8 @@ ti.init(arch=ti.cuda, device_memory_GB=4.0, debug=False)
 
 
 pfm_dyn=PfmDynamics(dim, res, total_steps_shape)
+loss_func=LossFunc()
+
 
 def init_scene():
     # * Initialize the grid phase
@@ -95,16 +98,14 @@ def output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, 
         # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
 
 
-def one_step(i: int, iL: int, iS: int):
+@ti.ad.grad_replaced
+def one_step(i: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag: bool):
     """
     One step of the complete simulation.
 
     Parameters:
     i (int): The current global step number.
     """
-
-    j = i % reinit_every # The current substep number (from last long map reinit).
-
     # * P2G: Particle to Grid
     pfm_dyn.particle_to_grid(i, iL, iS)
 
@@ -114,29 +115,62 @@ def one_step(i: int, iL: int, iS: int):
 
 
     # * Reinitialize long&short flow map
-    reinit_long_flag = (i + 1) % reinit_every == 0
-    reinit_short_flag = (j + 1) % reinit_every_grad_m == 0
-    # iL <- new iL, iS <- new iS
     # reinitialize long flow map if j == 0:
     if reinit_long_flag:
         print("[Simulate] Reinitializing the flow map")
         pfm_dyn.reinit_long_map(i, iL, iS)
         print(f'reinit long-distance mapping at step {i}')
-        iL += 1
-        iS += 1
     # reinitialize short flow map
     elif reinit_short_flag:
         pfm_dyn.reinit_short_map(i, iS)
         print(f'reinit short-distance mapping at step {i}')
-        iS += 1
 
     # * Main simulation step: Advection => P2G => Poisson => G2P(Reinitialization).
     pfm_dyn.advection(curr_dt, i, reinit_long_flag, reinit_short_flag)
     # advect_smoke(init_smoke, smoke, psi_x_grid, psi_y_grid, dx)
 
-    return iL, iS
 
+@ti.ad.grad_for(one_step)
+def one_step_grad(i: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag: bool):
+    pass
 
+def forward(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy):
+    iL, iS = 0, 0 # long map reinit cumulated steps, short map reinit cumulated steps
+    for i in range(total_steps):
+
+        # * Run one step of the simulation
+        j = i % reinit_every
+        reinit_long_flag = (i + 1) % reinit_every == 0
+        reinit_short_flag = (j + 1) % reinit_every_grad_m == 0
+        print("[Simulate] Running step: ", i, " / substep: ", j)
+        
+
+        start_time = time.time()
+        one_step(i, iL, iS, reinit_long_flag, reinit_short_flag)
+        end_time = time.time()
+        step_time = end_time - start_time
+        print(f'[Timing] Step execution time: {step_time:.6f} seconds')
+
+        print("[Simulate] Done with step: ", i, " / substep: ", j, "\n", flush=True)
+
+        # * Advance the index
+        # iL <- new iL, iS <- new iS
+        if reinit_long_flag:
+            iL += 1
+            iS += 1
+        if reinit_short_flag:
+            iS += 1
+
+        # * Visualization
+        if i >= from_frame and frame_idx < total_frames and i % 10 == 0:
+            frame_idx += 1
+            output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, i)
+            print("[Visualize] Output frame: ", frame_idx, "\n", flush=True)
+
+    # * compute loss
+    loss_func.reset()
+    loss_func.compute(pfm_dyn.pfm_grid.mac_umidprime.data[0], pfm_dyn.pfm_grid.mac_umidprime.data[1])
+    print(f'[Loss] get the total loss: {loss_func.loss[None]}')
 
 # main function
 def main(from_frame=0):
@@ -181,27 +215,10 @@ def main(from_frame=0):
     output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, 0)
 
 
-    iL, iS = 0, 0 # long map reinit cumulated steps, short map reinit cumulated steps
-    for i in range(total_steps):
-
-        # * Run one step of the simulation
-        j = i % reinit_every
-        print("[Simulate] Running step: ", i, " / substep: ", j)
-
-        start_time = time.time()
-        iL, iS = one_step(i, iL, iS)
-        end_time = time.time()
-        step_time = end_time - start_time
-        print(f'[Timing] Step execution time: {step_time:.6f} seconds')
-
-        print("[Simulate] Done with step: ", i, " / substep: ", j, "\n", flush=True)
-
-        # * Visualization
-        if i >= from_frame and frame_idx < total_frames and i % 10 == 0:
-            frame_idx += 1
-            output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, i)
-            print("[Visualize] Output frame: ", frame_idx, "\n", flush=True)
-
+    # * FORWARD SIMULATION
+    with ti.ad.Tape(loss=loss_func.loss):
+        forward(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy)
+    
 
 if __name__ == '__main__':
     print("[Main] Begin")
