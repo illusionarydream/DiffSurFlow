@@ -36,9 +36,10 @@ print('[Steps] Total steps shape:', total_steps_shape)
 pfm_dyn=PfmDynamics(dim, res, total_steps_shape)
 
 def init_scene():
-    # initial condition
-    if from_frame <= 0:
-        init_func.leapfrog_vel_func(pfm_dyn.grid_u, pfm_dyn.pfm_grid.X)  # set init_m
+    # * Initialize the grid phase
+    if from_frame <= 0: 
+        # set init_m
+        init_func.leapfrog_vel_func(pfm_dyn.grid_u, pfm_dyn.pfm_grid.X)  
         split_central_vector(pfm_dyn.grid_u, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1])
         pfm_dyn.solver.Poisson(pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1])
         # initialize smoke
@@ -48,29 +49,32 @@ def init_scene():
         pfm_dyn.pfm_grid.mac_u.data[1].from_numpy(np.load(os.path.join(ckptdir, "vel_y_numpy_" + str(from_frame) + ".npy")))
         pfm_dyn.smoke.from_numpy(np.load(os.path.join(ckptdir, "smoke_numpy_" + str(from_frame) + ".npy")))
 
-    # active_init_particles(particles_active, initial_particle_num)
-    pfm_dyn.init_particles_pos_uniform(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.X, res[0], particles_per_cell, pfm_dyn.dx,
-                               particles_per_cell_axis, pfm_dyn.dist_between_neighbor, 0)
-    pfm_dyn.init_particles_imp_grad_m(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1],
-                              pfm_dyn.pfm_particle.grad_m_b, pfm_dyn.dx, 0, 0)
-    # reset_T_to_identity(T_x_grad_m, T_y_grad_m)
+    # * Initialize particles phase
+    # init x
+    pfm_dyn.init_particles_pos_uniform(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.X, res[0], particles_per_cell, pfm_dyn.dx, particles_per_cell_axis, pfm_dyn.dist_between_neighbor, 0)
+    copy_from_with_time(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_particle.x0, 0)
+    # init T_ab, T_bc, T_bc0
+    fill_with_time2D(pfm_dyn.pfm_particle.T_ab, ti.Matrix.diag(dim,1), 0)
     fill_with_time2D(pfm_dyn.pfm_particle.T_bc, ti.Matrix.diag(dim,1), 0)
-    pfm_dyn.init_particles_imp(pfm_dyn.pfm_particle.m_a, pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.dx, 0, 0)
+    pfm_dyn.pfm_particle.T_bc0.fill(ti.Matrix.diag(dim,1))
+    # init grad_m_b
+    pfm_dyn.init_particles_imp_grad_m_at_long_reinit(pfm_dyn.pfm_particle.x0, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.pfm_particle.grad_m_b, pfm_dyn.dx, 0, -1)
+    # init m_a
+    pfm_dyn.init_particles_imp(pfm_dyn.pfm_particle.m_a, pfm_dyn.pfm_particle.x0, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.dx, -1)
 
 
 def output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, i: int):
     # for visualization
+    # output the energy of the frame
     get_central_vector(pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.grid_u)
     u_x_np = pfm_dyn.pfm_grid.mac_u.data[0].to_numpy()
     u_y_np = pfm_dyn.pfm_grid.mac_u.data[1].to_numpy()
     energy = np.sum(u_x_np ** 2) / ((res[0] + 1) * pfm_dyn.res[1]) + np.sum(u_y_np ** 2) / (pfm_dyn.res[0] * (pfm_dyn.res[1] + 1))
     frame_energy[frame_idx] = energy
-    # energy_dir = 'energy'
-    # energy_dir = os.path.join(logsdir, energy_dir)
-    # os.makedirs(f'{energy_dir}', exist_ok=True)
     np.save(f'{energy_dir}/energy.npy', frame_energy)
     print(f'energy of frame {frame_idx} is {energy}')
-    # write_image(levels_display[..., np.newaxis], levelsdir, frame_idx)
+
+    # output the vorticity field
     curl(pfm_dyn.grid_u, pfm_dyn.grid_w, pfm_dyn.dx)
     w_numpy = pfm_dyn.grid_w.to_numpy()
     x_numpy = pfm_dyn.pfm_particle.x.to_numpy()
@@ -101,29 +105,34 @@ def one_step(i: int, iL: int, iS: int):
     """
 
     j = i % reinit_every # The current substep number (from last long map reinit).
-    k = j % reinit_every_grad_m # The current substep number (from last short map reinit).
+
+    # * P2G: Particle to Grid
+    pfm_dyn.particle_to_grid(i, iL, iS)
 
     # * Determine dt by CFL condition
-    pfm_dyn.calc_max_speed(i)
+    pfm_dyn.calc_max_speed()
     curr_dt = CFL * pfm_dyn.dx / pfm_dyn.max_speed[None]
 
 
     # * Reinitialize long&short flow map
+    reinit_long_flag = (i + 1) % reinit_every == 0
+    reinit_short_flag = (j + 1) % reinit_every_grad_m == 0
+    # iL <- new iL, iS <- new iS
     # reinitialize long flow map if j == 0:
-    if j == 0:
+    if reinit_long_flag:
         print("[Simulate] Reinitializing the flow map")
-        iL += 1
         pfm_dyn.reinit_long_map(i, iL, iS)
         print(f'reinit long-distance mapping at step {i}')
-    # reinitialize short flow map
-    if k == 0:
+        iL += 1
         iS += 1
-        pfm_dyn.reinit_short_map(i, iL, iS)
+    # reinitialize short flow map
+    elif reinit_short_flag:
+        pfm_dyn.reinit_short_map(i, iS)
         print(f'reinit short-distance mapping at step {i}')
-
+        iS += 1
 
     # * Main simulation step: Advection => P2G => Poisson => G2P(Reinitialization).
-    pfm_dyn.advance_velocity(curr_dt, i, iL, iS)
+    pfm_dyn.advection(curr_dt, i, reinit_long_flag, reinit_short_flag)
     # advect_smoke(init_smoke, smoke, psi_x_grid, psi_y_grid, dx)
 
     return iL, iS
@@ -158,7 +167,7 @@ def main(from_frame=0):
 
     shutil.copyfile('./hyperparameters.py', f'{logsdir}/hyperparameters.py')
 
-    # ==============================================================================
+    # * ============================================================================== *
 
     init_scene()
     
@@ -173,7 +182,7 @@ def main(from_frame=0):
     output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, 0)
 
 
-    iL, iS = -1, -1 # long map reinit cumulated steps, short map reinit cumulated steps
+    iL, iS = 0, 0 # long map reinit cumulated steps, short map reinit cumulated steps
     for i in range(total_steps):
 
         # * Run one step of the simulation
@@ -184,7 +193,7 @@ def main(from_frame=0):
         iL, iS = one_step(i, iL, iS)
         end_time = time.time()
         step_time = end_time - start_time
-        print(f'Step execution time: {step_time:.6f} seconds')
+        print(f'[Timing] Step execution time: {step_time:.6f} seconds')
 
         print("[Simulate] Done with step: ", i, " / substep: ", j, "\n", flush=True)
 

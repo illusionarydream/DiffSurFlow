@@ -10,15 +10,17 @@ class PfmParticle:
         self.num=num
         self.steps_shape=steps_shape
 
-        self.x = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num)) # x
-        self.m = ti.Vector.field(self.dim, float, shape=self.num) # m
+        self.x0 = ti.Vector.field(self.dim, float, shape=self.num) # x0, constant
+        self.x = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num)) # x, t variable
+        self.m = ti.Vector.field(self.dim, float, shape=self.num) # m, temporal
         self.m_a = ti.Vector.field(self.dim, float, shape=(self.steps_shape[2], self.num)) # m_a, tL
 
         # back flow map
-        self.T_ac = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)  # T_ac
-        self.T_ab = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[1], self.num))  # T_ab, ts
-        self.T_bc = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[0], self.num))  # T_bc, t
+        self.T_ac = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)  # T_ac, temporal
+        self.T_ab = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[1], self.num))  # T_ab, ts variable
+        self.T_bc0 = ti.Matrix.field(self.dim, self.dim, float, shape=(self.num)) # T_bc, constant
+        self.T_bc = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[0], self.num))  # T_bc, t variable
         
         # APIC
-        self.grad_m = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)
-        self.grad_m_b = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[1], self.num))
+        self.grad_m = ti.Matrix.field(self.dim, self.dim, float, shape=self.num) # grad_m, temporal
+        self.grad_m_b = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[1], self.num)) # grad_m_b, ts variable

@@ -26,6 +26,10 @@ def copy_to_with_time(source: ti.template(), dest: ti.template(), time_step: int
     for I in ti.grouped(source):
         dest[time_step, I] = source[I]
 
+@ti.kernel
+def copy_from_with_time(source: ti.template(), dest: ti.template(), time_step: int):
+    for I in ti.grouped(dest):
+        dest[I] = source[time_step, I]
 
 @ti.func
 def sample(qf: ti.template(), u: float, v: float):
