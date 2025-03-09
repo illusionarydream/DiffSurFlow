@@ -29,14 +29,14 @@ class PfmGrid:
         # vertical_coords_func(mac_X.data[1], dx)
 
         # grid back flow map
-        self.mac_T=MacField(dim, res, vecr, float) # backward deformation gradient
-        self.mac_psi=MacField(dim, res, vecr, float) # backward deformation map
+        self.mac_T=MacField(dim, res, vecr, float, need_grad=True) # backward deformation gradient
+        self.mac_psi=MacField(dim, res, vecr, float, need_grad=True) # backward deformation map
 
         # P2G weight storage
         self.mac_p2g_weight=MacField(dim, res, float, float)
 
         # velocity storage
-        self.mac_u=MacField(dim, res, float, float) # velocity
-        self.mac_uprime=MacField(dim, res, float, float) # velocity after solving Poisson
+        self.mac_u=MacField(dim, res, float, float, need_grad=True) # velocity
+        self.mac_uprime=MacField(dim, res, float, float, need_grad=True) # velocity after solving Poisson
         self.mac_umid=MacField(dim, res, float, float) # velocity after midpoint advection
         self.mac_umidprime=MacField(dim, res, float, float) # velocity after midpoint advection and solving Poisson
