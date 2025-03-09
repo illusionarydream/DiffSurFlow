@@ -21,8 +21,9 @@ class PfmGrid:
             matr = ti.math.mat3
 
         # undeformed coordinates (cell center and faces)
-        self.X=ti.Vector.field(dim, float, shape=res)
-        self.mac_X=MacField(dim, res, vecr, float)
+        self.ctr_X=ti.Vector.field(dim, float, shape=res)
+        self.mac_X0=MacField(dim, res, vecr, float)
+        self.mac_T0=MacField(dim, res, vecr, float)
         # center_coords_func(X, dx)
         # horizontal_coords_func(mac_X.data[0], dx)
         # vertical_coords_func(mac_X.data[1], dx)
@@ -35,6 +36,7 @@ class PfmGrid:
         self.mac_p2g_weight=MacField(dim, res, float, float)
 
         # velocity storage
-        self.mac_u=MacField(dim, res, float, float)
-        self.mac_grad_u=MacField(dim, res, matr, float) 
-        self.mac_u_tmp=MacField(dim, res, float, float)
+        self.mac_u=MacField(dim, res, float, float) # velocity
+        self.mac_uprime=MacField(dim, res, float, float) # velocity after solving Poisson
+        self.mac_umid=MacField(dim, res, float, float) # velocity after midpoint advection
+        self.mac_umidprime=MacField(dim, res, float, float) # velocity after midpoint advection and solving Poisson

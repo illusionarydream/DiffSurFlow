@@ -19,7 +19,6 @@ from tensor import *
 from mac_field import MacField
 from write_vtk import write_particle_vtk, write_grid_vtk
 
-#
 import os
 os.environ["KMP_DUPLICATE_LIB_OK"]="TRUE"
 
@@ -30,20 +29,20 @@ res=[res_x,res_y]
 ti.init(arch=ti.cuda, device_memory_GB=4.0, debug=False)
 
 
-# total steps, short reinit total steps, long reinit total steps
-total_steps_shape = (total_steps, short_total_steps, long_total_steps)
-print('[Steps] Total steps shape:', total_steps_shape)
+
 pfm_dyn=PfmDynamics(dim, res, total_steps_shape)
 
 def init_scene():
     # * Initialize the grid phase
     if from_frame <= 0: 
         # set init_m
-        init_func.leapfrog_vel_func(pfm_dyn.grid_u, pfm_dyn.pfm_grid.X)  
+        init_func.leapfrog_vel_func(pfm_dyn.grid_u, pfm_dyn.pfm_grid.ctr_X)
         split_central_vector(pfm_dyn.grid_u, pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1])
         pfm_dyn.solver.Poisson(pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1])
+        copy_to(pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_umidprime.data[0])
+        copy_to(pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.pfm_grid.mac_umidprime.data[1])
         # initialize smoke
-        init_func.stripe_func(pfm_dyn.smoke, pfm_dyn.pfm_grid.X, 0.25, 0.48)
+        init_func.stripe_func(pfm_dyn.smoke, pfm_dyn.pfm_grid.ctr_X, 0.25, 0.48)
     else:
         pfm_dyn.pfm_grid.mac_u.data[0].from_numpy(np.load(os.path.join(ckptdir, "vel_x_numpy_" + str(from_frame) + ".npy")))
         pfm_dyn.pfm_grid.mac_u.data[1].from_numpy(np.load(os.path.join(ckptdir, "vel_y_numpy_" + str(from_frame) + ".npy")))
@@ -51,7 +50,7 @@ def init_scene():
 
     # * Initialize particles phase
     # init x
-    pfm_dyn.init_particles_pos_uniform(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.X, res[0], particles_per_cell, pfm_dyn.dx, particles_per_cell_axis, pfm_dyn.dist_between_neighbor, 0)
+    pfm_dyn.init_particles_pos_uniform(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_grid.ctr_X, res[0], particles_per_cell, pfm_dyn.dx, particles_per_cell_axis, pfm_dyn.dist_between_neighbor, 0)
     copy_from_with_time(pfm_dyn.pfm_particle.x, pfm_dyn.pfm_particle.x0, 0)
     # init T_ab, T_bc, T_bc0
     fill_with_time2D(pfm_dyn.pfm_particle.T_ab, ti.Matrix.diag(dim,1), 0)
@@ -66,9 +65,9 @@ def init_scene():
 def output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, i: int):
     # for visualization
     # output the energy of the frame
-    get_central_vector(pfm_dyn.pfm_grid.mac_u.data[0], pfm_dyn.pfm_grid.mac_u.data[1], pfm_dyn.grid_u)
-    u_x_np = pfm_dyn.pfm_grid.mac_u.data[0].to_numpy()
-    u_y_np = pfm_dyn.pfm_grid.mac_u.data[1].to_numpy()
+    get_central_vector(pfm_dyn.pfm_grid.mac_umidprime.data[0], pfm_dyn.pfm_grid.mac_umidprime.data[1], pfm_dyn.grid_u)
+    u_x_np = pfm_dyn.pfm_grid.mac_umidprime.data[0].to_numpy()
+    u_y_np = pfm_dyn.pfm_grid.mac_umidprime.data[1].to_numpy()
     energy = np.sum(u_x_np ** 2) / ((res[0] + 1) * pfm_dyn.res[1]) + np.sum(u_y_np ** 2) / (pfm_dyn.res[0] * (pfm_dyn.res[1] + 1))
     frame_energy[frame_idx] = energy
     np.save(f'{energy_dir}/energy.npy', frame_energy)
@@ -91,8 +90,8 @@ def output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, 
     
 
     if frame_idx % ckpt_every == 0 and save_ckpt:
-        np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_u.data[0].to_numpy())
-        np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_u.data[1].to_numpy())
+        np.save(os.path.join(ckptdir, "vel_x_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_umidprime.data[0].to_numpy())
+        np.save(os.path.join(ckptdir, "vel_y_numpy_" + str(frame_idx)), pfm_dyn.pfm_grid.mac_umidprime.data[1].to_numpy())
         # np.save(os.path.join(ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
 
 
