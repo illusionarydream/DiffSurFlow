@@ -358,6 +358,7 @@ class MGPCG_2(MGPCG):
         self.solve(max_iters=400, verbose=verbose, tol = 1.e-12)
         self.get_result(self.p)
 
+    # @ti.ad.grad_replaced
     def Poisson(self, u_horizontal, u_vertical, verbose = False):
         self.apply_bc(u_horizontal, u_vertical)
         self.divergence(u_horizontal, u_vertical)
@@ -365,6 +366,9 @@ class MGPCG_2(MGPCG):
         self.subtract_grad_p(u_horizontal, u_vertical)
         self.apply_bc(u_horizontal, u_vertical)
 
+    # @ti.ad.grad_for(Poisson)
+    # def Poisson_grad(self, u_horizontal, u_vertical, verbose = False): # TODO: implement adjoint method.
+    #     pass
 
 class MGPCG_3(MGPCG):
 

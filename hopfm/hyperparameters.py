@@ -26,6 +26,8 @@ dpi_vor = 512 if plot_particles else 512 // 8
 # simulation hyperparameters
 res_x = 1024 # grid resolution x-axis
 res_y = 256 # grid resolution y-axis
+# res_x = 256
+# res_y = 64
 reinit_every = 20 # long map reinit
 reinit_every_grad_m = 8 # short map reinit
 ckpt_every = 1
@@ -45,6 +47,7 @@ total_steps_shape = (total_steps + 1, short_total_steps + 1, long_total_steps + 
 exp_name = "2D_leapfrog_1024x256_reinit-20-8"
 
 particles_per_cell = 16
+# particles_per_cell = 4
 total_particles_num_ratio = 1
 cell_max_particle_num_ratio = 2.0
 # min_particles_per_cell_ratio = 0.75

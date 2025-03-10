@@ -118,11 +118,11 @@ class GridInterpolator:
                 partial_x += 1. / dx * (value * self.shape_dN(x_p_x_i) * self.shape_N(y_p_y_i))
                 partial_y += 1. / dx * (value * self.shape_N(x_p_x_i) * self.shape_dN(y_p_y_i))
                 interped += value * self.shape_N(x_p_x_i) * self.shape_N(y_p_y_i)
-                dpos = ti.Vector([-x_p_x_i, -y_p_y_i])
-                vector_value = ti.Vector([value, 0.0])
+                # dpos = ti.Vector([-x_p_x_i, -y_p_y_i])
+                # vector_value = ti.Vector([value, 0.0])
                 # if is_y:
                 #     vector_value = ti.Vector([0.0, value])
-                new_C += 4 * self.shape_N(x_p_x_i) * self.shape_N(y_p_y_i) * vector_value.outer_product(dpos) / dx
+                # new_C += 4 * self.shape_N(x_p_x_i) * self.shape_N(y_p_y_i) * vector_value.outer_product(dpos) / dx
 
         return interped, ti.Vector([partial_x, partial_y])
 
@@ -310,6 +310,39 @@ class GridInterpolator:
         u_x_p, grad_u_x_p = self.interp_macu_2_grad(u_x, p, dx, BL_x=0.0, BL_y=0.5)
         u_y_p, grad_u_y_p = self.interp_macu_2_grad(u_y, p, dx, BL_x=0.5, BL_y=0.0)
         return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p])
+    
+    @ti.func
+    def interp_u_MAC_grad_no_recursion(self, u_x, u_y, p, dx):
+        u_dim, v_dim = u_x.shape
+        u, v = p / dx
+        u_x_s = ti.max(self.intp_order - 1, ti.min(u - 0.0, u_dim - self.intp_order - eps))
+        u_x_t = ti.max(self.intp_order - 1, ti.min(v - 0.5, v_dim - self.intp_order - eps))
+        u_y_s = ti.max(self.intp_order - 1, ti.min(u - 0.5, u_dim - self.intp_order - eps))
+        u_y_t = ti.max(self.intp_order - 1, ti.min(v - 0.0, v_dim - self.intp_order - eps))
+        u_x_iu, u_x_iv = ti.floor(u_x_s), ti.floor(u_x_t)
+        u_y_iu, u_y_iv = ti.floor(u_y_s), ti.floor(u_y_t)
+        u_x_partial_x, u_x_partial_y, u_x_interped = 0.0, 0.0, 0.0
+        u_y_partial_x, u_y_partial_y, u_y_interped = 0.0, 0.0, 0.0
+        
+        for i in ti.static(range(self.shape_min, self.shape_max)):
+            for j in ti.static(range(self.shape_min, self.shape_max)):
+                x_p_x_i0 = u_x_s - (u_x_iu + i)
+                y_p_y_i0 = u_x_t - (u_x_iv + j)
+                x_p_x_i1 = u_y_s - (u_y_iu + i)
+                y_p_y_i1 = u_y_t - (u_y_iv + j)
+                value0 = sample(u_x, u_x_iu + i, u_x_iv + j)
+                value1 = sample(u_y, u_y_iu + i, u_y_iv + j)
+                u_x_partial_x += 1. / dx * (value0 * self.shape_dN(x_p_x_i0) * self.shape_N(y_p_y_i0))
+                u_x_partial_y += 1. / dx * (value0 * self.shape_N(x_p_x_i0) * self.shape_dN(y_p_y_i0))
+                u_y_partial_x += 1. / dx * (value1 * self.shape_dN(x_p_x_i1) * self.shape_N(y_p_y_i1))
+                u_y_partial_y += 1. / dx * (value1 * self.shape_N(x_p_x_i1) * self.shape_dN(y_p_y_i1))
+                u_x_interped += value0 * self.shape_N(x_p_x_i0) * self.shape_N(y_p_y_i0)
+                u_y_interped += value1 * self.shape_N(x_p_x_i1) * self.shape_N(y_p_y_i1)
+
+        grad_u_x_p = ti.Vector([u_x_partial_x, u_x_partial_y])        
+        grad_u_y_p = ti.Vector([u_y_partial_x, u_y_partial_y])
+        
+        return ti.Vector([u_x_interped, u_y_interped]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p])
 
 
     @ti.func

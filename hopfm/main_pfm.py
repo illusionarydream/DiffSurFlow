@@ -132,7 +132,36 @@ def one_step(i: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag
 
 @ti.ad.grad_for(one_step)
 def one_step_grad(i: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag: bool):
-    pass
+    print("[Backprop] Running step: ", i, flush=True)
+    start_time = time.time()
+
+    # Recover the numerical value of the temporary variables
+    pfm_dyn.particle_to_grid(i, iL, iS)
+    pfm_dyn.calc_max_speed()
+    curr_dt = CFL * pfm_dyn.dx / pfm_dyn.max_speed[None]
+    if reinit_long_flag:
+        pfm_dyn.reinit_long_map(i, iL, iS)
+    elif reinit_short_flag:
+        pfm_dyn.reinit_short_map(i, iS)
+    pfm_dyn.advection(curr_dt, i, reinit_long_flag, reinit_short_flag)
+    print("[Backprop] Recovered the numerical value of the temporary variables")
+
+    # Backpropagate the loss
+    pfm_dyn.advection_grad(curr_dt, i, reinit_long_flag, reinit_short_flag)
+    if reinit_short_flag:
+        pfm_dyn.reinit_short_map_grad(i, iS)
+    if reinit_long_flag:
+        pfm_dyn.reinit_long_map_grad(i, iL, iS)
+    pfm_dyn.particle_to_grid_grad(i, iL, iS)
+    print("[Backprop] Backpropagated the loss")
+
+
+    end_time = time.time()
+    step_time = end_time - start_time
+    print(f'[Timing] Step gradient computation time: {step_time:.6f} seconds')
+
+    print("[Backprop] Done with step: ", i, flush=True)
+
 
 def forward(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy):
     iL, iS = 0, 0 # long map reinit cumulated steps, short map reinit cumulated steps
@@ -216,7 +245,7 @@ def main(from_frame=0):
 
 
     # * FORWARD SIMULATION
-    with ti.ad.Tape(loss=loss_func.loss):
+    with ti.ad.Tape(loss=loss_func.loss, validation=False):
         forward(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy)
     
 
