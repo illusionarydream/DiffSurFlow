@@ -44,6 +44,7 @@ class PfmDynamics:
         self.dist_between_neighbor = self.dx / particles_per_cell_axis
 
         # solver
+        # ! TEST HERE
         boundary_types = ti.Matrix([[2, 2], [2, 2]], ti.i32)  # boundaries: 1 means Dirichlet, 2 means Neumann
         if dim==2:
             self.solver=MGPCG_2(boundary_types=boundary_types, N=[res[0], res[1]], base_level=3)

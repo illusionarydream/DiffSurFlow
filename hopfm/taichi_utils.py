@@ -29,6 +29,14 @@ def sample(qf: ti.template(), u: float, v: float):
     return qf[i, j]
 
 @ti.func
+def sample_grad(qf: ti.template(), u: float, v: float):
+    u_dim, v_dim = qf.shape
+    i = ti.max(0, ti.min(int(u), u_dim-1))
+    j = ti.max(0, ti.min(int(v), v_dim-1))
+    return qf.grad[i, j]
+
+
+@ti.func
 def lerp(vl, vr, frac):
     # frac: [0.0, 1.0]
     return vl + frac * (vr - vl)
