@@ -236,7 +236,7 @@ def forward(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy)
             iS += 1
 
         # * Visualization
-        if i >= from_frame and frame_idx < total_frames and i % 1 == 0:
+        if i >= from_frame and frame_idx < total_frames and i % output_every == 0:
             frame_idx += 1
             output(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy, i)
             print("[Visualize] Output frame: ", frame_idx, "\n", flush=True)
@@ -292,6 +292,10 @@ def main(from_frame=0):
     # * FORWARD SIMULATION
     with ti.ad.Tape(loss=loss_func.loss, validation=False):
         forward(frame_idx, energy_dir, vortdir, ckptdir, w_min, w_max, frame_energy)
+
+    # simply print out the gradient
+    for i in range(100):
+        print(f"particle m grad: {pfm_dyn.pfm_particle.m.grad[i]}")
 
 
 if __name__ == "__main__":

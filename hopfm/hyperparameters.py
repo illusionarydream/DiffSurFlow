@@ -31,6 +31,7 @@ res_y = 256  # grid resolution y-axis
 reinit_every = 20  # long map reinit
 reinit_every_grad_m = 8  # short map reinit
 ckpt_every = 1
+output_every = 1
 CFL = 1.0
 
 # time phase, mainly for visualization
@@ -40,7 +41,7 @@ total_frames = 5000
 
 # step phase, mainly for simulation
 use_total_steps = True
-total_steps = 12
+total_steps = 2
 long_total_steps = (total_steps - 1) // reinit_every + 1
 short_total_steps = long_total_steps * ((reinit_every - 1) // reinit_every_grad_m + 1)
 total_steps_shape = (
@@ -54,8 +55,6 @@ particles_per_cell = 16
 # particles_per_cell = 4
 total_particles_num_ratio = 1
 cell_max_particle_num_ratio = 2.0
-# min_particles_per_cell_ratio = 0.75
-# min_particles_per_cell = int(particles_per_cell * min_particles_per_cell_ratio)
 min_particles_per_cell_ratio = 1
 min_particles_per_cell = int(particles_per_cell * min_particles_per_cell_ratio)
 max_particles_per_cell_ratio = 1.6

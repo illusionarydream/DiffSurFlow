@@ -52,6 +52,7 @@ class PfmDynamics:
         boundary_types = ti.Matrix([[2, 2], [2, 2]], ti.i32)  # boundaries: 1 means Dirichlet, 2 means Neumann
         if dim == 2:
             self.solver = MGPCG_2(boundary_types=boundary_types, N=[res[0], res[1]], base_level=3)
+            self.grad_solver = MGPCG_2_grad(boundary_types=boundary_types, N=[res[0], res[1]], base_level=3)
         elif dim == 3:
             self.solver = MGPCG_3(boundary_types=boundary_types, N=[res[0], res[1], res_z], base_level=3)
 
@@ -722,9 +723,12 @@ class PfmDynamics:
             )  # update T and x.
         if use_midpoint_vel:
             # mac_psi, mac_T <- mac_X0, mac_T0, mac_u*
-            # self.solver.Poisson.grad(self.pfm_grid.mac_umidprime.data[0], self.pfm_grid.mac_umidprime.data[1]) # TODO
-            copy_to.grad(self.pfm_grid.mac_umid.data[0], self.pfm_grid.mac_umidprime.data[0])
-            copy_to.grad(self.pfm_grid.mac_umid.data[1], self.pfm_grid.mac_umidprime.data[1])
+            self.grad_solver.Poisson_grad(
+                self.pfm_grid.mac_umidprime.data[0],
+                self.pfm_grid.mac_umidprime.data[1],
+                self.pfm_grid.mac_umid.data[0],
+                self.pfm_grid.mac_umid.data[1],
+            )
             self.advect_u.grad(
                 self.pfm_grid.mac_uprime.data[0],
                 self.pfm_grid.mac_uprime.data[1],
@@ -759,10 +763,13 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: Particle2Grid
     def particle_to_grid_grad(self, t: int, tL: int, tS: int):
-        # self.solver.Poisson(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_uprime.data[1]) # TODO
         # Poisson
-        copy_to.grad(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0])
-        copy_to.grad(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1])
+        self.grad_solver.Poisson_grad(
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            self.pfm_grid.mac_u.data[0],
+            self.pfm_grid.mac_u.data[1],
+        )
         # P2G: m_c, grad_m_c -> mac_u
         self.P2G_normalize_grad(
             self.pfm_grid.mac_u.data[0],
