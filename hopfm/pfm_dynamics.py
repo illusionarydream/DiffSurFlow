@@ -41,7 +41,7 @@ class PfmDynamics:
 
         self.pfm_particle = PfmParticle(dim, self.particle_num, steps_shape)
 
-        self.grid_intp = GridInterpolator(dim=dim, intp_order=2)
+        self.grid_intp = GridInterpolator(dim=dim, intp_order=3)
         # use_grad_T_add_E=True
 
         # uniform distribute particles
@@ -408,8 +408,7 @@ class PfmDynamics:
         u_x, u_y: grid velocity (on MAC surface). ui.
         psi: backward mapping of particle position.
         psi_x_grid, psi_y_grid: backward mapping of grid position.
-        p2g_weight_x, p2g_weight_y: weight for each grid point.
-
+        p2g_weight_x, p2g_weight_y: weight for each grid point.grid_intp.
 
         Main Process:
         1. mp, grad mp -> ui (actually mi).
@@ -417,75 +416,9 @@ class PfmDynamics:
         """
         for i in m:
             # horizontal impulse
-            pos = x[t, i] / dx
-            # base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 0)) + ti.Vector.unit(dim, 0)
-            base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 1))
-            for offset in ti.static(
-                ti.grouped(ti.ndrange(*((self.grid_intp.shape_min, self.grid_intp.shape_max),) * dim))
-            ):
-                face_id = base_face_id + offset
-                if 0 <= face_id[0] <= res_x and 0 <= face_id[1] < res_y:
-                    weight = self.grid_intp.shape_N(pos[0] - face_id[0]) * self.grid_intp.shape_N(
-                        pos[1] - face_id[1] - 0.5
-                    )
-                    dpos = ti.Vector([face_id[0] - pos[0], face_id[1] + 0.5 - pos[1]]) * dx
-                    p2g_weight_x[face_id] += weight
-                    delta = grad_m[i][0, :].dot(dpos)
-                    # print(m[i][0], weight, delta)
-                    if use_APIC:
-                        u_x[face_id] += (m[i][0] + delta) * weight
-                    else:
-                        u_x[face_id] += (m[i][0]) * weight
-
+            self.grid_intp.interp_P2G(u_x, x[t, i], m[i], grad_m[i], p2g_weight_x, dx, use_APIC, 0.0, 0.5, 0)
             # vertical impulse
-            # base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 1)) + ti.Vector.unit(dim, 1)
-            base_face_id = int(pos - 0.5 * ti.Vector.unit(dim, 0))
-            for offset in ti.static(
-                ti.grouped(ti.ndrange(*((self.grid_intp.shape_min, self.grid_intp.shape_max),) * dim))
-            ):
-                face_id = base_face_id + offset
-                if 0 <= face_id[0] < res_x and 0 <= face_id[1] <= res_y:
-                    weight = self.grid_intp.shape_N(pos[0] - face_id[0] - 0.5) * self.grid_intp.shape_N(
-                        pos[1] - face_id[1]
-                    )
-                    dpos = ti.Vector([face_id[0] + 0.5 - pos[0], face_id[1] - pos[1]]) * dx
-                    p2g_weight_y[face_id] += weight
-                    delta = grad_m[i][1, :].dot(dpos)
-                    if use_APIC:
-                        u_y[face_id] += (m[i][1] + delta) * weight
-                    else:
-                        u_y[face_id] += (m[i][1]) * weight
-
-    # @ti.kernel
-    # def P2G(
-    #     self,
-    #     m: ti.template(),
-    #     grad_m: ti.template(),
-    #     x: ti.template(),
-    #     u_x: ti.template(),
-    #     u_y: ti.template(),
-    #     p2g_weight_x: ti.template(),
-    #     p2g_weight_y: ti.template(),
-    #     dx: float,
-    #     t: int,
-    # ):
-    #     """
-    #     m, grad_m: particle impulse and gradient. mp, grad mp.
-    #     x: particle position. xp.
-    #     u_x, u_y: grid velocity (on MAC surface). ui.
-    #     psi: backward mapping of particle position.
-    #     psi_x_grid, psi_y_grid: backward mapping of grid position.
-    #     p2g_weight_x, p2g_weight_y: weight for each grid point.grid_intp.
-
-    #     Main Process:
-    #     1. mp, grad mp -> ui (actually mi).
-    #     2. psi_p -> psi_g.
-    #     """
-    #     for i in m:
-    #         # horizontal impulse
-    #         self.grid_intp.interp_P2G(u_x, x[t, i], m[i], grad_m[i], p2g_weight_x, dx, use_APIC, 0, 0.5, 0)
-    #         # vertical impulse
-    #         self.grid_intp.interp_P2G(u_y, x[t, i], m[i], grad_m[i], p2g_weight_y, dx, use_APIC, 0.5, 0, 1)
+            self.grid_intp.interp_P2G(u_y, x[t, i], m[i], grad_m[i], p2g_weight_y, dx, use_APIC, 0.5, 0.0, 1)
 
     @ti.kernel
     def P2G_normalize(

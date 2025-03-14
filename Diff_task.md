@@ -8,6 +8,7 @@ More details please refer to the [DiffPFM](./DiffPFM.pdf)
 3. Tune the pipeline and remove the mac_u.
 4. Design the advance process: t -> t+1.
 5. Change to the particle viewspace.
+6. Change the interpolation code implementation.
 
 
 ## Problem and Solution

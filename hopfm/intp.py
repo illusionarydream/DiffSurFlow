@@ -97,56 +97,13 @@ class GridInterpolator:
         u, v = p / dx
         u = u - BL_x
         v = v - BL_y
-        s = ti.max(self.intp_order - 1, ti.min(u, u_dim - self.intp_order - eps))
-        t = ti.max(self.intp_order - 1, ti.min(v, v_dim - self.intp_order - eps))
+
+        s = ti.max(eps, ti.min(u, u_dim - self.intp_order + 1 - eps))
+        t = ti.max(eps, ti.min(v, v_dim - self.intp_order + 1 - eps))
 
         # floor
-        iu, iv = ti.floor(s), ti.floor(t)
-
-        partial_x = 0.0
-        partial_y = 0.0
-        interped = 0.0
-
-        new_C = ti.Matrix.zero(float, 2, 2)
-
-        # loop over 16 indices
-        # for i in ti.static(range(self.shape_min, self.shape_max)):
-        # for j in ti.static(range(self.shape_min, self.shape_max)):
-        for i in range(self.shape_min, self.shape_max):
-            for j in range(self.shape_min, self.shape_max):
-                x_p_x_i = s - (iu + i)
-                y_p_y_i = t - (iv + j)
-                value = sample(vf, iu + i, iv + j)
-                partial_x += 1.0 / dx * (value * self.shape_dN(x_p_x_i) * self.shape_N(y_p_y_i))
-                partial_y += 1.0 / dx * (value * self.shape_N(x_p_x_i) * self.shape_dN(y_p_y_i))
-                interped += value * self.shape_N(x_p_x_i) * self.shape_N(y_p_y_i)
-                dpos = ti.Vector([-x_p_x_i, -y_p_y_i])
-                vector_value = ti.Vector([value, 0.0])
-                # if is_y:
-                #     vector_value = ti.Vector([0.0, value])
-                new_C += 4 * self.shape_N(x_p_x_i) * self.shape_N(y_p_y_i) * vector_value.outer_product(dpos) / dx
-
-        return interped, ti.Vector([partial_x, partial_y])
-
-    @ti.func
-    def interp_macu_2_grad_overload(self, vf, p, dx, BL_x=0.5, BL_y=0.5):
-        u_dim, v_dim = vf.shape
-
-        u, v = p / dx
-        u = u - BL_x
-        v = v - BL_y
-
-        s = ti.max(eps, ti.min(u - 1.0, u_dim - self.intp_order - eps))
-        t = ti.max(eps, ti.min(v - 1.0, v_dim - self.intp_order - eps))
-        # if ti.static(self.intp_order == 2):
-        #     s = ti.max(eps, ti.min(u - 0.5, u_dim - self.intp_order - eps))
-        #     t = ti.max(eps, ti.min(v - 0.5, v_dim - self.intp_order - eps))
-
-        # floor
-        iu, iv = ti.floor(s), ti.floor(t)
-        ds, dt = s + 1.0 - iu, t + 1.0 - iv
-        # if ti.static(self.intp_order == 2):
-        #     ds, dt = s + 0.5 - iu, t + 0.5 - iv
+        iu, iv = ti.floor(s - 1.0), ti.floor(t - 1.0)
+        ds, dt = s - iu, t - iv
 
         # 3rd order spline(default)
         w_x = [
@@ -173,11 +130,6 @@ class GridInterpolator:
             -1.5 * (dt - 2.0) ** 2 - 2.0 * (dt - 2.0),
             0.5 * (dt - 1.0) ** 2,
         ]
-        # if ti.static(self.intp_order == 2):  # 2nd order spline
-        #     w_x = [0.5 * (ds - 1.5) ** 2, 0.75 - (ds - 1.0) ** 2, 0.5 * (ds - 0.5) ** 2]
-        #     w_y = [0.5 * (dt - 1.5) ** 2, 0.75 - (dt - 1.0) ** 2, 0.5 * (dt - 0.5) ** 2]
-        #     dw_x = [ds - 1.5, -2 * (ds - 1.0), ds - 0.5]
-        #     dw_y = [dt - 1.5, -2 * (dt - 1.0), dt - 0.5]
 
         partial_x = 0.0
         partial_y = 0.0
@@ -235,7 +187,7 @@ class GridInterpolator:
         # loop over 16 indices
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
-                ii, jj = int(iu + i), int(iv + j)
+                ii, jj = int(iu + i + eps), int(iv + j + eps)
                 if 0 <= ii < u_dim and 0 <= jj < v_dim:
                     weight = w_x[i] * w_y[j]
                     dpos = ti.Vector([ii - u, jj - v]) * dx
@@ -440,19 +392,19 @@ class GridInterpolator:
         self.intp_order = intp_order
         print("intp", self.dim, self.intp_order)
 
-        # if self.intp_order == 2:
-        #     self.shape_min = 0
-        #     self.shape_max = 3
-        #     self.shape_N = self.N_2
-        #     self.shape_dN = self.dN_2
-        #     self.shape_d2N = self.d2N_2
-
         if self.intp_order == 2:
-            self.shape_min = -1
+            self.shape_min = 0
             self.shape_max = 3
             self.shape_N = self.N_2
             self.shape_dN = self.dN_2
             self.shape_d2N = self.d2N_2
+
+        # if self.intp_order == 2:
+        #     self.shape_min = -1
+        #     self.shape_max = 3
+        #     self.shape_N = self.N_2
+        #     self.shape_dN = self.dN_2
+        #     self.shape_d2N = self.d2N_2
 
         if self.intp_order == 3:
             self.shape_min = 0
