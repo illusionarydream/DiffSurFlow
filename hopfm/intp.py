@@ -1,30 +1,31 @@
 from taichi_utils import *
 
+
 @ti.data_oriented
 class GridInterpolator:
     # linear intp kernel
     @ti.func
     def N_1(self, x):
-        return 1.0-ti.abs(x)
-        
+        return 1.0 - ti.abs(x)
+
     @ti.func
     def dN_1(self, x):
         result = -1.0
-        if x < 0.:
+        if x < 0.0:
             result = 1.0
         return result
-    
+
     # polynomial intp kernel: spline interpolation
     @ti.func
     def N_2(self, x):
         result = 0.0
         abs_x = ti.abs(x)
         if abs_x < 0.5:
-            result = 3.0/4.0 - abs_x ** 2
+            result = 3.0 / 4.0 - abs_x**2
         elif abs_x < 1.5:
-            result = 0.5 * (3.0/2.0-abs_x) ** 2
+            result = 0.5 * (3.0 / 2.0 - abs_x) ** 2
         return result
-        
+
     @ti.func
     def dN_2(self, x):
         result = 0.0
@@ -33,7 +34,7 @@ class GridInterpolator:
             result = -2 * abs_x
         elif abs_x < 1.5:
             result = 0.5 * (2 * abs_x - 3)
-        if x < 0.0: # if x < 0 then abs_x is -1 * x
+        if x < 0.0:  # if x < 0 then abs_x is -1 * x
             result *= -1
         return result
 
@@ -53,25 +54,25 @@ class GridInterpolator:
         result = 0.0
         abs_x = ti.abs(x)
         if abs_x < 1.0:
-            result = 0.5 * abs_x ** 3 - abs_x ** 2 + 2.0/3.0
+            result = 0.5 * abs_x**3 - abs_x**2 + 2.0 / 3.0
         elif abs_x < 2.0:
-            result = 1.0 / 6.0 * (2.0-abs_x) ** 3
+            result = 1.0 / 6.0 * (2.0 - abs_x) ** 3
         return result
-        
+
     @ti.func
     def dN_3(self, x):
         result = 0.0
         # abs_x = ti.abs(x)
         if x < -2:
             pass
-        elif x < -1: #[-2,-1]
-            result = 0.5 * (2 + x)**2
-        elif x < 0: #[-1,0]
+        elif x < -1:  # [-2,-1]
+            result = 0.5 * (2 + x) ** 2
+        elif x < 0:  # [-1,0]
             result = -1.5 * x**2 - 2 * x
-        elif x < 1.0: #[0,1]
+        elif x < 1.0:  # [0,1]
             result = 1.5 * x**2 - 2 * x
-        elif x < 2.0: #[1,2]
-            result = - 0.5 * (2 - x)**2
+        elif x < 2.0:  # [1,2]
+            result = -0.5 * (2 - x) ** 2
         return result
 
     @ti.func
@@ -79,16 +80,15 @@ class GridInterpolator:
         result = 0.0
         if x < -2:
             pass
-        elif x < -1: #[-2,-1]
-            result = (2 + x)
-        elif x < 0: #[-1,0]
+        elif x < -1:  # [-2,-1]
+            result = 2 + x
+        elif x < 0:  # [-1,0]
             result = -3 * x - 2
-        elif x < 1.0: #[0,1]
+        elif x < 1.0:  # [0,1]
             result = 3 * x - 2
-        elif x < 2.0: #[1,2]
-            result = (2 - x)
+        elif x < 2.0:  # [1,2]
+            result = 2 - x
         return result
-    
 
     @ti.func
     def interp_macu_2_grad(self, vf, p, dx, BL_x=0.5, BL_y=0.5):
@@ -97,35 +97,91 @@ class GridInterpolator:
         u, v = p / dx
         u = u - BL_x
         v = v - BL_y
-        
+        s = ti.max(self.intp_order - 1, ti.min(u, u_dim - self.intp_order - eps))
+        t = ti.max(self.intp_order - 1, ti.min(v, v_dim - self.intp_order - eps))
+
+        # floor
+        iu, iv = ti.floor(s), ti.floor(t)
+
+        partial_x = 0.0
+        partial_y = 0.0
+        interped = 0.0
+
+        new_C = ti.Matrix.zero(float, 2, 2)
+
+        # loop over 16 indices
+        # for i in ti.static(range(self.shape_min, self.shape_max)):
+        # for j in ti.static(range(self.shape_min, self.shape_max)):
+        for i in range(self.shape_min, self.shape_max):
+            for j in range(self.shape_min, self.shape_max):
+                x_p_x_i = s - (iu + i)
+                y_p_y_i = t - (iv + j)
+                value = sample(vf, iu + i, iv + j)
+                partial_x += 1.0 / dx * (value * self.shape_dN(x_p_x_i) * self.shape_N(y_p_y_i))
+                partial_y += 1.0 / dx * (value * self.shape_N(x_p_x_i) * self.shape_dN(y_p_y_i))
+                interped += value * self.shape_N(x_p_x_i) * self.shape_N(y_p_y_i)
+                dpos = ti.Vector([-x_p_x_i, -y_p_y_i])
+                vector_value = ti.Vector([value, 0.0])
+                # if is_y:
+                #     vector_value = ti.Vector([0.0, value])
+                new_C += 4 * self.shape_N(x_p_x_i) * self.shape_N(y_p_y_i) * vector_value.outer_product(dpos) / dx
+
+        return interped, ti.Vector([partial_x, partial_y])
+
+    @ti.func
+    def interp_macu_2_grad_overload(self, vf, p, dx, BL_x=0.5, BL_y=0.5):
+        u_dim, v_dim = vf.shape
+
+        u, v = p / dx
+        u = u - BL_x
+        v = v - BL_y
+
         s = ti.max(eps, ti.min(u - 1.0, u_dim - self.intp_order - eps))
         t = ti.max(eps, ti.min(v - 1.0, v_dim - self.intp_order - eps))
-        if ti.static(self.intp_order == 2):
-            s = ti.max(eps, ti.min(u - 0.5, u_dim - self.intp_order - eps))
-            t = ti.max(eps, ti.min(v - 0.5, v_dim - self.intp_order - eps))
+        # if ti.static(self.intp_order == 2):
+        #     s = ti.max(eps, ti.min(u - 0.5, u_dim - self.intp_order - eps))
+        #     t = ti.max(eps, ti.min(v - 0.5, v_dim - self.intp_order - eps))
 
         # floor
         iu, iv = ti.floor(s), ti.floor(t)
         ds, dt = s + 1.0 - iu, t + 1.0 - iv
-        if ti.static(self.intp_order == 2):
-            ds, dt = s + 0.5 - iu, t + 0.5 - iv
+        # if ti.static(self.intp_order == 2):
+        #     ds, dt = s + 0.5 - iu, t + 0.5 - iv
 
-        
         # 3rd order spline(default)
-        w_x = [1.0/6.0*(2.0 - ds)**3, 2.0/3.0 - (ds - 1.0)**2 + 0.5*(ds - 1.0)**3, 2.0/3.0 - (ds - 2.0)**2 - 0.5*(ds - 2.0)**3, 1.0/6.0*(ds - 1.0)**3]
-        w_y = [1.0/6.0*(2.0 - dt)**3, 2.0/3.0 - (dt - 1.0)**2 + 0.5*(dt - 1.0)**3, 2.0/3.0 - (dt - 2.0)**2 - 0.5*(dt - 2.0)**3, 1.0/6.0*(dt - 1.0)**3]
-        dw_x = [-0.5*(2.0 - ds)**2, 1.5*(ds - 1.0)**2 - 2.0*(ds - 1.0), -1.5*(ds - 2.0)**2 + 2.0*(ds - 2.0), 0.5*(ds - 1.0)**2]
-        dw_y = [-0.5*(2.0 - dt)**2, 1.5*(dt - 1.0)**2 - 2.0*(dt - 1.0), -1.5*(dt - 2.0)**2 + 2.0*(dt - 2.0), 0.5*(dt - 1.0)**2]
-        if ti.static(self.intp_order == 2): # 2nd order spline
-            w_x = [0.5*(ds - 1.5)**2, 0.75 - (ds - 1.0)**2, 0.5*(ds - 0.5)**2]
-            w_y = [0.5*(dt - 1.5)**2, 0.75 - (dt - 1.0)**2, 0.5*(dt - 0.5)**2]
-            dw_x = [ds - 1.5, -2 * (ds - 1.0), ds - 0.5]
-            dw_y = [dt - 1.5, -2 * (dt - 1.0), dt - 0.5]
+        w_x = [
+            1.0 / 6.0 * (2.0 - ds) ** 3,
+            2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+            2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+            1.0 / 6.0 * (ds - 1.0) ** 3,
+        ]
+        w_y = [
+            1.0 / 6.0 * (2.0 - dt) ** 3,
+            2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+            2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+            1.0 / 6.0 * (dt - 1.0) ** 3,
+        ]
+        dw_x = [
+            -0.5 * (2.0 - ds) ** 2,
+            1.5 * (ds - 1.0) ** 2 - 2.0 * (ds - 1.0),
+            -1.5 * (ds - 2.0) ** 2 - 2.0 * (ds - 2.0),
+            0.5 * (ds - 1.0) ** 2,
+        ]
+        dw_y = [
+            -0.5 * (2.0 - dt) ** 2,
+            1.5 * (dt - 1.0) ** 2 - 2.0 * (dt - 1.0),
+            -1.5 * (dt - 2.0) ** 2 - 2.0 * (dt - 2.0),
+            0.5 * (dt - 1.0) ** 2,
+        ]
+        # if ti.static(self.intp_order == 2):  # 2nd order spline
+        #     w_x = [0.5 * (ds - 1.5) ** 2, 0.75 - (ds - 1.0) ** 2, 0.5 * (ds - 0.5) ** 2]
+        #     w_y = [0.5 * (dt - 1.5) ** 2, 0.75 - (dt - 1.0) ** 2, 0.5 * (dt - 0.5) ** 2]
+        #     dw_x = [ds - 1.5, -2 * (ds - 1.0), ds - 0.5]
+        #     dw_y = [dt - 1.5, -2 * (dt - 1.0), dt - 0.5]
 
-
-        partial_x = 0.
-        partial_y = 0.
-        interped = 0.
+        partial_x = 0.0
+        partial_y = 0.0
+        interped = 0.0
 
         new_C = ti.Matrix.zero(float, 2, 2)
 
@@ -133,8 +189,8 @@ class GridInterpolator:
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
                 value = sample(vf, iu + i, iv + j)
-                partial_x += 1. / dx * (value * dw_x[i] * w_y[j])
-                partial_y += 1. / dx * (value * w_x[i] * dw_y[j])
+                partial_x += 1.0 / dx * (value * dw_x[i] * w_y[j])
+                partial_y += 1.0 / dx * (value * w_x[i] * dw_y[j])
                 interped += value * w_x[i] * w_y[j]
                 # dpos = ti.Vector([-x_p_x_i, -y_p_y_i])
                 # vector_value = ti.Vector([value, 0.0])
@@ -144,6 +200,52 @@ class GridInterpolator:
 
         return interped, ti.Vector([partial_x, partial_y])
 
+    @ti.func
+    def interp_P2G(self, vf, p, m, grad_m, w, dx, use_APIC, BL_x=0.5, BL_y=0.5, D_idx=0):
+        """
+        vf: velocity field, (u_dim, v_dim)
+        p: particle position, (x, y)
+        m: particle momentum, scalar
+        grad_m: gradient of particle momentum, scalar
+        w: P2G weight, (u_dim, v_dim)
+        """
+        u_dim, v_dim = vf.shape
+
+        u, v = p / dx
+        u = u - BL_x
+        v = v - BL_y
+
+        # floor
+        iu, iv = ti.floor(u - 1.0), ti.floor(v - 1.0)
+        ds, dt = u - iu, v - iv
+
+        w_x = [
+            1.0 / 6.0 * (2.0 - ds) ** 3,
+            2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+            2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+            1.0 / 6.0 * (ds - 1.0) ** 3,
+        ]
+        w_y = [
+            1.0 / 6.0 * (2.0 - dt) ** 3,
+            2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+            2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+            1.0 / 6.0 * (dt - 1.0) ** 3,
+        ]
+
+        # loop over 16 indices
+        for i in ti.static(range(self.shape_min, self.shape_max)):
+            for j in ti.static(range(self.shape_min, self.shape_max)):
+                ii, jj = int(iu + i), int(iv + j)
+                if 0 <= ii < u_dim and 0 <= jj < v_dim:
+                    weight = w_x[i] * w_y[j]
+                    dpos = ti.Vector([ii - u, jj - v]) * dx
+                    delta = grad_m[D_idx, :].dot(dpos)
+
+                    w[ii, jj] += weight
+                    if use_APIC:
+                        vf[ii, jj] += (m[D_idx] + delta) * weight
+                    else:
+                        vf[ii, jj] += (m[D_idx]) * weight
 
     # @ti.func
     # def interp_macu_2_grad_hessian(self, vf, p, dx, BL_x=0.5, BL_y=0.5):
@@ -186,7 +288,6 @@ class GridInterpolator:
     #             hessian[1,1] += 1. / dx2 * value * (self.shape_N(x_p_x_i) * self.shape_d2N(y_p_y_i))
     #     return interped, ti.Vector([partial_x, partial_y]), hessian
 
-
     # @ti.func
     # def interp_macdu_2_hessian(self, vf, p, dx, BL_x=0.5, BL_y=0.5, use_u=False):
     #     u_dim, v_dim = vf.shape
@@ -219,9 +320,8 @@ class GridInterpolator:
     #             partial_x += 1. / dx * (value * self.shape_dN(x_p_x_i) * self.shape_N(y_p_y_i))
     #             partial_y += 1. / dx * (value * self.shape_N(x_p_x_i) * self.shape_dN(y_p_y_i))
     #             interped += value * self.shape_N(x_p_x_i) * self.shape_N(y_p_y_i)
-                
-    #     return interped, ti.Matrix.cols([partial_x, partial_y])
 
+    #     return interped, ti.Matrix.cols([partial_x, partial_y])
 
     # @ti.func
     # def interp_macT_2_grad(self, vf, p, dx, BL_x=0.5, BL_y=0.5, use_u=False):
@@ -261,7 +361,6 @@ class GridInterpolator:
     #         ret=partial_y
     #     return interped, ret
 
-
     # @ti.func
     # def interp_macdT_2_value(self, vf, p, dx, BL_x=0.5, BL_y=0.5, use_u=False):
     #     u_dim, v_dim = vf.shape
@@ -286,20 +385,18 @@ class GridInterpolator:
     #             interped += value * self.shape_N(x_p_x_i) * self.shape_N(y_p_y_i)
     #     return interped
 
-
     @ti.func
     def interp_u_MAC_grad(self, u_x, u_y, p, dx):
         u_x_p, grad_u_x_p = self.interp_macu_2_grad(u_x, p, dx, BL_x=0.0, BL_y=0.5)
         u_y_p, grad_u_y_p = self.interp_macu_2_grad(u_y, p, dx, BL_x=0.5, BL_y=0.0)
         return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p])
-    
 
     # @ti.func
     # def interp_u_MAC_grad_hessian(self, u_x, u_y, p, dx):
     #     u_x_p, grad_u_x_p, hessian_u_x_p = self.interp_macu_2_grad_hessian(u_x, p, dx, BL_x=0.0, BL_y=0.5)
     #     u_y_p, grad_u_y_p, hessian_u_y_p = self.interp_macu_2_grad_hessian(u_y, p, dx, BL_x=0.5, BL_y=0.0)
     #     return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p]), Tensor2(m0=hessian_u_x_p, m1=hessian_u_y_p)
-    
+
     # @ti.func
     # def interp_u_MAC_grad_hessian_from_grad(self, u_x, u_y, grad_u_x, grad_u_y, p, dx):
     #     u_x_p, grad_u_x_p = self.interp_macu_2_grad(u_x, p, dx, BL_x=0.0, BL_y=0.5)
@@ -338,26 +435,30 @@ class GridInterpolator:
     #     u_y_p, grad_u_y_p, C_y = self.interp_grad_imp(u_y, p, dx, BL_x = 0.5, BL_y = 0.0, is_y=True)
     #     return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p]), C_x, C_y
 
-
-
-
     def __init__(self, dim=2, intp_order=3):
-        self.dim=dim
-        self.intp_order=intp_order
-        print('intp', self.dim, self.intp_order)
+        self.dim = dim
+        self.intp_order = intp_order
+        print("intp", self.dim, self.intp_order)
 
-        if self.intp_order==2:
-            self.shape_min=0
-            self.shape_max=3
-            self.shape_N=self.N_2
-            self.shape_dN=self.dN_2
-            self.shape_d2N=self.d2N_2
-        
-        if self.intp_order==3:
-            self.shape_min=0
-            self.shape_max=4
-            self.shape_N=self.N_3
-            self.shape_dN=self.dN_3
-            self.shape_d2N=self.d2N_3
-    
-        print('intp', self.shape_min)
+        # if self.intp_order == 2:
+        #     self.shape_min = 0
+        #     self.shape_max = 3
+        #     self.shape_N = self.N_2
+        #     self.shape_dN = self.dN_2
+        #     self.shape_d2N = self.d2N_2
+
+        if self.intp_order == 2:
+            self.shape_min = -1
+            self.shape_max = 3
+            self.shape_N = self.N_2
+            self.shape_dN = self.dN_2
+            self.shape_d2N = self.d2N_2
+
+        if self.intp_order == 3:
+            self.shape_min = 0
+            self.shape_max = 4
+            self.shape_N = self.N_3
+            self.shape_dN = self.dN_3
+            self.shape_d2N = self.d2N_3
+
+        print("intp", self.shape_min)

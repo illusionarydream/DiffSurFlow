@@ -41,7 +41,7 @@ class PfmDynamics:
 
         self.pfm_particle = PfmParticle(dim, self.particle_num, steps_shape)
 
-        self.grid_intp = GridInterpolator(dim=dim, intp_order=3)
+        self.grid_intp = GridInterpolator(dim=dim, intp_order=2)
         # use_grad_T_add_E=True
 
         # uniform distribute particles
@@ -455,6 +455,37 @@ class PfmDynamics:
                         u_y[face_id] += (m[i][1] + delta) * weight
                     else:
                         u_y[face_id] += (m[i][1]) * weight
+
+    # @ti.kernel
+    # def P2G(
+    #     self,
+    #     m: ti.template(),
+    #     grad_m: ti.template(),
+    #     x: ti.template(),
+    #     u_x: ti.template(),
+    #     u_y: ti.template(),
+    #     p2g_weight_x: ti.template(),
+    #     p2g_weight_y: ti.template(),
+    #     dx: float,
+    #     t: int,
+    # ):
+    #     """
+    #     m, grad_m: particle impulse and gradient. mp, grad mp.
+    #     x: particle position. xp.
+    #     u_x, u_y: grid velocity (on MAC surface). ui.
+    #     psi: backward mapping of particle position.
+    #     psi_x_grid, psi_y_grid: backward mapping of grid position.
+    #     p2g_weight_x, p2g_weight_y: weight for each grid point.grid_intp.
+
+    #     Main Process:
+    #     1. mp, grad mp -> ui (actually mi).
+    #     2. psi_p -> psi_g.
+    #     """
+    #     for i in m:
+    #         # horizontal impulse
+    #         self.grid_intp.interp_P2G(u_x, x[t, i], m[i], grad_m[i], p2g_weight_x, dx, use_APIC, 0, 0.5, 0)
+    #         # vertical impulse
+    #         self.grid_intp.interp_P2G(u_y, x[t, i], m[i], grad_m[i], p2g_weight_y, dx, use_APIC, 0.5, 0, 1)
 
     @ti.kernel
     def P2G_normalize(
