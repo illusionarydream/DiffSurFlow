@@ -11,63 +11,62 @@ from pfm_particle import PfmParticle
 from pfm_grid import PfmGrid
 from intp import GridInterpolator
 
-from hyperparameters import *
-
 
 @ti.data_oriented
 class PfmDynamics:
-    def __init__(self, dim, res, steps_shape):
-        self.dim = dim
-        self.res = res
-        self.steps_shape = steps_shape
-        self.pfm_grid = PfmGrid(dim=dim, res=res)
+    def __init__(self, config):
+        # Load all config values automatically
+        for key, value in config.items():
+            setattr(self, key, value)
+
+        # Create grid
+        self.pfm_grid = PfmGrid(dim=self.dim, res=self.res)
         self.dx = self.pfm_grid.dx
 
+        # Initialize grid coordinates
         center_coords_func(self.pfm_grid.ctr_X, self.dx)
         horizontal_coords_func(self.pfm_grid.mac_X0.data[0], self.dx)
         vertical_coords_func(self.pfm_grid.mac_X0.data[1], self.dx)
         self.reset_to_identity_grid()
 
-        # particle storage
-        initial_particle_num = res[0] * res[1] * particles_per_cell
-        self.particle_num = initial_particle_num * total_particles_num_ratio
+        # Particle storage
+        initial_particle_num = self.res[0] * self.res[1] * self.particles_per_cell
+        self.particle_num = initial_particle_num * self.total_particles_num_ratio
 
-        # paticles in each cell
-        self.cell_max_particle_num = int(
-            cell_max_particle_num_ratio * particles_per_cell
-        )  # the max number of particles in each cell
-        self.cell_particle_num = ti.field(int, shape=res)
-        self.cell_particles_id = ti.field(int, shape=(res[0], res[1], self.cell_max_particle_num))
+        # Particles in each cell
+        self.cell_max_particle_num = int(self.cell_max_particle_num_ratio * self.particles_per_cell)
+        self.cell_particle_num = ti.field(int, shape=self.res)
+        self.cell_particles_id = ti.field(int, shape=(self.res[0], self.res[1], self.cell_max_particle_num))
 
-        self.pfm_particle = PfmParticle(dim, self.particle_num, steps_shape)
+        # Particle system
+        self.pfm_particle = PfmParticle(self.dim, self.particle_num, self.steps_shape)
 
-        self.grid_intp = GridInterpolator(dim=dim, intp_order=3)
-        # use_grad_T_add_E=True
+        # Grid interpolation
+        self.grid_intp = GridInterpolator(dim=self.dim, intp_order=3)
 
-        # uniform distribute particles
-        # self.particles_per_cell_axis = int(ti.sqrt(particles_per_cell))
-        self.dist_between_neighbor = self.dx / particles_per_cell_axis
+        # Distance between neighboring particles
+        self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
 
-        # solver
-        boundary_types = ti.Matrix([[2, 2], [2, 2]], ti.i32)  # boundaries: 1 means Dirichlet, 2 means Neumann
-        if dim == 2:
-            self.solver = MGPCG_2(boundary_types=boundary_types, N=[res[0], res[1]], base_level=3)
-            self.grad_solver = MGPCG_2_grad(boundary_types=boundary_types, N=[res[0], res[1]], base_level=3)
-        elif dim == 3:
-            self.solver = MGPCG_3(boundary_types=boundary_types, N=[res[0], res[1], res_z], base_level=3)
+        # Solver setup
+        boundary_types = ti.Matrix([[2, 2], [2, 2]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
+        if self.dim == 2:
+            self.solver = MGPCG_2(boundary_types=boundary_types, N=self.res, base_level=3)
+            self.grad_solver = MGPCG_2_grad(boundary_types=boundary_types, N=self.res, base_level=3)
+        elif self.dim == 3:
+            self.solver = MGPCG_3(boundary_types=boundary_types, N=[self.res[0], self.res[1], self.res_z], base_level=3)
 
-        # velocity storage
-        self.grid_u = ti.Vector.field(dim, float, shape=res)  # velocity for visualization
-        self.grid_w = ti.field(float, shape=res)  # vorticity for visualization
+        # Velocity storage
+        self.grid_u = ti.Vector.field(self.dim, float, shape=self.res)  # velocity for visualization
+        self.grid_w = ti.field(float, shape=self.res)  # vorticity for visualization
 
         # CFL related
         self.max_speed = ti.field(float, shape=())
 
-        # smoke
-        self.init_smoke = ti.Vector.field(3, float, shape=res)
-        self.smoke = ti.Vector.field(3, float, shape=res)
-        self.tmp_smoke = ti.Vector.field(3, float, shape=res)
-        self.err_smoke = ti.Vector.field(3, float, shape=res)
+        # Smoke simulation
+        self.init_smoke = ti.Vector.field(3, float, shape=self.res)
+        self.smoke = ti.Vector.field(3, float, shape=self.res)
+        self.tmp_smoke = ti.Vector.field(3, float, shape=self.res)
+        self.err_smoke = ti.Vector.field(3, float, shape=self.res)
 
     @ti.kernel
     def init_particles_pos_uniform(
@@ -417,9 +416,9 @@ class PfmDynamics:
         """
         for i in m:
             # horizontal impulse
-            self.grid_intp.interp_P2G(u_x, x[t, i], m[i], grad_m[i], p2g_weight_x, dx, use_APIC, 0.0, 0.5, 0)
+            self.grid_intp.interp_P2G(u_x, x[t, i], m[i], grad_m[i], p2g_weight_x, dx, self.use_APIC, 0.0, 0.5, 0)
             # vertical impulse
-            self.grid_intp.interp_P2G(u_y, x[t, i], m[i], grad_m[i], p2g_weight_y, dx, use_APIC, 0.5, 0.0, 1)
+            self.grid_intp.interp_P2G(u_y, x[t, i], m[i], grad_m[i], p2g_weight_y, dx, self.use_APIC, 0.5, 0.0, 1)
 
     @ti.kernel
     def P2G_normalize(
@@ -516,7 +515,7 @@ class PfmDynamics:
         =>
         Step3: Poisson Solver
         """
-        if use_midpoint_vel:
+        if self.use_midpoint_vel:
             # mac_psi, mac_T <- mac_X0, mac_T0, mac_u*
             self.RK4_grid(
                 self.pfm_grid.mac_psi.data[0],
@@ -721,7 +720,7 @@ class PfmDynamics:
                 1,
                 t,
             )  # update T and x.
-        if use_midpoint_vel:
+        if self.use_midpoint_vel:
             # mac_psi, mac_T <- mac_X0, mac_T0, mac_u*
             self.grad_solver.Poisson_grad(
                 self.pfm_grid.mac_umidprime.data[0],

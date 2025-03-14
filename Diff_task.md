@@ -14,3 +14,4 @@ More details please refer to the [DiffPFM](./DiffPFM.pdf)
 ## Problem and Solution
 1. Stack overflow caused by the recursive function.
     - Solution: circular expansion by using *ti.static()*.
+2. The simulation method of alternating time steps can seem to reduce numerical dissipation better

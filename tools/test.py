@@ -1,29 +1,13 @@
-import numpy as np
-import taichi as ti
-
-ti.init(arch=ti.gpu)
-
-x = ti.field(float, shape=(10000,), needs_grad=True)
-y = ti.field(float, shape=(), needs_grad=True)
+class Simulator:
+    def __init__(self, config):
+        for key, value in config.items():
+            setattr(self, key, value)  # 动态设置属性
 
 
-@ti.func
-def square0(a):
-    return a * a
+# 示例配置
+config = {"dim": 2, "res": [1024, 256], "exp_name": "2D_leapfrog_1024x256", "total_steps": 100}
 
-@ti.func
-def square1(a):
-    return square0(a)
-
-@ti.func
-def square(a):
-    return square1(a)
-
-@ti.kernel
-def func():
-    for i in x:
-        y[None] += square(x[i])
-
-
-with ti.ad.Tape(loss=y):
-    func()
+sim = Simulator(config)
+print(sim.dim)  # 输出: 2
+print(sim.res)  # 输出: [1024, 256]
+print(sim.exp_name)  # 输出: "2D_leapfrog_1024x256"
