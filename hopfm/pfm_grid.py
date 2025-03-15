@@ -4,39 +4,39 @@ import numpy as np
 from mac_field import MacField
 from tensor import *
 
+
 @ti.data_oriented
 class PfmGrid:
-    def __init__(self, dim, res):
-        self.dim=dim
-        self.res=res
-        self.mac_res=[
-            [res[0]+1,res[1]],
-            [res[0],res[1]+1]]
-        self.dx = 1. / res[1]
+    def __init__(self, dim, res, need_grad=False):
+        self.dim = dim
+        self.res = res
+        self.need_grad = need_grad
+        self.mac_res = [[res[0] + 1, res[1]], [res[0], res[1] + 1]]
+        self.dx = 1.0 / res[1]
 
         vecr = ti.math.vec2
         matr = ti.math.mat2
-        if self.dim==3:
+        if self.dim == 3:
             vecr = ti.math.vec3
             matr = ti.math.mat3
 
         # undeformed coordinates (cell center and faces)
-        self.ctr_X=ti.Vector.field(dim, float, shape=res)
-        self.mac_X0=MacField(dim, res, vecr, float)
-        self.mac_T0=MacField(dim, res, vecr, float)
+        self.ctr_X = ti.Vector.field(dim, float, shape=res)
+        self.mac_X0 = MacField(dim, res, vecr, float)
+        self.mac_T0 = MacField(dim, res, vecr, float)
         # center_coords_func(X, dx)
         # horizontal_coords_func(mac_X.data[0], dx)
         # vertical_coords_func(mac_X.data[1], dx)
 
         # grid back flow map
-        self.mac_T=MacField(dim, res, vecr, float, need_grad=True) # backward deformation gradient
-        self.mac_psi=MacField(dim, res, vecr, float, need_grad=True) # backward deformation map
+        self.mac_T = MacField(dim, res, vecr, float, need_grad=need_grad)  # backward deformation gradient
+        self.mac_psi = MacField(dim, res, vecr, float, need_grad=need_grad)  # backward deformation map
 
         # P2G weight storage
-        self.mac_p2g_weight=MacField(dim, res, float, float)
+        self.mac_p2g_weight = MacField(dim, res, float, float)
 
         # velocity storage
-        self.mac_u=MacField(dim, res, float, float, need_grad=True) # velocity
-        self.mac_uprime=MacField(dim, res, float, float, need_grad=True) # velocity after solving Poisson
-        self.mac_umid=MacField(dim, res, float, float, need_grad=True) # velocity after midpoint advection
-        self.mac_umidprime=MacField(dim, res, float, float, need_grad=True) # velocity after midpoint advection and solving Poisson
+        self.mac_u = MacField(dim, res, float, float, need_grad=need_grad)  # velocity
+        self.mac_uprime = MacField(dim, res, float, float, need_grad=need_grad)  # velocity after solving Poisson
+        self.mac_umid = MacField(dim, res, float, float, need_grad=need_grad)  # velocity after midpoint advection
+        self.mac_umidprime = MacField(dim, res, float, float, need_grad=need_grad)  # velocity after midpoint advection and solving Poisson

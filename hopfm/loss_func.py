@@ -1,6 +1,7 @@
 import taichi as ti
 import numpy as np
 
+
 @ti.data_oriented
 class LossFunc:
     def __init__(self):

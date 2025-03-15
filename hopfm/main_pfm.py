@@ -10,9 +10,7 @@ os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 ti.init(arch=ti.gpu, debug=False)
 
 
-# main function
-def main():
-
+def build_directory(config):
     # Create necessary directories
     os.makedirs(config["logsdir"], exist_ok=True)
     if config["from_frame"] <= 0:
@@ -26,9 +24,17 @@ def main():
         with open(json_file, "w") as f:
             json.dump(config, f, indent=4)
 
+
+# main function
+def main():
+
+    # Create necessary directories
+    build_directory(config)
+
     # create simulation objects
     sim = Simulator(config)
 
+    # start simulation
     sim.run()
 
 

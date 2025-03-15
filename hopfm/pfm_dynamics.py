@@ -19,8 +19,13 @@ class PfmDynamics:
         for key, value in config.items():
             setattr(self, key, value)
 
+        # * Initialize the grid
         # Create grid
-        self.pfm_grid = PfmGrid(dim=self.dim, res=self.res)
+        self.pfm_grid = PfmGrid(
+            dim=self.dim,
+            res=self.res,
+            need_grad=self.use_gradient_descent,
+        )
         self.dx = self.pfm_grid.dx
 
         # Initialize grid coordinates
@@ -29,6 +34,7 @@ class PfmDynamics:
         vertical_coords_func(self.pfm_grid.mac_X0.data[1], self.dx)
         self.reset_to_identity_grid()
 
+        # * Initialize the particles
         # Particle storage
         initial_particle_num = self.res[0] * self.res[1] * self.particles_per_cell
         self.particle_num = initial_particle_num * self.total_particles_num_ratio
@@ -39,8 +45,14 @@ class PfmDynamics:
         self.cell_particles_id = ti.field(int, shape=(self.res[0], self.res[1], self.cell_max_particle_num))
 
         # Particle system
-        self.pfm_particle = PfmParticle(self.dim, self.particle_num, self.steps_shape)
+        self.pfm_particle = PfmParticle(
+            dim=self.dim,
+            num=self.particle_num,
+            steps_shape=self.steps_shape,
+            need_grad=self.use_gradient_descent,
+        )
 
+        # * Intialize the auxiliary functions
         # Grid interpolation
         self.grid_intp = GridInterpolator(dim=self.dim, intp_order=3)
 
@@ -205,9 +217,7 @@ class PfmDynamics:
             dT_x_dt4 = grad_u_at_psi @ T_x3  # time derivative of T
             # final advance
             psi_x_out[i, j] = psi_x_in[i, j] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
-            T_x_out[i, j] = T_x_in[i, j] + neg_dt * 1.0 / 6 * (
-                dT_x_dt1 + 2 * dT_x_dt2 + 2 * dT_x_dt3 + dT_x_dt4
-            )  # advance full
+            T_x_out[i, j] = T_x_in[i, j] + neg_dt * 1.0 / 6 * (dT_x_dt1 + 2 * dT_x_dt2 + 2 * dT_x_dt3 + dT_x_dt4)  # advance full
 
     @ti.kernel
     def RK4_T_forward(
@@ -333,9 +343,7 @@ class PfmDynamics:
             T_out[t + 1, i] = T_in[i] - dt * 1.0 / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
 
     @ti.kernel
-    def update_grid_grad_u(
-        self, grad_u_x: ti.template(), grad_u_y: ti.template(), u_x0: ti.template(), u_y0: ti.template(), dx: float
-    ):
+    def update_grid_grad_u(self, grad_u_x: ti.template(), grad_u_y: ti.template(), u_x0: ti.template(), u_y0: ti.template(), dx: float):
         for i, j in grad_u_x:
             x = ti.Vector([i, j + 0.5]) * dx  # same position as u_x
             u, grad_u = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, x, dx)
@@ -346,8 +354,6 @@ class PfmDynamics:
             u, grad_u = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, x, dx)
             grad_u_y[i, j] = grad_u
 
-    # u_x0, u_y0 are the initial time quantities
-    # u_x1, u_y1 are the current time quantities (to be modified)
     @ti.kernel
     def advect_u(
         self,
@@ -361,6 +367,10 @@ class PfmDynamics:
         psi_y: ti.template(),
         dx: float,
     ):
+        """
+        u_x0, u_y0 are the initial time quantities
+        u_x1, u_y1 are the current time quantities (to be modified)
+        """
         # the u_xy1 actually is m^{mid}
         # this velocity will be taken to solve Poisson equation to force the velocity to be divergence-free
         # horizontal velocity
@@ -421,9 +431,7 @@ class PfmDynamics:
             self.grid_intp.interp_P2G(u_y, x[t, i], m[i], grad_m[i], p2g_weight_y, dx, self.use_APIC, 0.5, 0.0, 1)
 
     @ti.kernel
-    def P2G_normalize(
-        self, u_x: ti.template(), u_y: ti.template(), p2g_weight_x: ti.template(), p2g_weight_y: ti.template()
-    ):
+    def P2G_normalize(self, u_x: ti.template(), u_y: ti.template(), p2g_weight_x: ti.template(), p2g_weight_y: ti.template()):
         for I in ti.grouped(p2g_weight_x):
             if p2g_weight_x[I] > 0:
                 scale = 1.0 / p2g_weight_x[I]
@@ -435,9 +443,7 @@ class PfmDynamics:
                 u_y[I] *= scale
 
     @ti.kernel
-    def P2G_normalize_grad(
-        self, u_x: ti.template(), u_y: ti.template(), p2g_weight_x: ti.template(), p2g_weight_y: ti.template()
-    ):
+    def P2G_normalize_grad(self, u_x: ti.template(), u_y: ti.template(), p2g_weight_x: ti.template(), p2g_weight_y: ti.template()):
         """
         u' = s * u
         u.grad = u'.grad / s
@@ -450,9 +456,9 @@ class PfmDynamics:
             if p2g_weight_y[I] > 0:
                 u_y.grad[I] *= p2g_weight_y[I]
 
-    ##################
-    ##################
-    ##################
+    #######################################################
+    ################## FORWARD VERSION ####################
+    #######################################################
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map(self, t: int, tS: int):
@@ -606,9 +612,7 @@ class PfmDynamics:
         self.update_particles_imp(self.pfm_particle.m, self.pfm_particle.m_a, self.pfm_particle.T_ac, t, tL)
 
         # update grad_m_c=T_bc^T@m_b@T_bc
-        self.update_particles_grad_m(
-            self.pfm_particle.grad_m, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, t, tS
-        )
+        self.update_particles_grad_m(self.pfm_particle.grad_m, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, t, tS)
 
         # P2G: m_c, grad_m_c -> mac_u
         self.pfm_grid.mac_u.data[0].fill(0)
@@ -638,9 +642,9 @@ class PfmDynamics:
         copy_to(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1])
         self.solver.Poisson(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_uprime.data[1])
 
-    ##################
-    ##################
-    ##################
+    ########################################################
+    ################## BACKWARD VERSION ####################
+    ########################################################
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map_grad(self, t: int, tS: int):
@@ -788,9 +792,7 @@ class PfmDynamics:
             t,
         )
         # update grad_m_c=T_bc^T@m_b@T_bc
-        self.update_particles_grad_m.grad(
-            self.pfm_particle.grad_m, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, t, tS
-        )
+        self.update_particles_grad_m.grad(self.pfm_particle.grad_m, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, t, tS)
         # m_c=T_ac^T@m_a
         self.update_particles_imp.grad(self.pfm_particle.m, self.pfm_particle.m_a, self.pfm_particle.T_ac, t, tL)
         # T_ac=T_ab@T_bc

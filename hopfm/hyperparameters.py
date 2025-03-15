@@ -26,26 +26,31 @@ config = {
     "max_delete_particle_try_num": 100000,
     #
     # Time and Visualization Settings
-    "plot_particles": False,
-    "save_ckpt": True,
-    "save_frame_each_step": True,
+    "use_viusalization": True,
+    "visualize_every": 1,
+    "use_save_particles": True,
+    "use_save_grid": True,
+    "use_save_vorticity": True,
+    "use_save_ckpt": True,
     "ckpt_every": 1,
-    "output_every": 1,
+    "use_plot_particles": False,  # if plot particles when visualize vorticity
     "dpi_vor": 512 if False else 512 // 8,
-    "visualize_dt": 0.1,
+    # "visualize_dt": 0.1,
     "from_frame": 0,
     "total_frames": 5000,
     #
     # Backpropagation and Optimization Settings
-    "N_iters": 100,
+    "use_gradient_descent": True,
+    "N_iters": 30,
     "learning_rate": 1e-3,
-    "use_gradient_descent": False,
+    "use_visualization_grad": True,
     #
     # Directories
     "logsdir": os.path.join("logs", exp_name),
     "ckptdir": os.path.join("logs", exp_name, "checkpoints"),
-    "energy_dir": os.path.join("logs", exp_name, "energy"),
+    "energydir": os.path.join("logs", exp_name, "energy"),
     "vortdir": os.path.join("logs", exp_name, "vorticity"),
-    "particles_dir": os.path.join("logs", exp_name, "particles"),
+    "particlesdir": os.path.join("logs", exp_name, "particles"),
+    "griddir": os.path.join("logs", exp_name, "grid"),
     "json_file": os.path.join("logs", exp_name, "config.json"),
 }
