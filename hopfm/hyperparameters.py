@@ -9,13 +9,14 @@ config = {
     # Simulation Hyperparameters
     "dim": 2,
     "res": [1024, 256],
-    "total_steps": 2,
+    "total_steps": 12,
     "reinit_every": 20,
     "reinit_every_grad_m": 8,
     "CFL": 1.0,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,
+    "forward_verbose": False,
     #
     # Particle and Grid Initialization Hyperparameters
     "particles_per_cell": 16,
@@ -26,7 +27,7 @@ config = {
     "max_delete_particle_try_num": 100000,
     #
     # Time and Visualization Settings
-    "use_viusalization": True,
+    "use_visualization": False,
     "visualize_every": 1,
     "use_save_particles": True,
     "use_save_grid": True,
@@ -41,9 +42,13 @@ config = {
     #
     # Backpropagation and Optimization Settings
     "use_gradient_descent": True,
-    "N_iters": 30,
-    "learning_rate": 1e-3,
-    "use_visualization_grad": True,
+    "N_iters": 20,
+    "norm_scale": 0.02,
+    "learning_rate": 1e-2,
+    "use_visualize_grad": False,
+    "use_visualize_loss": True,
+    "use_visualize_grad_debug": False,
+    "backward_verbose": False,
     #
     # Directories
     "logsdir": os.path.join("logs", exp_name),
@@ -52,5 +57,6 @@ config = {
     "vortdir": os.path.join("logs", exp_name, "vorticity"),
     "particlesdir": os.path.join("logs", exp_name, "particles"),
     "griddir": os.path.join("logs", exp_name, "grid"),
+    "backdir": os.path.join("logs", exp_name, "back"),
     "json_file": os.path.join("logs", exp_name, "config.json"),
 }

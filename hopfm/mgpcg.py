@@ -48,11 +48,7 @@ class MGPCG:
         self.grid = ti.root.pointer(indices, [n // 4 for n in self.N]).dense(indices, 4).place(self.x, self.p, self.Ap)
 
         for l in range(self.n_mg_levels):
-            self.grid = (
-                ti.root.pointer(indices, [n // (4 * 2**l) for n in self.N])
-                .dense(indices, 4)
-                .place(self.r[l], self.z[l])
-            )
+            self.grid = ti.root.pointer(indices, [n // (4 * 2**l) for n in self.N]).dense(indices, 4).place(self.r[l], self.z[l])
 
         ti.root.place(self.alpha, self.beta, self.sum, self.r_mean)
 
@@ -243,14 +239,15 @@ class MGPCG:
 
             if rTr < tol:
                 end_t = time.time()
-                print(
-                    "[MGPCG] Converged at iter: ",
-                    it,
-                    " with final error: ",
-                    math.sqrt(rTr),
-                    " using time: ",
-                    end_t - start_t,
-                )
+                if verbose:
+                    print(
+                        "[MGPCG] Converged at iter: ",
+                        it,
+                        " with final error: ",
+                        math.sqrt(rTr),
+                        " using time: ",
+                        end_t - start_t,
+                    )
                 return
 
             if all_neumann:
@@ -429,9 +426,7 @@ class MGPCG_2_grad(MGPCG):
             self.p_div[i, j] = vr - vl + vt - vb
 
     @ti.kernel
-    def subtract_y_grad(
-        self, u_horizontal: ti.template(), u_vertical: ti.template(), u_x: ti.template(), u_y: ti.template()
-    ):
+    def subtract_y_grad(self, u_horizontal: ti.template(), u_vertical: ti.template(), u_x: ti.template(), u_y: ti.template()):
         u_dim, v_dim = self.y.shape
         for i, j in u_horizontal:
             pr = sample(self.y, i, j)
@@ -441,7 +436,7 @@ class MGPCG_2_grad(MGPCG):
             if i >= u_dim:
                 pr = 0
             u_x.grad[i, j] = u_horizontal.grad[i, j] - (pr - pl)
-            # u_x.grad[i, j] = -(pr - pl)
+            # u_x.grad[i, j] = u_horizontal.grad[i, j]
         for i, j in u_vertical:
             pt = sample(self.y, i, j)
             pb = sample(self.y, i, j - 1)
@@ -450,7 +445,7 @@ class MGPCG_2_grad(MGPCG):
             if j >= v_dim:
                 pt = 0
             u_y.grad[i, j] = u_vertical.grad[i, j] - (pt - pb)
-            # u_y.grad[i, j] = -(pt - pb)
+            # u_y.grad[i, j] = u_vertical.grad[i, j]
 
     def solve_pressure_MGPCG_grad(self, verbose):
         self.init(self.p_div, -1)

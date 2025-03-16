@@ -443,18 +443,35 @@ class PfmDynamics:
                 u_y[I] *= scale
 
     @ti.kernel
-    def P2G_normalize_grad(self, u_x: ti.template(), u_y: ti.template(), p2g_weight_x: ti.template(), p2g_weight_y: ti.template()):
+    def P2G_normalize_grad(
+        self,
+        u_x: ti.template(),
+        u_y: ti.template(),
+        p2g_weight_x: ti.template(),
+        p2g_weight_y: ti.template(),
+        grad_sum: ti.template(),
+        norm_scale: ti.template(),
+    ):
         """
         u' = s * u
         u.grad = u'.grad / s
         """
+        # TODO: Normalize the gradient, to avoid numerical instability
         for I in ti.grouped(p2g_weight_x):
             if p2g_weight_x[I] > 0:
                 u_x.grad[I] *= p2g_weight_x[I]
+                grad_sum[0] += p2g_weight_x[I]
 
         for I in ti.grouped(p2g_weight_y):
             if p2g_weight_y[I] > 0:
                 u_y.grad[I] *= p2g_weight_y[I]
+                grad_sum[1] += p2g_weight_y[I]
+
+        for I in ti.grouped(p2g_weight_x):
+            u_x.grad[I] *= norm_scale[0] / grad_sum[0]
+
+        for I in ti.grouped(p2g_weight_y):
+            u_y.grad[I] *= norm_scale[1] / grad_sum[1]
 
     #######################################################
     ################## FORWARD VERSION ####################
@@ -646,6 +663,29 @@ class PfmDynamics:
     ################## BACKWARD VERSION ####################
     ########################################################
 
+    @ti.kernel
+    def clear_grad(self):
+        for I in ti.grouped(self.pfm_grid.mac_psi.data[0].grad):
+            self.pfm_grid.mac_u.data[0].grad[I] = 0.0
+            self.pfm_grid.mac_umid.data[0].grad[I] = 0.0
+            self.pfm_grid.mac_uprime.data[0].grad[I] = 0.0
+            self.pfm_grid.mac_umidprime.data[0].grad[I] = 0.0
+            self.pfm_grid.mac_psi.data[0].grad[I] = 0.0
+            self.pfm_grid.mac_T.data[0].grad[I] = 0.0
+
+        for I in ti.grouped(self.pfm_grid.mac_psi.data[1].grad):
+            self.pfm_grid.mac_u.data[1].grad[I] = 0.0
+            self.pfm_grid.mac_umid.data[1].grad[I] = 0.0
+            self.pfm_grid.mac_uprime.data[1].grad[I] = 0.0
+            self.pfm_grid.mac_umidprime.data[1].grad[I] = 0.0
+            self.pfm_grid.mac_psi.data[1].grad[I] = 0.0
+            self.pfm_grid.mac_T.data[1].grad[I] = 0.0
+
+        for i in self.pfm_particle.m:
+            self.pfm_particle.m.grad[i] = ti.Vector.zero(float, self.dim)
+            self.pfm_particle.grad_m.grad[i] = ti.Matrix.zero(float, self.dim, self.dim)
+            self.pfm_particle.T_ac.grad[i] = ti.Matrix.zero(float, self.dim, self.dim)
+
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map_grad(self, t: int, tS: int):
         # T_ab=T_ac
@@ -773,12 +813,15 @@ class PfmDynamics:
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],
         )
-        # P2G: m_c, grad_m_c -> mac_u
+        # # ! normalize the gradient
+        self.pfm_grid.p2g_grad_sum.fill(0)
         self.P2G_normalize_grad(
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],
             self.pfm_grid.mac_p2g_weight.data[0],
             self.pfm_grid.mac_p2g_weight.data[1],
+            self.pfm_grid.p2g_grad_sum,
+            self.pfm_grid.norm_scale,
         )
         self.P2G.grad(
             self.pfm_particle.m,

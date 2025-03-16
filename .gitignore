@@ -176,5 +176,5 @@ cython_debug/
 dataset/
 latex/
 
-log/
-logs/
+log*/
+results/

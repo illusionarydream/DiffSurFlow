@@ -15,6 +15,7 @@ from mac_field import MacField
 from write_vtk import write_particle_vtk, write_grid_vtk
 
 import matplotlib.pyplot as plt
+from colorama import Fore, Style, init
 import os
 
 
@@ -59,6 +60,8 @@ class Simulator:
                 "use_grad_T": self.use_grad_T,
             }
         )
+        self.pfm_dyn.pfm_grid.norm_scale[0] = (self.res[0] + 1) * self.res[1] * self.norm_scale
+        self.pfm_dyn.pfm_grid.norm_scale[1] = self.res[0] * (self.res[1] + 1) * self.norm_scale
 
         # backward optimization
         self.itr_loss = np.zeros(self.N_iters)
@@ -71,6 +74,10 @@ class Simulator:
 
         # * Initialize the scene
         self.load_initial_state()
+
+    ############################
+    ### Initialization Phase ###
+    ############################
 
     def load_initial_state(self):
         """
@@ -137,18 +144,20 @@ class Simulator:
         )
 
         # * Output the initial state
-        print("[INIT] Output the initial state")
         curl(self.pfm_dyn.grid_u, self.pfm_dyn.grid_w, self.pfm_dyn.dx)
         w_numpy = self.pfm_dyn.grid_w.to_numpy()
         self.w_max = max(np.abs(w_numpy.max()), np.abs(w_numpy.min()))
         self.w_min = -1 * self.w_max
-        self.visualize_forward(self.from_frame, 0)
+        if self.use_visualization:
+            print("[INIT] Output the initial state")
+            self.visualize_forward(self.from_frame, 0)
 
         print("[INIT] Done\n")
 
     @ti.ad.grad_for(init_scene)
     def init_scene_grad(self, from_frame=0):
-        print("[Backprop] Running initialization")
+        if self.backward_verbose:
+            print("[Backprop] Running initialization")
         # m_a0 -> mac_umidprime
         self.pfm_dyn.init_particles_imp.grad(
             self.pfm_dyn.pfm_particle.m_a,
@@ -166,7 +175,12 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_u.data[0],
             self.pfm_dyn.pfm_grid.mac_u.data[1],
         )
-        print("[Backprop] Done with initialization\n")
+        if self.backward_verbose:
+            print("[Backprop] Done with initialization\n")
+
+    ############################
+    ### Visualization Phase ###
+    ############################
 
     def visualize_forward(self, frame_idx, i: int):
         # for visualization
@@ -230,6 +244,77 @@ class Simulator:
             )
             # np.save(os.path.join(self.ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
 
+    def visualize_loss(self):
+        plt.figure()
+        plt.plot(self.itr_loss, label="Loss")
+        plt.xlabel("Iteration")
+        plt.ylabel("Loss")
+        plt.title("Loss over Iterations")
+        plt.legend()
+        plt.show()
+
+    def visualize_backward(self, itr):
+        # for visualization
+        # * output the energy of the frame
+        get_central_vector(
+            self.pfm_dyn.pfm_grid.mac_u.data[0],
+            self.pfm_dyn.pfm_grid.mac_u.data[1],
+            self.pfm_dyn.grid_u,
+        )
+
+        # compute vorticity field and particles position
+        curl(self.pfm_dyn.grid_u, self.pfm_dyn.grid_w, self.pfm_dyn.dx)
+        w_numpy = self.pfm_dyn.grid_w.to_numpy()
+        x_numpy = self.pfm_dyn.pfm_particle.x.to_numpy()
+
+        # output the vorticity field
+        write_field(
+            w_numpy,
+            self.backdir,
+            itr,
+            x_numpy[0] / self.pfm_dyn.dx,
+            vmin=self.w_min,
+            vmax=self.w_max,
+            plot_particles=self.use_plot_particles,
+            dpi=self.dpi_vor,
+        )
+
+    def visualize_debug(self, i, iL, iS):
+
+        print(Fore.BLUE + "[Visualize] Start with debug\n")
+        # output grid variables
+        x_range = range(61, 64)
+        y_range = range(100, 103)
+        print("mac_u")
+        for x in x_range:
+            for y in y_range:
+                print(f"mac_ux[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_u.data[0].grad[x, y]}")
+                print(f"mac_uy[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_u.data[1].grad[x, y]}")
+
+        print("mac_uprime")
+        for x in x_range:
+            for y in y_range:
+                print(f"mac_uprimex[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_uprime.data[0].grad[x, y]}")
+                print(f"mac_uprimey[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_uprime.data[1].grad[x, y]}")
+
+        print("mac_umid")
+        for x in x_range:
+            for y in y_range:
+                print(f"mac_umidx[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_umid.data[0].grad[x, y]}")
+                print(f"mac_umidy[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_umid.data[1].grad[x, y]}")
+
+        print("mac_umidprime")
+        for x in x_range:
+            for y in y_range:
+                print(f"mac_umidprimex[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_umidprime.data[0].grad[x, y]}")
+                print(f"mac_umidprimey[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_umidprime.data[1].grad[x, y]}")
+
+        print("[Visualize] Done with debug\n" + Style.RESET_ALL)
+
+    ############################
+    ### Simulation Phase ###
+    ############################
+
     @ti.ad.grad_replaced
     def one_step(self, i: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag: bool):
         """
@@ -248,13 +333,16 @@ class Simulator:
         # * Reinitialize long&short flow map
         # reinitialize long flow map if j == 0:
         if reinit_long_flag:
-            print("[Simulate] Reinitializing the flow map")
+            if self.forward_verbose:
+                print("[Simulate] Reinitializing the flow map")
             self.pfm_dyn.reinit_long_map(i, iL, iS)
-            print(f"reinit long-distance mapping at step {i}")
+            if self.forward_verbose:
+                print(f"reinit long-distance mapping at step {i}")
         # reinitialize short flow map
         elif reinit_short_flag:
             self.pfm_dyn.reinit_short_map(i, iS)
-            print(f"reinit short-distance mapping at step {i}")
+            if self.forward_verbose:
+                print(f"reinit short-distance mapping at step {i}")
 
         # * Main simulation step: Advection => P2G => Poisson => G2P(Reinitialization).
         self.pfm_dyn.advection(curr_dt, i, reinit_long_flag, reinit_short_flag)
@@ -262,7 +350,8 @@ class Simulator:
 
     @ti.ad.grad_for(one_step)
     def one_step_grad(self, i: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag: bool):
-        print("[Backprop] Running step: ", i, flush=True)
+        if self.backward_verbose:
+            print("[Backprop] Running step: ", i, flush=True)
         start_time = time.time()
 
         # Recover the numerical value of the temporary variables
@@ -274,7 +363,8 @@ class Simulator:
         elif reinit_short_flag:
             self.pfm_dyn.reinit_short_map(i, iS)
         self.pfm_dyn.advection(curr_dt, i, reinit_long_flag, reinit_short_flag)
-        print("[Backprop] Recovered the numerical value of the temporary variables")
+        if self.backward_verbose:
+            print("[Backprop] Recovered the numerical value of the temporary variables")
 
         # Backpropagate the loss
         self.pfm_dyn.advection_grad(curr_dt, i, reinit_long_flag, reinit_short_flag)
@@ -282,19 +372,24 @@ class Simulator:
             self.pfm_dyn.reinit_short_map_grad(i, iS)
         if reinit_long_flag:
             self.pfm_dyn.reinit_long_map_grad(i, iL, iS)
+
         self.pfm_dyn.particle_to_grid_grad(i, iL, iS)
-        print("[Backprop] Backpropagated the loss")
+        if self.backward_verbose:
+            print("[Backprop] Backpropagated the loss")
+
+        # clear temporary variables grad
+        # self.pfm_dyn.clear_grad()
+
+        # ? Debug visualization
+        if self.use_visualize_grad_debug:
+            self.visualize_debug(i, iL, iS)
 
         end_time = time.time()
         step_time = end_time - start_time
-        print(f"[Timing] Step gradient computation time: {step_time:.6f} seconds")
+        if self.backward_verbose:
+            print(f"[Timing] Step gradient computation time: {step_time:.6f} seconds")
 
         print("[Backprop] Done with step: ", i, "\n", flush=True)
-
-    @ti.kernel
-    def gradient_descent(self, u0: ti.template(), lr: ti.f32):
-        for i, j in u0:
-            u0[i, j] -= lr * u0.grad[i, j]
 
     def forward(self):
         # * Initialize the scene
@@ -308,13 +403,15 @@ class Simulator:
             j = i % self.reinit_every
             reinit_long_flag = (i + 1) % self.reinit_every == 0
             reinit_short_flag = (j + 1) % self.reinit_every_grad_m == 0
-            print("[Simulate] Running step: ", i, " / substep: ", j)
+            if self.forward_verbose:
+                print("[Simulate] Running step: ", i, " / substep: ", j)
 
             start_time = time.time()
             self.one_step(i, iL, iS, reinit_long_flag, reinit_short_flag)
             end_time = time.time()
             step_time = end_time - start_time
-            print(f"[Timing] Step execution time: {step_time:.6f} seconds")
+            if self.forward_verbose:
+                print(f"[Timing] Step execution time: {step_time:.6f} seconds")
 
             print("[Simulate] Done with step: ", i, " / substep: ", j, "\n", flush=True)
 
@@ -327,19 +424,19 @@ class Simulator:
                 iS += 1
 
             # * Visualization
-            if frame_idx >= self.from_frame and frame_idx < self.total_frames and i % self.visualize_every == 0 and self.use_viusalization:
+            if frame_idx >= self.from_frame and frame_idx < self.total_frames and i % self.visualize_every == 0 and self.use_visualization:
                 frame_idx += 1
                 self.visualize_forward(frame_idx, i)
                 print("[Visualize] Output frame: ", frame_idx, "\n", flush=True)
 
-    def visualize_backward(self):
-        plt.figure()
-        plt.plot(self.itr_loss, label="Loss")
-        plt.xlabel("Iteration")
-        plt.ylabel("Loss")
-        plt.title("Loss over Iterations")
-        plt.legend()
-        plt.show()
+    @ti.kernel
+    def gradient_descent(self, u0: ti.template(), lr: ti.f32):
+        for i, j in u0:
+            u0[i, j] -= lr * u0.grad[i, j]
+
+    ############################
+    ### Main Simulation Loop ###
+    ############################
 
     def run(self):
         # * FORWARD SIMULATION
@@ -371,7 +468,11 @@ class Simulator:
                 self.gradient_descent(self.pfm_dyn.pfm_grid.mac_u.data[0], self.learning_rate)
                 self.gradient_descent(self.pfm_dyn.pfm_grid.mac_u.data[1], self.learning_rate)
 
+                if self.use_visualize_grad:
+                    self.visualize_backward(iter)
+
                 print(f"[Iter] Done with iteration {iter}\n")
 
             # Visualization
-            self.visualize_backward()
+            if self.use_visualize_loss:
+                self.visualize_loss()
