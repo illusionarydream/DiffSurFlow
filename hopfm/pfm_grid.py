@@ -33,8 +33,6 @@ class PfmGrid:
         self.mac_psi = MacField(dim, res, vecr, float, need_grad=need_grad)  # backward deformation map
 
         # P2G weight storage
-        self.norm_scale = ti.field(float, shape=dim)
-        self.p2g_grad_sum = ti.field(float, shape=dim)
         self.mac_p2g_weight = MacField(dim, res, float, float)
 
         # velocity storage

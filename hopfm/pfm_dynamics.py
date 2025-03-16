@@ -449,8 +449,6 @@ class PfmDynamics:
         u_y: ti.template(),
         p2g_weight_x: ti.template(),
         p2g_weight_y: ti.template(),
-        grad_sum: ti.template(),
-        norm_scale: ti.template(),
     ):
         """
         u' = s * u
@@ -459,19 +457,11 @@ class PfmDynamics:
         # TODO: Normalize the gradient, to avoid numerical instability
         for I in ti.grouped(p2g_weight_x):
             if p2g_weight_x[I] > 0:
-                u_x.grad[I] *= p2g_weight_x[I]
-                grad_sum[0] += p2g_weight_x[I]
+                u_x.grad[I] /= p2g_weight_x[I]
 
         for I in ti.grouped(p2g_weight_y):
             if p2g_weight_y[I] > 0:
-                u_y.grad[I] *= p2g_weight_y[I]
-                grad_sum[1] += p2g_weight_y[I]
-
-        for I in ti.grouped(p2g_weight_x):
-            u_x.grad[I] *= norm_scale[0] / grad_sum[0]
-
-        for I in ti.grouped(p2g_weight_y):
-            u_y.grad[I] *= norm_scale[1] / grad_sum[1]
+                u_y.grad[I] /= p2g_weight_y[I]
 
     #######################################################
     ################## FORWARD VERSION ####################
@@ -813,15 +803,11 @@ class PfmDynamics:
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],
         )
-        # # ! normalize the gradient
-        self.pfm_grid.p2g_grad_sum.fill(0)
         self.P2G_normalize_grad(
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],
             self.pfm_grid.mac_p2g_weight.data[0],
             self.pfm_grid.mac_p2g_weight.data[1],
-            self.pfm_grid.p2g_grad_sum,
-            self.pfm_grid.norm_scale,
         )
         self.P2G.grad(
             self.pfm_particle.m,

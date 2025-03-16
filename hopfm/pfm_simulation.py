@@ -60,8 +60,6 @@ class Simulator:
                 "use_grad_T": self.use_grad_T,
             }
         )
-        self.pfm_dyn.pfm_grid.norm_scale[0] = (self.res[0] + 1) * self.res[1] * self.norm_scale
-        self.pfm_dyn.pfm_grid.norm_scale[1] = self.res[0] * (self.res[1] + 1) * self.norm_scale
 
         # backward optimization
         self.itr_loss = np.zeros(self.N_iters)

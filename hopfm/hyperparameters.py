@@ -43,7 +43,6 @@ config = {
     # Backpropagation and Optimization Settings
     "use_gradient_descent": True,
     "N_iters": 20,
-    "norm_scale": 0.02,
     "learning_rate": 1e-2,
     "use_visualize_grad": False,
     "use_visualize_loss": True,
