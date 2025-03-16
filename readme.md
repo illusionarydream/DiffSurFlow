@@ -30,4 +30,10 @@ From the above equations, We can find that the forward and backward processes ha
 The backward pressure solver is implemented in `hopfm/mgpcg.py`. The test code is in `hopfm/test_pressure_solver.py`. I have designed a simple test code that initializes an arbitrary velocity field (which may have divergence), performs a single pressure projection to obtain a divergence-free field, and specifies any velocity field as the optimization target (MSE loss). Currently, this simple test can execute normally in any velocity field optimization problem.
 
 ## DiffPFM Other Part
-When will the hard drive be fixed? (っ╥╯﹏╰╥c)
+
+I changed the original DiffPFM code to make it compatible with the backpropagation process. The changes are listed below:
+- Change the `hopfm/hyperparameters.py` file. Now, all the parameters can be controlled as json files. And I added some parameters for the backpropagation process.
+- Add the `hopfm/pfm_simulation` file, which is the main controller for the forward and backward process.
+- Add the `hopfm/loss_func.py` file.
+
+The theoretical derivation of the backpropagation process is in the `DiffPFM.pdf` file and the tasks and progress are in the `Diff_task.md` file.
