@@ -9,9 +9,7 @@ More details please refer to the [DiffPFM](./DiffPFM.pdf)
 4. Design the advance process: t -> t+1.
 5. Change to the particle viewspace.
 6. Change the interpolation code implementation.
+7. Keep the long term gradient backpropagation stable.
 
-
-## Problem and Solution
-1. Stack overflow caused by the recursive function.
-    - Solution: circular expansion by using *ti.static()*.
-2. The simulation method of alternating time steps can seem to reduce numerical dissipation better
+## Problem&Solution
+In the process of building DiffPFM, I encountered many problems and overcome these difficulties one by one. I recorded them in [DiffPFM实验记录](https://sjtu.feishu.cn/docx/FagXd69uQo4PU5xjQOZcR9vindb?from=from_copylink).

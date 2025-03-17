@@ -15,7 +15,6 @@ from mac_field import MacField
 from write_vtk import write_particle_vtk, write_grid_vtk
 
 import matplotlib.pyplot as plt
-from colorama import Fore, Style, init
 import os
 
 
@@ -281,8 +280,8 @@ class Simulator:
 
         print(Fore.BLUE + "[Visualize] Start with debug\n")
         # output grid variables
-        x_range = range(61, 64)
-        y_range = range(100, 103)
+        x_range = range(15, 17)
+        y_range = range(25, 27)
         print("mac_u")
         for x in x_range:
             for y in y_range:
@@ -376,7 +375,7 @@ class Simulator:
             print("[Backprop] Backpropagated the loss")
 
         # clear temporary variables grad
-        # self.pfm_dyn.clear_grad()
+        self.pfm_dyn.clear_grad()
 
         # ? Debug visualization
         if self.use_visualize_grad_debug:

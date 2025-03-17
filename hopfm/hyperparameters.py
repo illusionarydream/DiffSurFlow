@@ -8,10 +8,11 @@ config = {
     #
     # Simulation Hyperparameters
     "dim": 2,
-    "res": [1024, 256],
-    "total_steps": 12,
-    "reinit_every": 20,
-    "reinit_every_grad_m": 8,
+    # "res": [1024, 256],
+    "res": [256, 64],
+    "total_steps": 40,
+    "reinit_every": 10,
+    "reinit_every_grad_m": 4,
     "CFL": 1.0,
     "use_midpoint_vel": True,
     "use_APIC": True,
@@ -29,10 +30,10 @@ config = {
     # Time and Visualization Settings
     "use_visualization": False,
     "visualize_every": 1,
-    "use_save_particles": True,
-    "use_save_grid": True,
-    "use_save_vorticity": True,
-    "use_save_ckpt": True,
+    "use_save_particles": False,
+    "use_save_grid": False,
+    "use_save_vorticity": False,
+    "use_save_ckpt": False,
     "ckpt_every": 1,
     "use_plot_particles": False,  # if plot particles when visualize vorticity
     "dpi_vor": 512 if False else 512 // 8,
@@ -42,9 +43,9 @@ config = {
     #
     # Backpropagation and Optimization Settings
     "use_gradient_descent": True,
-    "N_iters": 20,
+    "N_iters": 30,
     "learning_rate": 1e-2,
-    "use_visualize_grad": False,
+    "use_visualize_grad": True,
     "use_visualize_loss": True,
     "use_visualize_grad_debug": False,
     "backward_verbose": False,

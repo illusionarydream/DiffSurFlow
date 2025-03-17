@@ -762,6 +762,7 @@ class PfmDynamics:
                 self.pfm_grid.mac_umid.data[0],
                 self.pfm_grid.mac_umid.data[1],
             )
+
             self.advect_u.grad(
                 self.pfm_grid.mac_uprime.data[0],
                 self.pfm_grid.mac_uprime.data[1],
@@ -773,6 +774,7 @@ class PfmDynamics:
                 self.pfm_grid.mac_psi.data[1],
                 self.dx,
             )
+
             self.RK4_grid.grad(
                 self.pfm_grid.mac_psi.data[0],
                 self.pfm_grid.mac_T.data[0],

@@ -182,6 +182,18 @@ def fill_with_time3D(data: ti.template(), value: ti.template(), time_step: int):
 
 
 @ti.kernel
+def fill_with_time2D_grad(data: ti.template(), value: ti.template(), time_step: int):
+    for i in ti.ndrange(data.shape[1]):
+        data.grad[time_step, i] = value
+
+
+@ti.kernel
+def fill_with_time3D_grad(data: ti.template(), value: ti.template(), time_step: int):
+    for i, j in ti.ndrange(data.shape[1], data.shape[2]):
+        data.grad[time_step, i, j] = value
+
+
+@ti.kernel
 def fill_with_grad1D(data: ti.template(), value: ti.template()):
     for i in ti.ndrange(data.shape[0]):
         data.grad[i] = value
