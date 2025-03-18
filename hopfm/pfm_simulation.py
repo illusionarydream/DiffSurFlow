@@ -87,12 +87,12 @@ class Simulator:
             init_func.leapfrog_vel_func(self.pfm_dyn.grid_u, self.pfm_dyn.pfm_grid.ctr_X)
             split_central_vector(self.pfm_dyn.grid_u, self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_u.data[1])
             # initialize smoke
-            init_func.stripe_func(self.pfm_dyn.smoke, self.pfm_dyn.pfm_grid.ctr_X, 0.25, 0.48)
+            # init_func.stripe_func(self.pfm_dyn.smoke, self.pfm_dyn.pfm_grid.ctr_X, 0.25, 0.48)
         else:
             print("[LOAD] Load the initial state from checkpoint")
             self.pfm_dyn.pfm_grid.mac_u.data[0].from_numpy(np.load(os.path.join(self.ckptdir, "vel_x_numpy_" + str(self.from_frame) + ".npy")))
             self.pfm_dyn.pfm_grid.mac_u.data[1].from_numpy(np.load(os.path.join(self.ckptdir, "vel_y_numpy_" + str(self.from_frame) + ".npy")))
-            self.pfm_dyn.smoke.from_numpy(np.load(os.path.join(self.ckptdir, "smoke_numpy_" + str(self.from_frame) + ".npy")))
+            # self.pfm_dyn.smoke.from_numpy(np.load(os.path.join(self.ckptdir, "smoke_numpy_" + str(self.from_frame) + ".npy")))
         print("[LOAD] Done\n")
 
     @ti.ad.grad_replaced

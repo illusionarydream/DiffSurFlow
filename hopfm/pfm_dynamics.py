@@ -75,10 +75,10 @@ class PfmDynamics:
         self.max_speed = ti.field(float, shape=())
 
         # Smoke simulation
-        self.init_smoke = ti.Vector.field(3, float, shape=self.res)
-        self.smoke = ti.Vector.field(3, float, shape=self.res)
-        self.tmp_smoke = ti.Vector.field(3, float, shape=self.res)
-        self.err_smoke = ti.Vector.field(3, float, shape=self.res)
+        # self.init_smoke = ti.Vector.field(3, float, shape=self.res)
+        # self.smoke = ti.Vector.field(3, float, shape=self.res)
+        # self.tmp_smoke = ti.Vector.field(3, float, shape=self.res)
+        # self.err_smoke = ti.Vector.field(3, float, shape=self.res)
 
     @ti.kernel
     def init_particles_pos_uniform(
