@@ -10,7 +10,7 @@ config = {
     "dim": 2,
     # "res": [1024, 256],
     "res": [256, 64],
-    "total_steps": 40,
+    "total_steps": 20,
     "reinit_every": 10,
     "reinit_every_grad_m": 4,
     "CFL": 1.0,
@@ -29,12 +29,12 @@ config = {
     #
     # Time and Visualization Settings
     "use_visualization": False,
-    "visualize_every": 1,
+    "visualize_every": 10,
     "use_save_particles": False,
     "use_save_grid": False,
     "use_save_vorticity": False,
     "use_save_ckpt": False,
-    "ckpt_every": 1,
+    "use_save_smoke": True,
     "use_plot_particles": False,  # if plot particles when visualize vorticity
     "dpi_vor": 512 if False else 512 // 8,
     # "visualize_dt": 0.1,
@@ -43,9 +43,9 @@ config = {
     #
     # Backpropagation and Optimization Settings
     "use_gradient_descent": True,
-    "N_iters": 30,
+    "N_iters": 5,
     "learning_rate": 1e-2,
-    "use_visualize_grad": True,
+    "use_visualize_grad": False,
     "use_visualize_loss": True,
     "use_visualize_grad_debug": False,
     "backward_verbose": False,
@@ -57,6 +57,7 @@ config = {
     "vortdir": os.path.join("logs", exp_name, "vorticity"),
     "particlesdir": os.path.join("logs", exp_name, "particles"),
     "griddir": os.path.join("logs", exp_name, "grid"),
+    "smokedir": os.path.join("logs", exp_name, "smoke"),
     "backdir": os.path.join("logs", exp_name, "back"),
     "json_file": os.path.join("logs", exp_name, "config.json"),
 }

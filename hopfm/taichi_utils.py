@@ -37,12 +37,32 @@ def copy_from_with_time(source: ti.template(), dest: ti.template(), time_step: i
         dest[I] = source[time_step, I]
 
 
+@ti.kernel
+def copy2D_to_with_time(source: ti.template(), dest: ti.template(), time_step: int):
+    for i, j in source:
+        dest[time_step, i, j] = source[i, j]
+
+
+@ti.kernel
+def copy2D_from_with_time(source: ti.template(), dest: ti.template(), time_step: int):
+    for i, j in dest:
+        dest[i, j] = source[time_step, i, j]
+
+
 @ti.func
 def sample(qf: ti.template(), u: float, v: float):
     u_dim, v_dim = qf.shape
     i = ti.max(0, ti.min(int(u), u_dim - 1))
     j = ti.max(0, ti.min(int(v), v_dim - 1))
     return qf[i, j]
+
+
+@ti.func
+def sample_with_time(qf: ti.template(), u: float, v: float, time_step: int):
+    u_dim, v_dim = qf.shape[1], qf.shape[2]
+    i = ti.max(0, ti.min(int(u), u_dim - 1))
+    j = ti.max(0, ti.min(int(v), v_dim - 1))
+    return qf[time_step, i, j]
 
 
 @ti.func
@@ -94,6 +114,27 @@ def split_central_vector(central: ti.template(), horizontal: ti.template(), vert
         t = sample(central, i, j)
         b = sample(central, i, j - 1)
         vertical[i, j] = 0.5 * (t.y + b.y)
+
+
+@ti.kernel
+def split_central_vector_in_stripe(
+    central: ti.template(),
+    horizontal: ti.template(),
+    vertical: ti.template(),
+    position: ti.template(),
+    x_start: float,
+    x_end: float,
+):
+    for i, j in horizontal:
+        r = sample(central, i, j)
+        l = sample(central, i - 1, j)
+        if x_start <= position[i, j].x <= x_end and 0.15 <= position[i, j].y <= 0.85:
+            horizontal[i, j] = 0.5 * (r.x + l.x)
+    for i, j in vertical:
+        t = sample(central, i, j)
+        b = sample(central, i, j - 1)
+        if x_start <= position[i, j].x <= x_end and 0.15 <= position[i, j].y <= 0.85:
+            vertical[i, j] = 0.5 * (t.y + b.y)
 
 
 @ti.kernel

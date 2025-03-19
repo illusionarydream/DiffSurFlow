@@ -30,7 +30,8 @@ class PfmGrid:
 
         # grid back flow map
         self.mac_T = MacField(dim, res, vecr, float, need_grad=need_grad)  # backward deformation gradient
-        self.mac_psi = MacField(dim, res, vecr, float, need_grad=need_grad)  # backward deformation map
+        self.mac_psi = MacField(dim, res, vecr, float, need_grad=need_grad)  # backward deformation map, used for mid-point advection
+        self.mac_psi_full = MacField(dim, res, vecr, float, need_grad=need_grad)  # backward deformation map, used for full advection
         # self.mac_T = MacField(dim, res, vecr, float)
         # self.mac_psi = MacField(dim, res, vecr, float)
 

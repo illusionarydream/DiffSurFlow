@@ -3,6 +3,7 @@ import numpy as np
 
 from pfm_dynamics import PfmDynamics
 from loss_func import LossFunc
+from optimizer import AdamOptimizer
 import init_func
 
 from taichi_utils import *
@@ -63,6 +64,7 @@ class Simulator:
         # backward optimization
         self.itr_loss = np.zeros(self.N_iters)
         self.loss_func = LossFunc()
+        self.optimizer = AdamOptimizer(self.dim, self.learning_rate)
 
         # frame index for visualization
         self.frame_energy = np.zeros(self.total_frames + 1)
@@ -83,22 +85,41 @@ class Simulator:
         print("[LOAD] Loading the initial state")
         if self.from_frame <= 0:
             print("[LOAD] Set the initial state")
-            # set init_m
-            init_func.leapfrog_vel_func(self.pfm_dyn.grid_u, self.pfm_dyn.pfm_grid.ctr_X)
-            split_central_vector(self.pfm_dyn.grid_u, self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_u.data[1])
+            # set initial grid velocity field
+            # init_func.leapfrog_vel_func(self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.ctr_X)
+            self.pfm_dyn.initial_vel[None] = [0.0, 0.0]
             # initialize smoke
-            # init_func.stripe_func(self.pfm_dyn.smoke, self.pfm_dyn.pfm_grid.ctr_X, 0.25, 0.48)
+            self.pfm_dyn.init_smoke_pos[None] = [1.2, 0.5]
+            self.pfm_dyn.target_smoke_pos[None] = [1.0, 0.5]
+            # initialize target smoke
+            init_func.sphere_func(
+                self.pfm_dyn.target_smoke,
+                self.pfm_dyn.pfm_grid.ctr_X,
+                center=self.pfm_dyn.target_smoke_pos,
+                radius=0.2,
+            )
         else:
             print("[LOAD] Load the initial state from checkpoint")
             self.pfm_dyn.pfm_grid.mac_u.data[0].from_numpy(np.load(os.path.join(self.ckptdir, "vel_x_numpy_" + str(self.from_frame) + ".npy")))
             self.pfm_dyn.pfm_grid.mac_u.data[1].from_numpy(np.load(os.path.join(self.ckptdir, "vel_y_numpy_" + str(self.from_frame) + ".npy")))
-            # self.pfm_dyn.smoke.from_numpy(np.load(os.path.join(self.ckptdir, "smoke_numpy_" + str(self.from_frame) + ".npy")))
+            self.pfm_dyn.smoke.from_numpy(np.load(os.path.join(self.ckptdir, "smoke_numpy_" + str(self.from_frame) + ".npy")))
         print("[LOAD] Done\n")
 
     @ti.ad.grad_replaced
     def init_scene(self):
         print("[INIT] Start initialization")
         # * Initialize the grid phase
+        init_func.stripe_constant_vel_func(
+            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.pfm_grid.ctr_X,
+            0.0,
+            4.0,
+            self.pfm_dyn.initial_vel,
+        )  # set as a stripe constant velocity
+        split_central_vector(
+            self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_u.data[1]
+        )  # grid_init_u -> mac_u
+        copy_to(self.pfm_dyn.grid_init_u, self.pfm_dyn.grid_u)  # for visualization
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
         self.pfm_dyn.solver.Poisson(self.pfm_dyn.pfm_grid.mac_umidprime.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
@@ -140,6 +161,16 @@ class Simulator:
             -1,
         )
 
+        # * Initialize the smoke field
+        init_func.sphere_func(
+            self.pfm_dyn.init_smoke,
+            self.pfm_dyn.pfm_grid.ctr_X,
+            center=self.pfm_dyn.init_smoke_pos,
+            radius=0.2,
+        )  # set as a sphere
+
+        copy2D_to_with_time(self.pfm_dyn.init_smoke, self.pfm_dyn.smoke, 0)
+
         # * Output the initial state
         curl(self.pfm_dyn.grid_u, self.pfm_dyn.grid_w, self.pfm_dyn.dx)
         w_numpy = self.pfm_dyn.grid_w.to_numpy()
@@ -155,6 +186,14 @@ class Simulator:
     def init_scene_grad(self, from_frame=0):
         if self.backward_verbose:
             print("[Backprop] Running initialization")
+
+        # * Optimize initial velocity
+        # recover the temporary variables
+        split_central_vector(self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_u.data[1])  # get mac_u
+        copy_to(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
+        copy_to(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
+        self.pfm_dyn.solver.Poisson(self.pfm_dyn.pfm_grid.mac_umidprime.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])  # get mac_umidprime
+
         # m_a0 -> mac_umidprime
         self.pfm_dyn.init_particles_imp.grad(
             self.pfm_dyn.pfm_particle.m_a,
@@ -172,6 +211,34 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_u.data[0],
             self.pfm_dyn.pfm_grid.mac_u.data[1],
         )
+
+        # # mac_u -> grid_init_u
+        split_central_vector.grad(
+            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.pfm_grid.mac_u.data[0],
+            self.pfm_dyn.pfm_grid.mac_u.data[1],
+        )
+
+        # grid_init_u -> initial_vel
+        init_func.stripe_constant_vel_func.grad(
+            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.pfm_grid.ctr_X,
+            0.0,
+            4.0,
+            self.pfm_dyn.initial_vel,
+        )
+
+        # * Optimize initial smoke position
+        # copy2D_to_with_time.grad(self.pfm_dyn.init_smoke, self.pfm_dyn.smoke, 0)
+
+        # # init_smoke -> init_smoke_pos
+        # init_func.sphere_func.grad(
+        #     self.pfm_dyn.init_smoke,
+        #     self.pfm_dyn.pfm_grid.ctr_X,
+        #     center=self.pfm_dyn.init_smoke_pos,
+        #     radius=0.2,
+        # )
+
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
 
@@ -196,6 +263,7 @@ class Simulator:
 
         # compute vorticity field and particles position
         curl(self.pfm_dyn.grid_u, self.pfm_dyn.grid_w, self.pfm_dyn.dx)
+        u_numpy = self.pfm_dyn.grid_u.to_numpy()
         w_numpy = self.pfm_dyn.grid_w.to_numpy()
         x_numpy = self.pfm_dyn.pfm_particle.x.to_numpy()
 
@@ -228,9 +296,15 @@ class Simulator:
                 {"u": self.pfm_dyn.grid_u, "vort": self.pfm_dyn.grid_w},
                 self.griddir + "/cell_" + str(frame_idx),
             )
+            write_image2D(
+                u_numpy,
+                self.griddir,
+                frame_idx,
+                dpi=self.dpi_vor,
+            )
 
-        # output the checkpoint: mac velocity and smoke
-        if frame_idx % self.ckpt_every == 0 and self.use_save_ckpt:
+        # output the checkpoint: mac velocity
+        if self.use_save_ckpt:
             np.save(
                 os.path.join(self.ckptdir, "vel_x_numpy_" + str(frame_idx)),
                 self.pfm_dyn.pfm_grid.mac_umidprime.data[0].to_numpy(),
@@ -239,7 +313,18 @@ class Simulator:
                 os.path.join(self.ckptdir, "vel_y_numpy_" + str(frame_idx)),
                 self.pfm_dyn.pfm_grid.mac_umidprime.data[1].to_numpy(),
             )
-            # np.save(os.path.join(self.ckptdir, "smoke_numpy_" + str(frame_idx)), smoke.to_numpy())
+
+        # output the smoke field
+        if self.use_save_smoke:
+            smoke_np = self.pfm_dyn.smoke.to_numpy()
+            target_smoke_np = self.pfm_dyn.target_smoke.to_numpy() / 4
+            output_smoke = smoke_np + target_smoke_np
+            write_image3D(
+                output_smoke[i],
+                self.smokedir,
+                frame_idx,
+                dpi=self.dpi_vor,
+            )
 
     def visualize_loss(self):
         plt.figure()
@@ -280,8 +365,8 @@ class Simulator:
 
         print(Fore.BLUE + "[Visualize] Start with debug\n")
         # output grid variables
-        x_range = range(15, 17)
-        y_range = range(25, 27)
+        x_range = range(60, 62)
+        y_range = range(30, 32)
         print("mac_u")
         for x in x_range:
             for y in y_range:
@@ -341,9 +426,11 @@ class Simulator:
             if self.forward_verbose:
                 print(f"reinit short-distance mapping at step {i}")
 
+        # * Advect smoke
+        self.pfm_dyn.advection_smoke(curr_dt, i)
+
         # * Main simulation step: Advection => P2G => Poisson => G2P(Reinitialization).
         self.pfm_dyn.advection(curr_dt, i, reinit_long_flag, reinit_short_flag)
-        # advect_smoke(init_smoke, smoke, psi_x_grid, psi_y_grid, dx)
 
     @ti.ad.grad_for(one_step)
     def one_step_grad(self, i: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag: bool):
@@ -359,12 +446,15 @@ class Simulator:
             self.pfm_dyn.reinit_long_map(i, iL, iS)
         elif reinit_short_flag:
             self.pfm_dyn.reinit_short_map(i, iS)
+        self.pfm_dyn.advection_smoke(curr_dt, i)
         self.pfm_dyn.advection(curr_dt, i, reinit_long_flag, reinit_short_flag)
         if self.backward_verbose:
             print("[Backprop] Recovered the numerical value of the temporary variables")
 
         # Backpropagate the loss
         self.pfm_dyn.advection_grad(curr_dt, i, reinit_long_flag, reinit_short_flag)
+
+        self.pfm_dyn.advection_smoke_grad(curr_dt, i)
         if reinit_short_flag:
             self.pfm_dyn.reinit_short_map_grad(i, iS)
         if reinit_long_flag:
@@ -374,12 +464,12 @@ class Simulator:
         if self.backward_verbose:
             print("[Backprop] Backpropagated the loss")
 
-        # clear temporary variables grad
-        self.pfm_dyn.clear_grad()
-
         # ? Debug visualization
         if self.use_visualize_grad_debug:
             self.visualize_debug(i, iL, iS)
+
+        # clear temporary variables grad
+        self.pfm_dyn.clear_grad()
 
         end_time = time.time()
         step_time = end_time - start_time
@@ -426,11 +516,6 @@ class Simulator:
                 self.visualize_forward(frame_idx, i)
                 print("[Visualize] Output frame: ", frame_idx, "\n", flush=True)
 
-    @ti.kernel
-    def gradient_descent(self, u0: ti.template(), lr: ti.f32):
-        for i, j in u0:
-            u0[i, j] -= lr * u0.grad[i, j]
-
     ############################
     ### Main Simulation Loop ###
     ############################
@@ -453,17 +538,21 @@ class Simulator:
 
                     # * compute loss
                     self.loss_func.reset()
-                    self.loss_func.compute(
-                        self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-                        self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+                    # self.loss_func.compute(
+                    #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+                    #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+                    # )
+                    self.loss_func.compute_smoke_MSE(
+                        self.pfm_dyn.smoke,
+                        self.pfm_dyn.target_smoke,
+                        self.total_steps,
                     )
 
                 self.itr_loss[iter] = self.loss_func.loss[None]
                 print(f"[Loss] get the {iter}-th loss: {self.loss_func.loss[None]}")
 
-                # gradient descent
-                self.gradient_descent(self.pfm_dyn.pfm_grid.mac_u.data[0], self.learning_rate)
-                self.gradient_descent(self.pfm_dyn.pfm_grid.mac_u.data[1], self.learning_rate)
+                # * gradient descent
+                self.optimizer.step(self.pfm_dyn.initial_vel, verbose=True)
 
                 if self.use_visualize_grad:
                     self.visualize_backward(iter)

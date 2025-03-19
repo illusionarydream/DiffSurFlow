@@ -74,11 +74,42 @@ class PfmDynamics:
         # CFL related
         self.max_speed = ti.field(float, shape=())
 
+        # * Density field
         # Smoke simulation
-        # self.init_smoke = ti.Vector.field(3, float, shape=self.res)
-        # self.smoke = ti.Vector.field(3, float, shape=self.res)
+        self.init_smoke_pos = ti.Vector.field(2, float, shape=(), needs_grad=self.use_gradient_descent)
+        self.target_smoke_pos = ti.Vector.field(2, float, shape=(), needs_grad=self.use_gradient_descent)
+        self.init_smoke = ti.Vector.field(3, float, shape=self.res, needs_grad=self.use_gradient_descent)  # initial smoke density
+        self.target_smoke = ti.Vector.field(3, float, shape=self.res)  # target smoke density
+        if self.dim == 2:
+            self.smoke = ti.Vector.field(
+                3,
+                float,
+                shape=(self.steps_shape[0], self.res[0], self.res[1]),
+                needs_grad=self.use_gradient_descent,
+            )  # smoke density
+        elif self.dim == 3:
+            self.smoke = ti.Vector.field(
+                3,
+                float,
+                shape=(self.steps_shape[0], self.res[0], self.res[1], self.res_z),
+                needs_grad=self.use_gradient_descent,
+            )
         # self.tmp_smoke = ti.Vector.field(3, float, shape=self.res)
         # self.err_smoke = ti.Vector.field(3, float, shape=self.res)
+
+        # # * Wind Source
+        self.grid_init_u = ti.Vector.field(
+            self.dim,
+            float,
+            shape=self.res,
+            needs_grad=self.use_gradient_descent,
+        )  # initial velocity
+        self.initial_vel = ti.Vector.field(
+            self.dim,
+            float,
+            shape=(),
+            needs_grad=self.use_gradient_descent,
+        )
 
     @ti.kernel
     def init_particles_pos_uniform(
@@ -218,6 +249,40 @@ class PfmDynamics:
             # final advance
             psi_x_out[i, j] = psi_x_in[i, j] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
             T_x_out[i, j] = T_x_in[i, j] + neg_dt * 1.0 / 6 * (dT_x_dt1 + 2 * dT_x_dt2 + 2 * dT_x_dt3 + dT_x_dt4)  # advance full
+
+    @ti.kernel
+    def RK4_grid_X(
+        self,
+        psi_x_out: ti.template(),
+        psi_x_in: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        dx: float,
+    ):
+        # advance the grid psi and T of [i, j] and one particular direction using RK4 method.
+        for i, j in psi_x_out:
+            neg_dt = -1 * dt  # travel back in time
+            # first
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x_in[i, j], dx)
+            # u1, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x_in[i, j], dx)
+            # prepare second
+            psi_x1 = psi_x_in[i, j] + 0.5 * neg_dt * u1  # advance 0.5 steps
+            # second
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x1, dx)
+            # u2, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x1, dx)
+            # prepare third
+            psi_x2 = psi_x_in[i, j] + 0.5 * neg_dt * u2  # advance 0.5 again
+            # third
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x2, dx)
+            # u3, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x2, dx)
+            # prepare fourth
+            psi_x3 = psi_x_in[i, j] + 1.0 * neg_dt * u3
+            # fourth
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x3, dx)
+            # u4, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x3, dx)
+            # final advance
+            psi_x_out[i, j] = psi_x_in[i, j] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
 
     @ti.kernel
     def RK4_T_forward(
@@ -383,6 +448,27 @@ class PfmDynamics:
             # u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_y[i, j], dx)
             u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_y[i, j], dx)
             u_y1[i, j] = T_y[i, j].dot(u_at_psi)
+
+    @ti.kernel
+    def advect_smoke(
+        self,
+        smoke: ti.template(),
+        psi_x: ti.template(),
+        psi_y: ti.template(),
+        dx: float,
+        t: int,
+    ):
+        # horizontal velocity
+        for i, j in ti.ndrange(smoke.shape[1], smoke.shape[2]):
+            psi_c = 0.25 * (psi_x[i, j] + psi_x[i + 1, j] + psi_y[i, j] + psi_y[i, j + 1])
+            self.grid_intp.interp_ctr_with_time(smoke, psi_c, dx, i, j, t, BL_x=0.5, BL_y=0.5)
+
+            # ? debug
+            # if smoke[t + 1, i, j][0] > 0.5:
+            # print(smoke[t, i, j], smoke[t + 1, i, j])
+            # print(self.pfm_grid.mac_u.data[0][i, j], self.pfm_grid.mac_u.data[1][i, j])
+            # print((psi_c - self.pfm_grid.ctr_X[i, j]) / dx)
+            # print(i, j, psi_c)
 
     @ti.kernel
     def update_particles_grad_m(self, grad_m: ti.template(), grad_m0: ti.template(), T: ti.template(), t: int, tS: int):
@@ -561,6 +647,7 @@ class PfmDynamics:
                 self.pfm_grid.mac_psi.data[1],
                 self.dx,
             )
+            # solve Poisson for the midpoint velocity field
             copy_to(self.pfm_grid.mac_umid.data[0], self.pfm_grid.mac_umidprime.data[0])
             copy_to(self.pfm_grid.mac_umid.data[1], self.pfm_grid.mac_umidprime.data[1])
             self.solver.Poisson(self.pfm_grid.mac_umidprime.data[0], self.pfm_grid.mac_umidprime.data[1])
@@ -603,6 +690,33 @@ class PfmDynamics:
                 t,
             )  # update T and x.
 
+    # * MAIN FUNCTION: Advect Smoke
+    def advection_smoke(self, dt: float, t: int):
+        # Advect the smoke density
+        self.RK4_grid_X(
+            self.pfm_grid.mac_psi_full.data[0],
+            self.pfm_grid.mac_X0.data[0],
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            dt,
+            self.dx,
+        )
+        self.RK4_grid_X(
+            self.pfm_grid.mac_psi_full.data[1],
+            self.pfm_grid.mac_X0.data[1],
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            dt,
+            self.dx,
+        )
+        self.advect_smoke(
+            self.smoke,
+            self.pfm_grid.mac_psi_full.data[0],
+            self.pfm_grid.mac_psi_full.data[1],
+            self.dx,
+            t,
+        )
+
     # * MAIN FUNCTION: Particle2Grid
     def particle_to_grid(self, t: int, tL: int, tS: int):
         """
@@ -644,6 +758,16 @@ class PfmDynamics:
             self.pfm_grid.mac_p2g_weight.data[1],
         )
 
+        # wind source
+        # split_central_vector_in_stripe(
+        #     self.grid_init_u,
+        #     self.pfm_grid.mac_u.data[0],
+        #     self.pfm_grid.mac_u.data[1],
+        #     self.pfm_grid.ctr_X,
+        #     0.0,
+        #     4.0,
+        # )
+
         # Poisson
         copy_to(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0])
         copy_to(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1])
@@ -661,6 +785,7 @@ class PfmDynamics:
             self.pfm_grid.mac_uprime.data[0].grad[I] = 0.0
             self.pfm_grid.mac_umidprime.data[0].grad[I] = 0.0
             self.pfm_grid.mac_psi.data[0].grad[I] = 0.0
+            self.pfm_grid.mac_psi_full.data[0].grad[I] = 0.0
             self.pfm_grid.mac_T.data[0].grad[I] = 0.0
 
         for I in ti.grouped(self.pfm_grid.mac_psi.data[1].grad):
@@ -669,6 +794,7 @@ class PfmDynamics:
             self.pfm_grid.mac_uprime.data[1].grad[I] = 0.0
             self.pfm_grid.mac_umidprime.data[1].grad[I] = 0.0
             self.pfm_grid.mac_psi.data[1].grad[I] = 0.0
+            self.pfm_grid.mac_psi_full.data[1].grad[I] = 0.0
             self.pfm_grid.mac_T.data[1].grad[I] = 0.0
 
         for i in self.pfm_particle.m:
@@ -796,6 +922,33 @@ class PfmDynamics:
                 self.dx,
             )
 
+    # * MAIN FUNCTION: Advect Smoke
+    def advection_smoke_grad(self, dt: float, t: int):
+        # Advect the smoke density
+        self.advect_smoke.grad(
+            self.smoke,
+            self.pfm_grid.mac_psi_full.data[0],
+            self.pfm_grid.mac_psi_full.data[1],
+            self.dx,
+            t,
+        )
+        self.RK4_grid_X.grad(
+            self.pfm_grid.mac_psi_full.data[0],
+            self.pfm_grid.mac_X0.data[0],
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            dt,
+            self.dx,
+        )
+        self.RK4_grid_X.grad(
+            self.pfm_grid.mac_psi_full.data[1],
+            self.pfm_grid.mac_X0.data[1],
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            dt,
+            self.dx,
+        )
+
     # * MAIN FUNCTION: Particle2Grid
     def particle_to_grid_grad(self, t: int, tL: int, tS: int):
         # Poisson
@@ -822,6 +975,15 @@ class PfmDynamics:
             self.dx,
             t,
         )
+        # wind source
+        # split_central_vector_in_stripe.grad(
+        #     self.grid_init_u,
+        #     self.pfm_grid.mac_u.data[0],
+        #     self.pfm_grid.mac_u.data[1],
+        #     self.pfm_grid.ctr_X,
+        #     0.0,
+        #     4.0,
+        # )
         # update grad_m_c=T_bc^T@m_b@T_bc
         self.update_particles_grad_m.grad(self.pfm_particle.grad_m, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, t, tS)
         # m_c=T_ac^T@m_a

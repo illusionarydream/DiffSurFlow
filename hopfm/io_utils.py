@@ -6,6 +6,7 @@ import glob
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 from colorama import Fore, Style, init
+from PIL import Image
 
 
 # remove everything in dir
@@ -41,12 +42,30 @@ def comp_vort(vel_img):  # compute the curl of velocity
     return vort_img
 
 
-def write_image(img_xy, outdir, i):
-    img = np.flip(img_xy.transpose([1, 0, 2]), 0)
+def write_image2D(img_xy, outdir, i, dpi=512 // 8):
+    zero_channel = np.zeros((img_xy.shape[0], img_xy.shape[1], 1))
+    img_xyz = np.concatenate([img_xy, zero_channel], axis=2)
+    max_val, min_val = np.max(img_xy), np.min(img_xy)
+    img_xyz = (img_xyz - min_val) / (max_val - min_val + 1e-6)
+
+    img = np.flip(img_xyz.transpose([1, 0, 2]), 0)
     # take the predicted c map
     img8b = to8b(img)
+    pil_image = Image.fromarray(img8b)
     save_filepath = os.path.join(outdir, "{:04d}.png".format(i))
-    imageio.imwrite(save_filepath, img8b)
+    pil_image.save(save_filepath, dpi=(dpi, dpi))
+
+
+def write_image3D(img_xyz, outdir, i, dpi=512 // 8):
+    max_val, min_val = np.max(img_xyz), np.min(img_xyz)
+    img_xyz = (img_xyz - min_val) / (max_val - min_val + 1e-6)
+
+    img = np.flip(img_xyz.transpose([1, 0, 2]), 0)
+    # take the predicted c map
+    img8b = to8b(img)
+    pil_image = Image.fromarray(img8b)
+    save_filepath = os.path.join(outdir, "{:04d}.png".format(i))
+    pil_image.save(save_filepath, dpi=(dpi, dpi))
 
 
 def write_field(img, outdir, i, particles_pos, cell_type=None, vmin=0, vmax=1, plot_particles=False, dpi=512 // 8):

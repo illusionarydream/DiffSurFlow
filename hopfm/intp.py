@@ -199,6 +199,40 @@ class GridInterpolator:
                     else:
                         vf[ii, jj] += (m[D_idx]) * weight
 
+    @ti.func
+    def interp_ctr_with_time(self, ctr_X, p, dx, output_i, output_j, time_step, BL_x=0.5, BL_y=0.5):
+        u_dim, v_dim = ctr_X.shape[1], ctr_X.shape[2]
+
+        u, v = p / dx
+        u = u - BL_x
+        v = v - BL_y
+
+        iu, iv = ti.floor(u - 1.0), ti.floor(v - 1.0)
+        du, dv = u - iu, v - iv
+
+        w_x = [
+            1.0 / 6.0 * (2.0 - du) ** 3,
+            2.0 / 3.0 - (du - 1.0) ** 2 + 0.5 * (du - 1.0) ** 3,
+            2.0 / 3.0 - (du - 2.0) ** 2 - 0.5 * (du - 2.0) ** 3,
+            1.0 / 6.0 * (du - 1.0) ** 3,
+        ]
+        w_y = [
+            1.0 / 6.0 * (2.0 - dv) ** 3,
+            2.0 / 3.0 - (dv - 1.0) ** 2 + 0.5 * (dv - 1.0) ** 3,
+            2.0 / 3.0 - (dv - 2.0) ** 2 - 0.5 * (dv - 2.0) ** 3,
+            1.0 / 6.0 * (dv - 1.0) ** 3,
+        ]
+
+        interp_res = ti.Vector([0.0, 0.0, 0.0])
+        for i in ti.static(range(4)):
+            for j in ti.static(range(4)):
+                ii, jj = int(iu + i + eps), int(iv + j + eps)
+                if 0 <= ii < u_dim and 0 <= jj < v_dim:
+                    weight = w_x[i] * w_y[j]
+                    interp_res += ctr_X[time_step, ii, jj] * weight
+
+        ctr_X[time_step + 1, output_i, output_j] = interp_res
+
     # @ti.func
     # def interp_macu_2_grad_hessian(self, vf, p, dx, BL_x=0.5, BL_y=0.5):
     #     u_dim, v_dim = vf.shape
