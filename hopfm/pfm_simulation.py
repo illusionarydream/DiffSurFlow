@@ -64,10 +64,11 @@ class Simulator:
         # backward optimization
         self.itr_loss = np.zeros(self.N_iters)
         self.loss_func = LossFunc()
-        self.optimizer = AdamOptimizer(self.dim, self.learning_rate)
+        self.optimizer = AdamOptimizer(1, self.learning_rate)
 
-        # frame index for visualization
+        # visualization
         self.frame_energy = np.zeros(self.total_frames + 1)
+        self.target_size = int(self.res * self.target_height_size / self.res[1])
         self.w_min = 0
         self.w_max = 0
 
@@ -86,12 +87,14 @@ class Simulator:
         if self.from_frame <= 0:
             print("[LOAD] Set the initial state")
             # set initial grid velocity field
+            init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
             # init_func.leapfrog_vel_func(self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.ctr_X)
-            self.pfm_dyn.initial_vel[None] = [0.0, 0.0]
+            self.pfm_dyn.ux_init[None] = 0.0
+            self.pfm_dyn.uy_init[None] = 0.0
             # initialize smoke
-            self.pfm_dyn.init_smoke_pos[None] = [1.2, 0.5]
-            self.pfm_dyn.target_smoke_pos[None] = [1.0, 0.5]
-            # initialize target smoke
+            self.pfm_dyn.init_smoke_pos[None] = [1.0, 0.5]
+            self.pfm_dyn.target_smoke_pos[None] = [2.0, 0.5]
+            # set the target smoke field
             init_func.sphere_func(
                 self.pfm_dyn.target_smoke,
                 self.pfm_dyn.pfm_grid.ctr_X,
@@ -109,20 +112,24 @@ class Simulator:
     def init_scene(self):
         print("[INIT] Start initialization")
         # * Initialize the grid phase
-        init_func.stripe_constant_vel_func(
-            self.pfm_dyn.grid_init_u,
-            self.pfm_dyn.pfm_grid.ctr_X,
-            0.0,
-            4.0,
-            self.pfm_dyn.initial_vel,
-        )  # set as a stripe constant velocity
         split_central_vector(
-            self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_u.data[1]
+            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.pfm_grid.mac_u.data[0],
+            self.pfm_dyn.pfm_grid.mac_u.data[1],
         )  # grid_init_u -> mac_u
-        copy_to(self.pfm_dyn.grid_init_u, self.pfm_dyn.grid_u)  # for visualization
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
-        self.pfm_dyn.solver.Poisson(self.pfm_dyn.pfm_grid.mac_umidprime.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
+        self.pfm_dyn.solver.Poisson(
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            ux_init=self.pfm_dyn.ux_init,
+            uy_init=self.pfm_dyn.uy_init,
+        )  # get mac_umidprime
+        get_central_vector(
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.grid_u,
+        )  # visualize div-free velo
 
         # * Initialize particles phase
         # init x
@@ -192,7 +199,12 @@ class Simulator:
         split_central_vector(self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_u.data[1])  # get mac_u
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
-        self.pfm_dyn.solver.Poisson(self.pfm_dyn.pfm_grid.mac_umidprime.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])  # get mac_umidprime
+        self.pfm_dyn.solver.Poisson(
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.ux_init,
+            self.pfm_dyn.uy_init,
+        )  # get mac_umidprime
 
         # m_a0 -> mac_umidprime
         self.pfm_dyn.init_particles_imp.grad(
@@ -210,6 +222,8 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
             self.pfm_dyn.pfm_grid.mac_u.data[0],
             self.pfm_dyn.pfm_grid.mac_u.data[1],
+            self.pfm_dyn.ux_init,
+            self.pfm_dyn.uy_init,
         )
 
         # # mac_u -> grid_init_u
@@ -217,15 +231,6 @@ class Simulator:
             self.pfm_dyn.grid_init_u,
             self.pfm_dyn.pfm_grid.mac_u.data[0],
             self.pfm_dyn.pfm_grid.mac_u.data[1],
-        )
-
-        # grid_init_u -> initial_vel
-        init_func.stripe_constant_vel_func.grad(
-            self.pfm_dyn.grid_init_u,
-            self.pfm_dyn.pfm_grid.ctr_X,
-            0.0,
-            4.0,
-            self.pfm_dyn.initial_vel,
         )
 
         # * Optimize initial smoke position
@@ -246,6 +251,7 @@ class Simulator:
     ### Visualization Phase ###
     ############################
 
+    @ti.ad.grad_replaced
     def visualize_forward(self, frame_idx, i: int):
         # for visualization
         # * output the energy of the frame
@@ -300,7 +306,7 @@ class Simulator:
                 u_numpy,
                 self.griddir,
                 frame_idx,
-                dpi=self.dpi_vor,
+                target_size=self.target_size,
             )
 
         # output the checkpoint: mac velocity
@@ -323,8 +329,17 @@ class Simulator:
                 output_smoke[i],
                 self.smokedir,
                 frame_idx,
-                dpi=self.dpi_vor,
+                target_size=self.target_size,
             )
+
+        if self.use_gradient_descent:
+            print("[Visualize] Output Iteration: ", frame_idx, "\n", flush=True)
+        else:
+            print("[Visualize] Output frame: ", frame_idx, "\n", flush=True)
+
+    @ti.ad.grad_for(visualize_forward)
+    def visualize_forward_grad(self, frame_idx, i: int):
+        pass
 
     def visualize_loss(self):
         plt.figure()
@@ -334,6 +349,7 @@ class Simulator:
         plt.title("Loss over Iterations")
         plt.legend()
         plt.show()
+        # plt.savefig(os.path.join(self.logsdir, "loss.png"))
 
     def visualize_backward(self, itr):
         # for visualization
@@ -409,8 +425,10 @@ class Simulator:
         self.pfm_dyn.particle_to_grid(i, iL, iS)
 
         # * Determine dt by CFL condition
-        self.pfm_dyn.calc_max_speed()
-        curr_dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[None]
+        curr_dt = self.fixed_dt
+        if self.use_CFL:
+            self.pfm_dyn.calc_max_speed()
+            curr_dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[None]
 
         # * Reinitialize long&short flow map
         # reinitialize long flow map if j == 0:
@@ -440,8 +458,10 @@ class Simulator:
 
         # Recover the numerical value of the temporary variables
         self.pfm_dyn.particle_to_grid(i, iL, iS)
-        self.pfm_dyn.calc_max_speed()
-        curr_dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[None]
+        curr_dt = self.fixed_dt
+        if self.use_CFL:
+            self.pfm_dyn.calc_max_speed()
+            curr_dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[None]
         if reinit_long_flag:
             self.pfm_dyn.reinit_long_map(i, iL, iS)
         elif reinit_short_flag:
@@ -478,7 +498,7 @@ class Simulator:
 
         print("[Backprop] Done with step: ", i, "\n", flush=True)
 
-    def forward(self):
+    def forward(self, iter=-1):
         # * Initialize the scene
         self.init_scene()
 
@@ -511,10 +531,45 @@ class Simulator:
                 iS += 1
 
             # * Visualization
-            if frame_idx >= self.from_frame and frame_idx < self.total_frames and i % self.visualize_every == 0 and self.use_visualization:
+            # Gradient descent mode: only output the last frame
+            if self.use_gradient_descent and self.use_visualization and i == self.total_steps - 1:
+                self.visualize_forward(iter, i)
+            # Normal mode: output every visualize_every frames
+            if (
+                frame_idx >= self.from_frame
+                and frame_idx < self.total_frames
+                and i % self.visualize_every == 0
+                and self.use_visualization
+                and not self.use_gradient_descent
+            ):
                 frame_idx += 1
                 self.visualize_forward(frame_idx, i)
-                print("[Visualize] Output frame: ", frame_idx, "\n", flush=True)
+
+    def compute_loss(self, iter, verbose=False):
+        # * Compute loss
+        self.loss_func.reset()
+        # velocity loss
+        # self.loss_func.compute(
+        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+        # )
+        # smoke loss
+        # self.loss_func.compute_smoke_MSE(
+        #     self.pfm_dyn.smoke,
+        #     self.pfm_dyn.target_smoke,
+        #     self.total_steps,
+        # )
+        self.loss_func.compute_smoke_pos_MSE(
+            self.pfm_dyn.smoke,
+            self.pfm_dyn.target_smoke,
+            self.pfm_dyn.pfm_grid.ctr_X,
+            self.pfm_dyn.target_smoke_pos,
+            self.total_steps,
+        )
+
+        self.itr_loss[iter] = self.loss_func.loss[None]
+        if verbose:
+            print(f"[Loss] get the {iter}-th loss: {self.loss_func.loss[None]}")
 
     ############################
     ### Main Simulation Loop ###
@@ -534,25 +589,13 @@ class Simulator:
 
                 with ti.ad.Tape(loss=self.loss_func.loss, validation=False):
                     # * forward simulation
-                    self.forward()
+                    self.forward(iter=iter)
 
                     # * compute loss
-                    self.loss_func.reset()
-                    # self.loss_func.compute(
-                    #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-                    #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-                    # )
-                    self.loss_func.compute_smoke_MSE(
-                        self.pfm_dyn.smoke,
-                        self.pfm_dyn.target_smoke,
-                        self.total_steps,
-                    )
-
-                self.itr_loss[iter] = self.loss_func.loss[None]
-                print(f"[Loss] get the {iter}-th loss: {self.loss_func.loss[None]}")
+                    self.compute_loss(iter, verbose=True)
 
                 # * gradient descent
-                self.optimizer.step(self.pfm_dyn.initial_vel, verbose=True)
+                self.optimizer.step(self.pfm_dyn.ux_init, verbose=True)
 
                 if self.use_visualize_grad:
                     self.visualize_backward(iter)
@@ -562,3 +605,34 @@ class Simulator:
             # Visualization
             if self.use_visualize_loss:
                 self.visualize_loss()
+
+    def run_grid(self):
+
+        # grid
+        grid_res = [10, 10]
+        ux_domain = [0.0, 1.0]
+        uy_domain = [0.0, 1.0]
+        ux_range = np.linspace(ux_domain[0], ux_domain[1], grid_res[0])
+        uy_range = np.linspace(uy_domain[0], uy_domain[1], grid_res[1])
+
+        grid_loss = np.zeros((grid_res[0], grid_res[1]))
+        for i in range(grid_res[0]):
+            for j in range(grid_res[1]):
+                # set the parameter
+                ui, uj = ux_range[i], uy_range[j]
+                self.pfm_dyn.initial_vel[None] = [ui, uj]
+
+                # initialize the scene
+                self.init_scene()
+
+                # forward simulation
+                self.forward()
+
+                # compute loss
+                self.compute_loss(0, verbose=True)
+                grid_loss[i, j] = self.loss_func.loss[None]
+
+                print(f"[Grid] Done with grid point ({ui}, {uj}), loss: {grid_loss[i, j]}")
+
+        # visualization
+        write_image1D(grid_loss, self.logsdir, "grid_loss", target_size=[512, 512])

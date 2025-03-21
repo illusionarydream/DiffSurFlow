@@ -10,9 +10,9 @@ def angular_vel_func(r, rad, strength):
 
 
 @ti.kernel
-def stripe_func(qf: ti.template(), pf: ti.template(), x_start: float, x_end: float):
+def stripe_func(qf: ti.template(), pf: ti.template(), start: ti.template(), end: ti.template()):
     for i, j in qf:
-        if x_start <= pf[i, j].x <= x_end and 0.15 <= pf[i, j].y <= 0.85:
+        if start.x <= pf[i, j].x <= end.x and start.y <= pf[i, j].y <= end.y:
             qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
         else:
             qf[i, j] = ti.Vector([1.0, 1.0, 1.0])
@@ -30,12 +30,9 @@ def sphere_func(qf: ti.template(), pf: ti.template(), center: ti.template(), rad
 
 
 @ti.kernel
-def stripe_constant_vel_func(vf: ti.template(), pf: ti.template(), x_start: float, x_end: float, vel: ti.template()):
+def zero_vel_func(vf: ti.template()):
     for i, j in vf:
-        if x_start <= pf[i, j].x <= x_end and 0.15 <= pf[i, j].y <= 0.85:
-            vf[i, j] = vel[None]
-        else:
-            vf[i, j] = ti.Vector([0.0, 0.0])
+        vf[i, j] = ti.Vector([0.0, 0.0])
 
 
 @ti.kernel

@@ -117,27 +117,6 @@ def split_central_vector(central: ti.template(), horizontal: ti.template(), vert
 
 
 @ti.kernel
-def split_central_vector_in_stripe(
-    central: ti.template(),
-    horizontal: ti.template(),
-    vertical: ti.template(),
-    position: ti.template(),
-    x_start: float,
-    x_end: float,
-):
-    for i, j in horizontal:
-        r = sample(central, i, j)
-        l = sample(central, i - 1, j)
-        if x_start <= position[i, j].x <= x_end and 0.15 <= position[i, j].y <= 0.85:
-            horizontal[i, j] = 0.5 * (r.x + l.x)
-    for i, j in vertical:
-        t = sample(central, i, j)
-        b = sample(central, i, j - 1)
-        if x_start <= position[i, j].x <= x_end and 0.15 <= position[i, j].y <= 0.85:
-            vertical[i, j] = 0.5 * (t.y + b.y)
-
-
-@ti.kernel
 def sizing_function(u: ti.template(), sizing: ti.template(), dx: float):
     u_dim, v_dim = u.shape
     for i, j in u:

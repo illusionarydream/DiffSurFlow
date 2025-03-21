@@ -26,7 +26,7 @@ class AdamOptimizer:
 
     def step(self, params: ti.template(), verbose=False):
         if verbose:
-            print(f"[Parameter] get the parameter: {params[None]}")
+            print(f"[Parameter] get the gradient: {params.grad[None]}")
 
         self.t += 1
         lr_t = self.lr * np.sqrt(1 - self.beta2**self.t) / (1 - self.beta1**self.t)
@@ -38,8 +38,11 @@ class AdamOptimizer:
         m_hat = self.m[None] / (1 - self.beta1**self.t)
         v_hat = self.v[None] / (1 - self.beta2**self.t)
 
-        for i in range(self.dim):
-            params[None][i] -= lr_t * m_hat[i] / (ti.sqrt(v_hat[i]) + self.epsilon)
+        if self.dim == 1:
+            params[None] -= lr_t * m_hat[0] / (ti.sqrt(v_hat[0]) + self.epsilon)
+        else:
+            for i in range(self.dim):
+                params[None][i] -= lr_t * m_hat[i] / (ti.sqrt(v_hat[i]) + self.epsilon)
 
         if verbose:
             print(f"[Parameter] update the parameter: {params[None]}")

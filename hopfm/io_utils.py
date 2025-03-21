@@ -42,7 +42,16 @@ def comp_vort(vel_img):  # compute the curl of velocity
     return vort_img
 
 
-def write_image2D(img_xy, outdir, i, dpi=512 // 8):
+def write_image1D(img, outdir, i, target_size=[1024, 256]):
+    max_val, min_val = np.max(img), np.min(img)
+    img = (img - min_val) / (max_val - min_val + 1e-6)
+    img8b = to8b(img)
+    pil_image = Image.fromarray(img8b).resize(target_size)
+    save_filepath = os.path.join(outdir, "{:04d}.png".format(i))
+    pil_image.save(save_filepath)
+
+
+def write_image2D(img_xy, outdir, i, target_size=[1024, 256]):
     zero_channel = np.zeros((img_xy.shape[0], img_xy.shape[1], 1))
     img_xyz = np.concatenate([img_xy, zero_channel], axis=2)
     max_val, min_val = np.max(img_xy), np.min(img_xy)
@@ -51,21 +60,21 @@ def write_image2D(img_xy, outdir, i, dpi=512 // 8):
     img = np.flip(img_xyz.transpose([1, 0, 2]), 0)
     # take the predicted c map
     img8b = to8b(img)
-    pil_image = Image.fromarray(img8b)
+    pil_image = Image.fromarray(img8b).resize(target_size)
     save_filepath = os.path.join(outdir, "{:04d}.png".format(i))
-    pil_image.save(save_filepath, dpi=(dpi, dpi))
+    pil_image.save(save_filepath)
 
 
-def write_image3D(img_xyz, outdir, i, dpi=512 // 8):
+def write_image3D(img_xyz, outdir, i, target_size=[1024, 256]):
     max_val, min_val = np.max(img_xyz), np.min(img_xyz)
     img_xyz = (img_xyz - min_val) / (max_val - min_val + 1e-6)
 
     img = np.flip(img_xyz.transpose([1, 0, 2]), 0)
     # take the predicted c map
     img8b = to8b(img)
-    pil_image = Image.fromarray(img8b)
+    pil_image = Image.fromarray(img8b).resize(target_size)
     save_filepath = os.path.join(outdir, "{:04d}.png".format(i))
-    pil_image.save(save_filepath, dpi=(dpi, dpi))
+    pil_image.save(save_filepath)
 
 
 def write_field(img, outdir, i, particles_pos, cell_type=None, vmin=0, vmax=1, plot_particles=False, dpi=512 // 8):

@@ -68,6 +68,7 @@ class PfmDynamics:
             self.solver = MGPCG_3(boundary_types=boundary_types, N=[self.res[0], self.res[1], self.res_z], base_level=3)
 
         # Velocity storage
+        self.grid_init_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.use_gradient_descent)  # initial velocity
         self.grid_u = ti.Vector.field(self.dim, float, shape=self.res)  # velocity for visualization
         self.grid_w = ti.field(float, shape=self.res)  # vorticity for visualization
 
@@ -77,7 +78,7 @@ class PfmDynamics:
         # * Density field
         # Smoke simulation
         self.init_smoke_pos = ti.Vector.field(2, float, shape=(), needs_grad=self.use_gradient_descent)
-        self.target_smoke_pos = ti.Vector.field(2, float, shape=(), needs_grad=self.use_gradient_descent)
+        self.target_smoke_pos = ti.Vector.field(2, float, shape=())
         self.init_smoke = ti.Vector.field(3, float, shape=self.res, needs_grad=self.use_gradient_descent)  # initial smoke density
         self.target_smoke = ti.Vector.field(3, float, shape=self.res)  # target smoke density
         if self.dim == 2:
@@ -98,18 +99,16 @@ class PfmDynamics:
         # self.err_smoke = ti.Vector.field(3, float, shape=self.res)
 
         # # * Wind Source
-        self.grid_init_u = ti.Vector.field(
-            self.dim,
-            float,
-            shape=self.res,
-            needs_grad=self.use_gradient_descent,
-        )  # initial velocity
-        self.initial_vel = ti.Vector.field(
-            self.dim,
+        self.ux_init = ti.field(
             float,
             shape=(),
             needs_grad=self.use_gradient_descent,
-        )
+        )  # the boundary condition for the velocity field
+        self.uy_init = ti.field(
+            float,
+            shape=(),
+            needs_grad=self.use_gradient_descent,
+        )  # the boundary condition for the velocity field
 
     @ti.kernel
     def init_particles_pos_uniform(
@@ -650,7 +649,12 @@ class PfmDynamics:
             # solve Poisson for the midpoint velocity field
             copy_to(self.pfm_grid.mac_umid.data[0], self.pfm_grid.mac_umidprime.data[0])
             copy_to(self.pfm_grid.mac_umid.data[1], self.pfm_grid.mac_umidprime.data[1])
-            self.solver.Poisson(self.pfm_grid.mac_umidprime.data[0], self.pfm_grid.mac_umidprime.data[1])
+            self.solver.Poisson(
+                self.pfm_grid.mac_umidprime.data[0],
+                self.pfm_grid.mac_umidprime.data[1],
+                ux_init=self.ux_init,
+                uy_init=self.uy_init,
+            )
 
         # advect x, T_bc
         if Lflag:  # if long reinit, then use the const T_bc0 and const x0 because they are reset.
@@ -758,20 +762,15 @@ class PfmDynamics:
             self.pfm_grid.mac_p2g_weight.data[1],
         )
 
-        # wind source
-        # split_central_vector_in_stripe(
-        #     self.grid_init_u,
-        #     self.pfm_grid.mac_u.data[0],
-        #     self.pfm_grid.mac_u.data[1],
-        #     self.pfm_grid.ctr_X,
-        #     0.0,
-        #     4.0,
-        # )
-
         # Poisson
         copy_to(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0])
         copy_to(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1])
-        self.solver.Poisson(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_uprime.data[1])
+        self.solver.Poisson(
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            ux_init=self.ux_init,
+            uy_init=self.uy_init,
+        )
 
     ########################################################
     ################## BACKWARD VERSION ####################
@@ -887,6 +886,8 @@ class PfmDynamics:
                 self.pfm_grid.mac_umidprime.data[1],
                 self.pfm_grid.mac_umid.data[0],
                 self.pfm_grid.mac_umid.data[1],
+                self.ux_init,
+                self.uy_init,
             )
 
             self.advect_u.grad(
@@ -957,6 +958,8 @@ class PfmDynamics:
             self.pfm_grid.mac_uprime.data[1],
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],
+            self.ux_init,
+            self.uy_init,
         )
         self.P2G_normalize_grad(
             self.pfm_grid.mac_u.data[0],
@@ -975,15 +978,6 @@ class PfmDynamics:
             self.dx,
             t,
         )
-        # wind source
-        # split_central_vector_in_stripe.grad(
-        #     self.grid_init_u,
-        #     self.pfm_grid.mac_u.data[0],
-        #     self.pfm_grid.mac_u.data[1],
-        #     self.pfm_grid.ctr_X,
-        #     0.0,
-        #     4.0,
-        # )
         # update grad_m_c=T_bc^T@m_b@T_bc
         self.update_particles_grad_m.grad(self.pfm_particle.grad_m, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, t, tS)
         # m_c=T_ac^T@m_a
