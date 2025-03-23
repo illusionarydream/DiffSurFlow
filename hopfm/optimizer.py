@@ -3,7 +3,7 @@ import taichi as ti
 
 
 @ti.data_oriented
-class AdamOptimizer:
+class AdamOptimizer_Scalar:
     def __init__(
         self,
         dim=2,
@@ -46,6 +46,66 @@ class AdamOptimizer:
 
         if verbose:
             print(f"[Parameter] update the parameter: {params[None]}")
+
+    def zero_grad(self):
+        self.m.fill(0)
+        self.v.fill(0)
+
+
+@ti.data_oriented
+class AdamOptimizer:
+    def __init__(
+        self,
+        dim,
+        res,
+        lr=0.001,
+        beta1=0.9,
+        beta2=0.999,
+        epsilon=1e-8,
+    ):
+        # Defined specifically.
+        self.dim = dim
+        self.res = res
+        if ti.static(dim == 1):
+            self.m = ti.field(dtype=float, shape=res)
+            self.v = ti.field(dtype=float, shape=res)
+        else:
+            self.m = ti.Vector.field(dim, dtype=float, shape=res)
+            self.v = ti.Vector.field(dim, dtype=float, shape=res)
+
+        #  Other hyperparameters
+        self.lr = lr
+        self.beta1 = beta1
+        self.beta2 = beta2
+        self.epsilon = epsilon
+        self.t = 0
+
+    @ti.kernel
+    def update_params(self, params: ti.template(), lr_t: ti.f32):
+        for I in ti.grouped(params):
+            # update momentum and variance
+            self.m[I] = self.beta1 * self.m[I] + (1 - self.beta1) * params.grad[I]
+            self.v[I] = self.beta2 * self.v[I] + (1 - self.beta2) * params.grad[I] ** 2
+
+            m_hat = self.m[I] / (1 - self.beta1**self.t)
+            v_hat = self.v[I] / (1 - self.beta2**self.t)
+
+            if ti.static(self.dim == 1):
+                params[I] -= lr_t * m_hat / (ti.sqrt(v_hat) + self.epsilon)
+            else:
+                for i in ti.static(range(self.dim)):
+                    params[I][i] -= lr_t * m_hat[i] / (ti.sqrt(v_hat[i]) + self.epsilon)
+
+    def step(self, params: ti.template(), verbose=False):
+        if verbose:
+            print(f"[Parameter] get the gradient: {params.grad}")
+
+        self.t += 1
+        lr_t = self.lr * np.sqrt(1 - self.beta2**self.t) / (1 - self.beta1**self.t)
+        self.update_params(params, lr_t)
+
+        if verbose:
+            print(f"[Parameter] update the parameter: {params}")
 
     def zero_grad(self):
         self.m.fill(0)

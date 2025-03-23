@@ -84,6 +84,10 @@ class MGPCG:
 
     @ti.func
     def neighbor_sum(self, x, I):
+        """
+        Dirichlet: Ax/Ay(i', j') = 0
+        Neumann: Ax/Ay(i', j') = 0
+        """
         dims = x.shape
         ret = ti.cast(0.0, self.real)
         for i in ti.static(range(self.dim)):
@@ -98,12 +102,16 @@ class MGPCG:
 
     @ti.func
     def num_fluid_neighbors(self, x, I):
+        """
+        Dirichlet: Adiag(i, j) += 1
+        Neumann: Adiag(i, j) += 0
+        """
         dims = x.shape
         num = 2.0 * self.dim
         for i in ti.static(range(self.dim)):
-            if I[i] <= 0 and (self.boundary_types[i, 0] == 2 or self.boundary_types[i, 0] == 1):
+            if I[i] <= 0 and self.boundary_types[i, 0] == 2:
                 num -= 1.0
-            if I[i] >= dims[i] - 1 and (self.boundary_types[i, 1] == 2 or self.boundary_types[i, 1] == 1):
+            if I[i] >= dims[i] - 1 and self.boundary_types[i, 1] == 2:
                 num -= 1.0
         return num
 
@@ -290,39 +298,25 @@ class MGPCG_2(MGPCG):
         self.boundary_types = boundary_types
 
     @ti.kernel
-    def apply_bc(self, u_horizontal: ti.template(), u_vertical: ti.template(), u_init_horizontal: ti.template(), u_init_vertical: ti.template()):
-        # 2: Neumann  1: Dirichlet
+    def apply_bc(self, u_horizontal: ti.template(), u_vertical: ti.template(), ux_bc: ti.template(), uy_bc: ti.template()):
+        """
+        2: Neumann  1: Dirichlet
+        Dirichlet: Ax/Ay(i', j') = 0; Adiag(i, j) += 1
+        Neumann: Ax/Ay(i', j') = 0; Adiag(i, j) += 0; substitute the boundary velocity with the solid velocity.
+        """
         u_dim, v_dim = u_horizontal.shape
         for i, j in u_horizontal:
             if i == 0 and self.boundary_types[0, 0] == 2:
-                u_horizontal[i, j] = u_init_horizontal[None]
+                u_horizontal[i, j] = ux_bc[0, j]
             if i == u_dim - 1 and self.boundary_types[0, 1] == 2:
-                u_horizontal[i, j] = u_init_horizontal[None]
-
-            if i == 0 and self.boundary_types[0, 0] == 1:
-                u_horizontal[i, j] = u_init_horizontal[None]
-            if i == u_dim - 1 and self.boundary_types[0, 1] == 1:
-                u_horizontal[i, j] = u_init_horizontal[None]
-            if j == 0 and self.boundary_types[1, 0] == 1:
-                u_horizontal[i, j] = u_init_horizontal[None]
-            if j == v_dim - 1 and self.boundary_types[1, 1] == 1:
-                u_horizontal[i, j] = u_init_horizontal[None]
+                u_horizontal[i, j] = ux_bc[1, j]
 
         u_dim, v_dim = u_vertical.shape
         for i, j in u_vertical:
             if j == 0 and self.boundary_types[1, 0] == 2:
-                u_vertical[i, j] = u_init_vertical[None]
+                u_vertical[i, j] = uy_bc[i, 0]
             if j == v_dim - 1 and self.boundary_types[1, 1] == 2:
-                u_vertical[i, j] = u_init_vertical[None]
-
-            if i == 0 and self.boundary_types[0, 0] == 1:
-                u_vertical[i, j] = u_init_vertical[None]
-            if i == u_dim - 1 and self.boundary_types[0, 1] == 1:
-                u_vertical[i, j] = u_init_vertical[None]
-            if j == 0 and self.boundary_types[1, 0] == 1:
-                u_vertical[i, j] = u_init_vertical[None]
-            if j == v_dim - 1 and self.boundary_types[1, 1] == 1:
-                u_vertical[i, j] = u_init_vertical[None]
+                u_vertical[i, j] = uy_bc[i, 1]
 
     @ti.kernel
     def divergence(self, u_horizontal: ti.template(), u_vertical: ti.template()):
@@ -336,6 +330,14 @@ class MGPCG_2(MGPCG):
 
     @ti.kernel
     def subtract_grad_p(self, u_horizontal: ti.template(), u_vertical: ti.template()):
+        """
+        sample: if the index is out of bounds, return the most adjacent value.
+        Different Interface:
+        1. fluid-fluid: u = u - grad(p)
+        2. fluid-solid: u = solid_velocity
+        3. solid-fluid: u = u - grad(p), but p_boundary = 0.
+        """
+
         u_dim, v_dim = self.p.shape
         for i, j in u_horizontal:
             pr = sample(self.p, i, j)
@@ -359,13 +361,17 @@ class MGPCG_2(MGPCG):
         self.solve(max_iters=400, verbose=verbose, tol=1.0e-12)
         self.get_result(self.p)
 
-    # @ti.ad.grad_replaced
-    def Poisson(self, u_horizontal, u_vertical, ux_init, uy_init, verbose=False):
-        self.apply_bc(u_horizontal, u_vertical, ux_init, uy_init)
+    def Poisson(self, u_horizontal, u_vertical, u_bc, verbose=False):
+        """
+        u_bc:
+        - data[0]: (2, res_y). The two boundary conditions for the horizontal velocity field.
+        - data[1]: (res_x, 2). The two boundary conditions for the vertical velocity field.
+        """
+        self.apply_bc(u_horizontal, u_vertical, u_bc.data[0], u_bc.data[1])
         self.divergence(u_horizontal, u_vertical)
         self.solve_pressure_MGPCG(verbose=verbose)
         self.subtract_grad_p(u_horizontal, u_vertical)
-        self.apply_bc(u_horizontal, u_vertical, ux_init, uy_init)
+        self.apply_bc(u_horizontal, u_vertical, u_bc.data[0], u_bc.data[1])
 
 
 class MGPCG_2_grad(MGPCG):
@@ -377,57 +383,25 @@ class MGPCG_2_grad(MGPCG):
         self.boundary_types = boundary_types
 
     @ti.kernel
-    def apply_bc_grad(self, u_horizontal: ti.template(), u_vertical: ti.template(), u_init_horizontal: ti.template(), u_init_vertical: ti.template()):
+    def apply_bc_grad(self, u_horizontal: ti.template(), u_vertical: ti.template(), ux_bc: ti.template(), uy_bc: ti.template()):
         # 2: Neumann  1: Dirichlet
         u_dim, v_dim = u_horizontal.shape
         for i, j in u_horizontal:
-            horizontal_boundary_grad = 0.0
             if i == 0 and self.boundary_types[0, 0] == 2:
-                horizontal_boundary_grad = u_horizontal.grad[i, j]
+                ux_bc.grad[0, j] += u_horizontal.grad[i, j]
                 u_horizontal.grad[i, j] = 0
             if i == u_dim - 1 and self.boundary_types[0, 1] == 2:
-                horizontal_boundary_grad = u_horizontal.grad[i, j]
+                ux_bc.grad[1, j] += u_horizontal.grad[i, j]
                 u_horizontal.grad[i, j] = 0
-
-            if i == 0 and self.boundary_types[0, 0] == 1:
-                horizontal_boundary_grad = u_horizontal.grad[i, j]
-                u_horizontal.grad[i, j] = 0
-            if i == u_dim - 1 and self.boundary_types[0, 1] == 1:
-                horizontal_boundary_grad = u_horizontal.grad[i, j]
-                u_horizontal.grad[i, j] = 0
-            if j == 0 and self.boundary_types[1, 0] == 1:
-                horizontal_boundary_grad = u_horizontal.grad[i, j]
-                u_horizontal.grad[i, j] = 0
-            if j == v_dim - 1 and self.boundary_types[1, 1] == 1:
-                horizontal_boundary_grad = u_horizontal.grad[i, j]
-                u_horizontal.grad[i, j] = 0
-
-            u_init_horizontal.grad[None] += horizontal_boundary_grad
 
         u_dim, v_dim = u_vertical.shape
         for i, j in u_vertical:
-            vertical_boundary_grad = 0.0
             if j == 0 and self.boundary_types[1, 0] == 2:
-                vertical_boundary_grad = u_vertical.grad[i, j]
+                uy_bc.grad[i, 0] += u_vertical.grad[i, j]
                 u_vertical.grad[i, j] = 0
             if j == v_dim - 1 and self.boundary_types[1, 1] == 2:
-                vertical_boundary_grad = u_vertical.grad[i, j]
+                uy_bc.grad[i, 1] += u_vertical.grad[i, j]
                 u_vertical.grad[i, j] = 0
-
-            if i == 0 and self.boundary_types[0, 0] == 1:
-                vertical_boundary_grad = u_vertical.grad[i, j]
-                u_vertical.grad[i, j] = 0
-            if i == u_dim - 1 and self.boundary_types[0, 1] == 1:
-                vertical_boundary_grad = u_vertical.grad[i, j]
-                u_vertical.grad[i, j] = 0
-            if j == 0 and self.boundary_types[1, 0] == 1:
-                vertical_boundary_grad = u_vertical.grad[i, j]
-                u_vertical.grad[i, j] = 0
-            if j == v_dim - 1 and self.boundary_types[1, 1] == 1:
-                vertical_boundary_grad = u_vertical.grad[i, j]
-                u_vertical.grad[i, j] = 0
-
-            u_init_vertical.grad[None] += vertical_boundary_grad
 
     @ti.kernel
     def divergence_grad(self, u_horizontal: ti.template(), u_vertical: ti.template()):
@@ -447,6 +421,9 @@ class MGPCG_2_grad(MGPCG):
         u_x: ti.template(),
         u_y: ti.template(),
     ):
+        """
+        bc_grad will be transferred to u.grad in apply_bc_grad.
+        """
         u_dim, v_dim = self.y.shape
         for i, j in u_horizontal:
             pr = sample(self.y, i, j)
@@ -456,7 +433,6 @@ class MGPCG_2_grad(MGPCG):
             if i >= u_dim:
                 pr = 0
             u_x.grad[i, j] = u_horizontal.grad[i, j] - (pr - pl)
-            # u_x.grad[i, j] = u_horizontal.grad[i, j]
         for i, j in u_vertical:
             pt = sample(self.y, i, j)
             pb = sample(self.y, i, j - 1)
@@ -465,23 +441,22 @@ class MGPCG_2_grad(MGPCG):
             if j >= v_dim:
                 pt = 0
             u_y.grad[i, j] = u_vertical.grad[i, j] - (pt - pb)
-            # u_y.grad[i, j] = u_vertical.grad[i, j]
 
     def solve_pressure_MGPCG_grad(self, verbose):
         self.init(self.p_div, -1)
         self.solve(max_iters=400, verbose=verbose, tol=1.0e-12)
         self.get_result(self.y)
 
-    def Poisson_grad(self, u_prime_x, u_prime_y, u_x, u_y, ux_init, uy_init, verbose=False):
+    def Poisson_grad(self, u_prime_x, u_prime_y, u_x, u_y, u_bc, verbose=False):
         """
         Forward: u -> u*
         Backward: u*.grad -> u.grad
         """
-        self.apply_bc_grad(u_prime_x, u_prime_y, ux_init, uy_init)
+        self.apply_bc_grad(u_prime_x, u_prime_y, u_bc.data[0], u_bc.data[1])
         self.divergence_grad(u_prime_x, u_prime_y)
         self.solve_pressure_MGPCG_grad(verbose=verbose)
         self.subtract_y_grad(u_prime_x, u_prime_y, u_x, u_y)
-        self.apply_bc_grad(u_x, u_y, ux_init, uy_init)
+        self.apply_bc_grad(u_x, u_y, u_bc.data[0], u_bc.data[1])
 
 
 class MGPCG_3(MGPCG):

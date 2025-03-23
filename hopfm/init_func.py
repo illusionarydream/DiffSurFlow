@@ -21,9 +21,22 @@ def stripe_func(qf: ti.template(), pf: ti.template(), start: ti.template(), end:
 @ti.kernel
 def sphere_func(qf: ti.template(), pf: ti.template(), center: ti.template(), radius: float):
     for i, j in qf:
-        r = (pf[i, j] - center[None]).norm()
+        r = (pf[i, j] - center).norm()
         if r <= radius:
-            col = 1.0 - r / radius
+            # col = 1.0 - r / radius
+            col = 1.0
+            qf[i, j] = ti.Vector([col, col, col])
+        else:
+            qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
+
+
+@ti.kernel
+def square_func(qf: ti.template(), pf: ti.template(), center: ti.template(), size: float):
+    for i, j in qf:
+        d = pf[i, j] - center
+        if -size / 2 <= d.x <= size / 2 and -size / 2 <= d.y <= size / 2:
+            # col = 1.0 - d.norm() / size
+            col = 1.0
             qf[i, j] = ti.Vector([col, col, col])
         else:
             qf[i, j] = ti.Vector([0.0, 0.0, 0.0])

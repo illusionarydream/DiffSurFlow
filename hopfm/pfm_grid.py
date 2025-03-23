@@ -2,6 +2,7 @@ import taichi as ti
 import numpy as np
 
 from mac_field import MacField
+from mac_boundary import MacBC
 from tensor import *
 
 
@@ -43,3 +44,6 @@ class PfmGrid:
         self.mac_uprime = MacField(dim, res, float, float, need_grad=need_grad)  # velocity after solving Poisson
         self.mac_umid = MacField(dim, res, float, float, need_grad=need_grad)  # velocity after midpoint advection
         self.mac_umidprime = MacField(dim, res, float, float, need_grad=need_grad)  # velocity after midpoint advection and solving Poisson
+
+        # boundary conditions
+        self.mac_bc = MacBC(dim, res, float, float, need_grad=need_grad)

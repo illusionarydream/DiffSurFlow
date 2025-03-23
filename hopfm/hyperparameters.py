@@ -9,9 +9,9 @@ config = {
     # Simulation Hyperparameters
     "dim": 2,
     # "res": [1024, 256],
-    "res": [512, 128],
+    "res": [256, 256],
     # "res": [256, 64],
-    "total_steps": 100,
+    "total_steps": 20,
     "reinit_every": 10,
     "reinit_every_grad_m": 4,
     "use_midpoint_vel": True,
@@ -47,8 +47,8 @@ config = {
     #
     # Backpropagation and Optimization Settings
     "use_gradient_descent": True,
-    "N_iters": 40,
-    "learning_rate": 1,
+    "N_iters": 20,
+    "learning_rate": 1e-2,
     "use_visualize_grad": False,
     "use_visualize_loss": True,
     "use_visualize_grad_debug": False,
