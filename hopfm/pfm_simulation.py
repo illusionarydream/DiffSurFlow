@@ -68,7 +68,7 @@ class Simulator:
             dim=1,
             res=self.pfm_dyn.pfm_grid.mac_bc.control_shape,
             lr=self.learning_rate,
-            beta1=0.6,
+            beta1=0.5,
         )
 
         # visualization
@@ -94,6 +94,7 @@ class Simulator:
             # set initial grid velocity field
             init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
             self.pfm_dyn.pfm_grid.mac_bc.init_control_params()
+            # self.pfm_dyn.pfm_grid.mac_bc.load_ckpts("logs/2D_leapfrog_1024x256_reinit-2/checkpoints/control_params_4.npy")
             # init_func.leapfrog_vel_func(self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.ctr_X)
             # initialize smoke
             init_func.sphere_func(
@@ -103,11 +104,12 @@ class Simulator:
                 radius=0.2,
             )  # set as a sphere
             # set the target smoke field
-            init_func.square_func(
+            init_func.ellipse_func(
                 self.pfm_dyn.target_smoke,
                 self.pfm_dyn.pfm_grid.ctr_X,
                 center=ti.Vector([0.5, 0.5]),
-                size=0.3,
+                radius_x=0.1,
+                radius_y=0.4,
             )
         else:
             print("[LOAD] Load the initial state from checkpoint")
@@ -304,30 +306,37 @@ class Simulator:
                 {"u": self.pfm_dyn.grid_u, "vort": self.pfm_dyn.grid_w},
                 self.griddir + "/cell_" + str(frame_idx),
             )
-            write_image2D(
-                u_numpy,
-                self.griddir,
-                frame_idx,
-                target_size=self.target_size,
+            # write_image2D(
+            #     u_numpy,
+            #     self.griddir,
+            #     frame_idx,
+            #     target_size=self.target_size,
+            # )
+            np.save(
+                os.path.join(self.griddir, f"grid_velocity_{frame_idx}.npy"),
+                {"u": u_numpy, "vort": w_numpy},
             )
 
         # output the checkpoint: mac velocity
         if self.use_save_ckpt:
-            np.save(
-                os.path.join(self.ckptdir, "vel_x_numpy_" + str(frame_idx)),
-                self.pfm_dyn.pfm_grid.mac_umidprime.data[0].to_numpy(),
-            )
-            np.save(
-                os.path.join(self.ckptdir, "vel_y_numpy_" + str(frame_idx)),
-                self.pfm_dyn.pfm_grid.mac_umidprime.data[1].to_numpy(),
+            # np.save(
+            #     os.path.join(self.ckptdir, "vel_x_numpy_" + str(frame_idx)),
+            #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0].to_numpy(),
+            # )
+            # np.save(
+            #     os.path.join(self.ckptdir, "vel_y_numpy_" + str(frame_idx)),
+            #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1].to_numpy(),
+            # )
+            self.pfm_dyn.pfm_grid.mac_bc.save_ckpts(
+                os.path.join(self.ckptdir, "control_params_" + str(frame_idx) + ".npy"),
             )
 
         # output the smoke field
         if self.use_save_smoke:
             smoke_np = self.pfm_dyn.smoke.to_numpy()
-            # target_smoke_np = self.pfm_dyn.target_smoke.to_numpy() / 4
-            # output_smoke = smoke_np + target_smoke_np
-            output_smoke = smoke_np
+            target_smoke_np = self.pfm_dyn.target_smoke.to_numpy() / 8
+            output_smoke = smoke_np + target_smoke_np
+            # output_smoke = smoke_np
             write_image3D(
                 output_smoke[i],
                 self.smokedir,
@@ -382,35 +391,19 @@ class Simulator:
 
     def visualize_debug(self, i, iL, iS):
 
-        print(Fore.BLUE + "[Visualize] Start with debug\n")
-        # output grid variables
-        x_range = range(60, 62)
-        y_range = range(30, 32)
-        print("mac_u")
-        for x in x_range:
-            for y in y_range:
-                print(f"mac_ux[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_u.data[0].grad[x, y]}")
-                print(f"mac_uy[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_u.data[1].grad[x, y]}")
+        # grid_u <- u_grad_x, u_grad_y
+        get_central_vector(
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[0].grad,
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[1].grad,
+            self.pfm_dyn.grid_u,
+        )
 
-        print("mac_uprime")
-        for x in x_range:
-            for y in y_range:
-                print(f"mac_uprimex[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_uprime.data[0].grad[x, y]}")
-                print(f"mac_uprimey[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_uprime.data[1].grad[x, y]}")
-
-        print("mac_umid")
-        for x in x_range:
-            for y in y_range:
-                print(f"mac_umidx[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_umid.data[0].grad[x, y]}")
-                print(f"mac_umidy[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_umid.data[1].grad[x, y]}")
-
-        print("mac_umidprime")
-        for x in x_range:
-            for y in y_range:
-                print(f"mac_umidprimex[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_umidprime.data[0].grad[x, y]}")
-                print(f"mac_umidprimey[{x}, {y}]: {self.pfm_dyn.pfm_grid.mac_umidprime.data[1].grad[x, y]}")
-
-        print("[Visualize] Done with debug\n" + Style.RESET_ALL)
+        # save grid_u
+        u_numpy = self.pfm_dyn.grid_u.to_numpy()
+        np.save(
+            os.path.join(self.backdir, f"mac_u_grad_{i}.npy"),
+            {"u_grad": u_numpy},
+        )
 
     ############################
     ### Simulation Phase ###
@@ -432,6 +425,7 @@ class Simulator:
         if self.use_CFL:
             self.pfm_dyn.calc_max_speed()
             curr_dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[None]
+            # print(f"[CFL] Current dt: {curr_dt}")
 
         # * Reinitialize long&short flow map
         # reinitialize long flow map if j == 0:
@@ -557,18 +551,18 @@ class Simulator:
         #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
         # )
         # smoke MSE loss
-        self.loss_func.compute_smoke_MSE(
-            self.pfm_dyn.smoke,
-            self.pfm_dyn.target_smoke,
-            self.total_steps,
-        )
-        # MSE loss = smoke MSE + smoke mass center penalty
-        # self.loss_func.compute_smoke_pos_MSE(
+        # self.loss_func.compute_smoke_MSE(
         #     self.pfm_dyn.smoke,
         #     self.pfm_dyn.target_smoke,
-        #     self.pfm_dyn.pfm_grid.ctr_X,
         #     self.total_steps,
         # )
+        # MSE loss = smoke MSE + smoke mass center penalty
+        self.loss_func.compute_smoke_pos_MSE(
+            self.pfm_dyn.smoke,
+            self.pfm_dyn.target_smoke,
+            self.pfm_dyn.pfm_grid.ctr_X,
+            self.total_steps,
+        )
 
         self.itr_loss[iter] = self.loss_func.loss[None]
         if verbose:

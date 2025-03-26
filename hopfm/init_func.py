@@ -31,10 +31,22 @@ def sphere_func(qf: ti.template(), pf: ti.template(), center: ti.template(), rad
 
 
 @ti.kernel
-def square_func(qf: ti.template(), pf: ti.template(), center: ti.template(), size: float):
+def ellipse_func(qf: ti.template(), pf: ti.template(), center: ti.template(), radius_x: float, radius_y: float):
     for i, j in qf:
         d = pf[i, j] - center
-        if -size / 2 <= d.x <= size / 2 and -size / 2 <= d.y <= size / 2:
+        if (d.x / radius_x) ** 2 + (d.y / radius_y) ** 2 <= 1:
+            # col = 1.0 - (d.x / radius_x) ** 2 - (d.y / radius_y) ** 2
+            col = 1.0
+            qf[i, j] = ti.Vector([col, col, col])
+        else:
+            qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
+
+
+@ti.kernel
+def square_func(qf: ti.template(), pf: ti.template(), center: ti.template(), size_x: float, size_y: float):
+    for i, j in qf:
+        d = pf[i, j] - center
+        if -size_x / 2 <= d.x <= size_x / 2 and -size_y / 2 <= d.y <= size_y / 2:
             # col = 1.0 - d.norm() / size
             col = 1.0
             qf[i, j] = ti.Vector([col, col, col])

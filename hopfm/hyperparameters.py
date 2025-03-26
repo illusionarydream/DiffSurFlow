@@ -11,9 +11,9 @@ config = {
     # "res": [1024, 256],
     "res": [256, 256],
     # "res": [256, 64],
-    "total_steps": 20,
-    "reinit_every": 10,
-    "reinit_every_grad_m": 4,
+    "total_steps": 350,
+    "reinit_every": 5,
+    "reinit_every_grad_m": 2,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,
@@ -23,7 +23,7 @@ config = {
     "forward_verbose": False,
     #
     # Particle and Grid Initialization Hyperparameters
-    "particles_per_cell": 16,
+    "particles_per_cell": 9,
     "total_particles_num_ratio": 1,
     "cell_max_particle_num_ratio": 2.0,
     "min_particles_per_cell_ratio": 1,
@@ -32,11 +32,11 @@ config = {
     #
     # Time and Visualization Settings
     "use_visualization": True,
-    "visualize_every": 10,
+    "visualize_every": 5,
     "use_save_particles": False,
     "use_save_grid": True,
     "use_save_vorticity": False,
-    "use_save_ckpt": False,
+    "use_save_ckpt": True,
     "use_save_smoke": True,
     "use_plot_particles": False,  # if plot particles when visualize vorticity
     "target_height_size": 256,
@@ -47,8 +47,8 @@ config = {
     #
     # Backpropagation and Optimization Settings
     "use_gradient_descent": True,
-    "N_iters": 20,
-    "learning_rate": 1e-2,
+    "N_iters": 40,
+    "learning_rate": 1e-1,
     "use_visualize_grad": False,
     "use_visualize_loss": True,
     "use_visualize_grad_debug": False,
@@ -62,6 +62,6 @@ config = {
     "particlesdir": os.path.join("logs", exp_name, "particles"),
     "griddir": os.path.join("logs", exp_name, "grid"),
     "smokedir": os.path.join("logs", exp_name, "smoke"),
-    "backdir": os.path.join("logs", exp_name, "back"),
+    "backdir": os.path.join("logs", exp_name, "backward"),
     "json_file": os.path.join("logs", exp_name, "config.json"),
 }

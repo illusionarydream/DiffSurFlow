@@ -60,7 +60,7 @@ class PfmDynamics:
         self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
 
         # Solver setup
-        boundary_types = ti.Matrix([[2, 1], [2, 2]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
+        boundary_types = ti.Matrix([[2, 2], [1, 1]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
         if self.dim == 2:
             self.solver = MGPCG_2(boundary_types=boundary_types, N=self.res, base_level=3)
             self.grad_solver = MGPCG_2_grad(boundary_types=boundary_types, N=self.res, base_level=3)
@@ -434,6 +434,11 @@ class PfmDynamics:
             u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_y[i, j], dx)
             u_y1[i, j] = T_y[i, j].dot(u_at_psi)
 
+            # ?debug
+            # if i == 0 and j <= 5 and ti.abs(u_y1[i, j]) < 0.1:
+            # if i == 0 and j <= 5:
+            # print("u: ", u_y1[i, j], "u_at_psi: ", u_at_psi, "u_y0: ", u_y0[i, j])
+
     @ti.kernel
     def advect_smoke(
         self,
@@ -640,7 +645,6 @@ class PfmDynamics:
                 self.pfm_grid.mac_umidprime.data[1],
                 u_bc=self.pfm_grid.mac_bc,
             )
-
         # advect x, T_bc
         if Lflag:  # if long reinit, then use the const T_bc0 and const x0 because they are reset.
             self.RK4_T_forward_at_long_reinit(

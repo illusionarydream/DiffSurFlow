@@ -74,6 +74,22 @@ def sample_grad(qf: ti.template(), u: float, v: float):
 
 
 @ti.func
+def sample_grad_with_boundary(qf: ti.template(), u: float, v: float, boundary_type: ti.template()):
+    u_dim, v_dim = qf.shape
+    i = ti.max(0, ti.min(int(u), u_dim - 1))
+    j = ti.max(0, ti.min(int(v), v_dim - 1))
+    # if ti.static(i == 0 and boundary_type[0, 0] == 2):
+    #     return 0.0  # left boundary
+    # if ti.static(i == u_dim - 1 and boundary_type[0, 1] == 2):
+    #     return 0.0
+    # if ti.static(j == 0 and boundary_type[1, 0] == 2):
+    #     return 0.0
+    # if ti.static(j == v_dim - 1 and boundary_type[1, 1] == 2):
+    #     return 0.0
+    return qf.grad[i, j]
+
+
+@ti.func
 def lerp(vl, vr, frac):
     # frac: [0.0, 1.0]
     return vl + frac * (vr - vl)

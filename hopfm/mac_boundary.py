@@ -19,7 +19,7 @@ class MacBC:
         self.uy_init = ti.field(self.real, shape=(2), needs_grad=self.needs_grad)  # bottom, top
 
         # cosine velocity
-        self.control_quantity_per_dim = 10
+        self.control_quantity_per_dim = 5
         self.control_shape = (2 * dim, self.control_quantity_per_dim)
         self.u_cosine = ti.field(
             self.real,
@@ -83,10 +83,17 @@ class MacBC:
             if i == 0:
                 self.data[0][i, j] = self.get_cosine_value(j / self.res[1], boundary_id=0)
             if i == 1:
-                # self.data[0][i, j] = self.get_cosine_value(j / self.res[1], boundary_id=1)
-                self.data[0][i, j] = 0.0
+                self.data[0][i, j] = self.get_cosine_value(j / self.res[1], boundary_id=1)
         for i, j in self.data[1]:
             if j == 0:
                 self.data[1][i, j] = self.get_cosine_value(i / self.res[0], boundary_id=2)
             if j == 1:
                 self.data[1][i, j] = self.get_cosine_value(i / self.res[0], boundary_id=3)
+
+    # * load and save boundary conditions
+    def load_ckpts(self, ckpt_path):
+        control_params = np.load(ckpt_path)
+        self.u_cosine.from_numpy(control_params)
+
+    def save_ckpts(self, ckpt_path):
+        np.save(ckpt_path, self.u_cosine.to_numpy())
