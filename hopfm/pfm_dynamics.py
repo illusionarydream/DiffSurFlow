@@ -60,7 +60,7 @@ class PfmDynamics:
         self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
 
         # Solver setup
-        boundary_types = ti.Matrix([[2, 2], [1, 1]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
+        boundary_types = ti.Matrix([[2, 2], [2, 1]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
         if self.dim == 2:
             self.solver = MGPCG_2(boundary_types=boundary_types, N=self.res, base_level=3)
             self.grad_solver = MGPCG_2_grad(boundary_types=boundary_types, N=self.res, base_level=3)

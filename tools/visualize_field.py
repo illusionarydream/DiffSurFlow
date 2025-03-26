@@ -69,7 +69,7 @@ if __name__ == "__main__":
     paser.add_argument("-l", type=str, default="u", help="The label of the field to visualize.")
     args = paser.parse_args()
 
-    father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/2D_leapfrog_1024x256_reinit-20-8/grid/"
-    file_path = father_dir + "grid_velocity_" + args.i + ".npy"
+    father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-tmp/"
+    file_path = father_dir + "grid/grid_velocity_" + args.i + ".npy"
     velocity_data = load_velocity_field(file_path, args.l)
     plot_velocity_field(velocity_data)

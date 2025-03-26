@@ -1,1 +1,1 @@
-CUDA_VISIBLE_DEVICES=1 python main_pfm.py
+CUDA_VISIBLE_DEVICES=2 python main_pfm.py

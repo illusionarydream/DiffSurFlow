@@ -178,3 +178,4 @@ latex/
 
 log*/
 results/
+wandb*/

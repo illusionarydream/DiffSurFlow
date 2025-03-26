@@ -17,6 +17,7 @@ from write_vtk import write_particle_vtk, write_grid_vtk
 
 import matplotlib.pyplot as plt
 import os
+import wandb
 
 
 @ti.data_oriented
@@ -70,6 +71,11 @@ class Simulator:
             lr=self.learning_rate,
             beta1=0.5,
         )
+        self.monitor = wandb.init(
+            project="DiffPFM_Wind",
+            name=self.exp_name,
+            config=config,
+        )
 
         # visualization
         self.frame_energy = np.zeros(self.total_frames + 1)
@@ -104,12 +110,19 @@ class Simulator:
                 radius=0.2,
             )  # set as a sphere
             # set the target smoke field
-            init_func.ellipse_func(
+            # init_func.ellipse_func(
+            #     self.pfm_dyn.target_smoke,
+            #     self.pfm_dyn.pfm_grid.ctr_X,
+            #     center=ti.Vector([0.5, 0.5]),
+            #     radius_x=0.1,
+            #     radius_y=0.4,
+            # )
+            init_func.square_func(
                 self.pfm_dyn.target_smoke,
                 self.pfm_dyn.pfm_grid.ctr_X,
                 center=ti.Vector([0.5, 0.5]),
-                radius_x=0.1,
-                radius_y=0.4,
+                size_x=0.3,
+                size_y=0.4,
             )
         else:
             print("[LOAD] Load the initial state from checkpoint")
@@ -361,7 +374,7 @@ class Simulator:
         plt.title("Loss over Iterations")
         plt.legend()
         # plt.show()
-        plt.savefig(os.path.join(self.logsdir, "loss.png"))
+        plt.savefig(os.path.join(self.lossdir, "loss.png"))
 
     def visualize_backward(self, itr):
         # for visualization
@@ -567,6 +580,8 @@ class Simulator:
         self.itr_loss[iter] = self.loss_func.loss[None]
         if verbose:
             print(f"[Loss] get the {iter}-th loss: {self.loss_func.loss[None]}")
+        if self.use_visualize_loss:
+            self.monitor.log({"loss": self.loss_func.loss[None]})
 
     ############################
     ### Main Simulation Loop ###

@@ -1,6 +1,6 @@
 import os
 
-exp_name = "2D_leapfrog_1024x256_reinit-20-8"
+exp_name = "wind-256x256-tmp"
 
 config = {
     # Basic Settings
@@ -32,7 +32,7 @@ config = {
     #
     # Time and Visualization Settings
     "use_visualization": True,
-    "visualize_every": 5,
+    "visualize_every": 8,
     "use_save_particles": False,
     "use_save_grid": True,
     "use_save_vorticity": False,
@@ -48,7 +48,7 @@ config = {
     # Backpropagation and Optimization Settings
     "use_gradient_descent": True,
     "N_iters": 40,
-    "learning_rate": 1e-1,
+    "learning_rate": 1e-2,
     "use_visualize_grad": False,
     "use_visualize_loss": True,
     "use_visualize_grad_debug": False,
@@ -63,5 +63,6 @@ config = {
     "griddir": os.path.join("logs", exp_name, "grid"),
     "smokedir": os.path.join("logs", exp_name, "smoke"),
     "backdir": os.path.join("logs", exp_name, "backward"),
+    "lossdir": os.path.join("logs", exp_name, "loss"),
     "json_file": os.path.join("logs", exp_name, "config.json"),
 }
