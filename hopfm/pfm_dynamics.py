@@ -60,7 +60,7 @@ class PfmDynamics:
         self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
 
         # Solver setup
-        boundary_types = ti.Matrix([[2, 2], [2, 1]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
+        boundary_types = ti.Matrix([[2, 2], [1, 1]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
         if self.dim == 2:
             self.solver = MGPCG_2(boundary_types=boundary_types, N=self.res, base_level=3)
             self.grad_solver = MGPCG_2_grad(boundary_types=boundary_types, N=self.res, base_level=3)
@@ -510,12 +510,12 @@ class PfmDynamics:
     def P2G_normalize(self, u_x: ti.template(), u_y: ti.template(), p2g_weight_x: ti.template(), p2g_weight_y: ti.template()):
         for I in ti.grouped(p2g_weight_x):
             if p2g_weight_x[I] > 0:
-                scale = 1.0 / p2g_weight_x[I]
+                scale = 1.0 / (p2g_weight_x[I] + eps)
                 u_x[I] *= scale
 
         for I in ti.grouped(p2g_weight_y):
             if p2g_weight_y[I] > 0:
-                scale = 1.0 / p2g_weight_y[I]
+                scale = 1.0 / (p2g_weight_y[I] + eps)
                 u_y[I] *= scale
 
     @ti.kernel
@@ -533,11 +533,11 @@ class PfmDynamics:
         # TODO: Normalize the gradient, to avoid numerical instability
         for I in ti.grouped(p2g_weight_x):
             if p2g_weight_x[I] > 0:
-                u_x.grad[I] /= p2g_weight_x[I]
+                u_x.grad[I] /= p2g_weight_x[I] + eps
 
         for I in ti.grouped(p2g_weight_y):
             if p2g_weight_y[I] > 0:
-                u_y.grad[I] /= p2g_weight_y[I]
+                u_y.grad[I] /= p2g_weight_y[I] + eps
 
     #######################################################
     ################## FORWARD VERSION ####################
@@ -731,8 +731,8 @@ class PfmDynamics:
         # P2G: m_c, grad_m_c -> mac_u
         self.pfm_grid.mac_u.data[0].fill(0)
         self.pfm_grid.mac_u.data[1].fill(0)
-        self.pfm_grid.mac_p2g_weight.data[0].fill(0)
-        self.pfm_grid.mac_p2g_weight.data[1].fill(0)
+        self.pfm_grid.mac_p2g_weight.data[0].fill(eps)
+        self.pfm_grid.mac_p2g_weight.data[1].fill(eps)
         self.P2G(
             self.pfm_particle.m,
             self.pfm_particle.grad_m,

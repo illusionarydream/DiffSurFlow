@@ -100,6 +100,11 @@ class AdamOptimizer:
         if verbose:
             print(f"[Parameter] get the gradient: {params.grad}")
 
+        # check nan
+        if np.isnan(params.grad.to_numpy()).any():
+            print(f"[Parameter] nan in the gradient: {params.grad.to_numpy()}")
+            return
+
         self.t += 1
         lr_t = self.lr * np.sqrt(1 - self.beta2**self.t) / (1 - self.beta1**self.t)
         self.update_params(params, lr_t)

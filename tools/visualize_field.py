@@ -16,7 +16,7 @@ def load_velocity_field(file_path, label="u"):
     data = np.load(file_path, allow_pickle=True).item()  # Load as dictionary
     u = data[label]
 
-    return u.transpose(1, 0, 2)
+    return u.transpose(1, 0, 2)[:30, :30, :]  # Transpose to (rows, cols, 2) and slice to 50x50
 
 
 def plot_velocity_field(velocity_field):
@@ -69,7 +69,12 @@ if __name__ == "__main__":
     paser.add_argument("-l", type=str, default="u", help="The label of the field to visualize.")
     args = paser.parse_args()
 
-    father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-tmp/"
+    # father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-square-valid/"
+    # father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-square-error/"
+    father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-square-tmp/"
+    # father_dir = "../hopfm/logs/"
     file_path = father_dir + "grid/grid_velocity_" + args.i + ".npy"
+    if args.l != "u":
+        file_path = father_dir + "backward/mac_u_grad_" + args.i + ".npy"
     velocity_data = load_velocity_field(file_path, args.l)
     plot_velocity_field(velocity_data)

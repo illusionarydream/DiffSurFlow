@@ -2,90 +2,68 @@ import numpy as np
 import taichi as ti
 from mgpcg import *
 from mac_field import *
+from mac_boundary import *
+from taichi_utils import *
 
 random_seed = 0
 
 ti.init(arch=ti.gpu, random_seed=random_seed)
 
-# parameters
-itrs = 100
-lr = 0.01
 dim = 2
-res = [8, 8]
-boundary_types = ti.Matrix([[2, 2], [2, 2]], ti.i32)
+res = [256, 256]
+boundary_types = ti.Matrix([[2, 2], [2, 1]], ti.i32)
+ckpt_path_ux = "logs/wind-256x256-tmp0/backward/mac_uprime_gradx_194.npy"
+ckpt_path_uy = "logs/wind-256x256-tmp0/backward/mac_uprime_grady_194.npy"
+
+# parameters
+mac_u = MacField(dim, res, float, float, need_grad=True)
+mac_uprime = MacField(dim, res, float, float, need_grad=True)
+mac_bc = MacBC(dim, res, float, float, need_grad=True)
+grid_u = ti.Vector.field(dim, dtype=ti.f32, shape=res)
 
 
-# mgpcg solver
+# load from numpy
+mac_uprime_x = np.load(ckpt_path_ux)
+mac_uprime_y = np.load(ckpt_path_uy)
+
+# pressure gradient
 grad_solver = MGPCG_2_grad(boundary_types=boundary_types, N=res, base_level=3)
-solver = MGPCG_2(boundary_types=boundary_types, N=res, base_level=3)
-
-# tensor
-mac_u0 = MacField(dim, res, float, float, if_grad=False)
-mac_u_prime = MacField(dim, res, float, float, if_grad=True)
-mac_u = MacField(dim, res, float, float, if_grad=True)
-loss = ti.field(dtype=ti.f32, shape=(), needs_grad=True)
 
 
-@ti.kernel
-def init(u_x: ti.template(), u_y: ti.template()):
-    for i, j in u_x:
-        u_x[i, j] = ti.random() * 10 - 5
-    for i, j in u_y:
-        u_y[i, j] = ti.random() * 10 - 5
+def asign_grad():
+    mac_uprime.data[0].grad.from_numpy(mac_uprime_x)
+    mac_uprime.data[1].grad.from_numpy(mac_uprime_y)
 
 
-@ti.kernel
-def compute_loss(u_x: ti.template(), u_y: ti.template()):
-    for i, j in u_x:
-        loss[None] += (u_x[i, j] - mac_u0.data[0][i, j]) ** 2
-
-    for i, j in u_y:
-        loss[None] += (u_y[i, j] - mac_u0.data[1][i, j]) ** 2
-
-
-@ti.ad.grad_replaced
-def forward():
-    copy_to(mac_u.data[0], mac_u_prime.data[0])
-    copy_to(mac_u.data[1], mac_u_prime.data[1])
-    solver.Poisson(mac_u_prime.data[0], mac_u_prime.data[1])
-    compute_loss(mac_u_prime.data[0], mac_u_prime.data[1])
+def save_to_numpy():
+    get_central_vector(
+        mac_u.data[0].grad,
+        mac_u.data[1].grad,
+        grid_u,
+    )
+    np.save(
+        "logs/backward/mac_u_grad_0.npy",
+        {"u_grad": grid_u.to_numpy()},
+    )
 
 
-@ti.ad.grad_for(forward)
-def backward():
-    compute_loss.grad(mac_u_prime.data[0], mac_u_prime.data[1])
-    grad_solver.Poisson_grad(mac_u_prime.data[0], mac_u_prime.data[1], mac_u.data[0], mac_u.data[1])
+def main():
+    # asign grad
+    asign_grad()
+
+    # solve pressure gradient
+    grad_solver.Poisson_grad(
+        mac_uprime.data[0],
+        mac_uprime.data[1],
+        mac_u.data[0],
+        mac_u.data[1],
+        mac_bc,
+        verbose=True,
+    )
+
+    # save to numpy
+    save_to_numpy()
 
 
-@ti.kernel
-def gradient_descent(u: ti.template(), lr: float):
-    for i, j in u:
-        u[i, j] -= lr * u.grad[i, j]
-
-
-def draw_loss(loss_record):
-    import matplotlib.pyplot as plt
-
-    plt.plot(loss_record)
-    plt.show()
-
-
-# solve pressure gradient
-init(mac_u.data[0], mac_u.data[1])
-init(mac_u0.data[0], mac_u0.data[1])
-
-loss_record = []
-for i in range(itrs):
-
-    # forward
-    with ti.ad.Tape(loss):
-        forward()
-
-    # gradient descent
-    gradient_descent(mac_u.data[0], lr=lr)
-    gradient_descent(mac_u.data[1], lr=lr)
-
-    loss_record.append(loss[None])
-    print(f"Iter {i}, loss={loss[None]}")
-
-draw_loss(loss_record)
+if __name__ == "__main__":
+    main()

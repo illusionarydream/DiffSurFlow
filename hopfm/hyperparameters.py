@@ -1,6 +1,6 @@
 import os
 
-exp_name = "wind-256x256-tmp"
+exp_name = "wind-256x256-square-tmp"
 
 config = {
     # Basic Settings
@@ -11,9 +11,9 @@ config = {
     # "res": [1024, 256],
     "res": [256, 256],
     # "res": [256, 64],
-    "total_steps": 350,
-    "reinit_every": 5,
-    "reinit_every_grad_m": 2,
+    "total_steps": 200,
+    "reinit_every": 1,
+    "reinit_every_grad_m": 1,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,
@@ -23,7 +23,7 @@ config = {
     "forward_verbose": False,
     #
     # Particle and Grid Initialization Hyperparameters
-    "particles_per_cell": 9,
+    "particles_per_cell": 4,
     "total_particles_num_ratio": 1,
     "cell_max_particle_num_ratio": 2.0,
     "min_particles_per_cell_ratio": 1,
@@ -32,13 +32,14 @@ config = {
     #
     # Time and Visualization Settings
     "use_visualization": True,
-    "visualize_every": 8,
+    "visualize_every": 5,
     "use_save_particles": False,
     "use_save_grid": True,
     "use_save_vorticity": False,
     "use_save_ckpt": True,
     "use_save_smoke": True,
     "use_plot_particles": False,  # if plot particles when visualize vorticity
+    "use_wandb": False,
     "target_height_size": 256,
     "dpi_vor": 512 if False else 512 // 8,
     # "visualize_dt": 0.1,
@@ -46,9 +47,9 @@ config = {
     "total_frames": 5000,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": True,
-    "N_iters": 40,
-    "learning_rate": 1e-2,
+    "use_gradient_descent": False,
+    "N_iters": 200,
+    "learning_rate": 1e-1,
     "use_visualize_grad": False,
     "use_visualize_loss": True,
     "use_visualize_grad_debug": False,

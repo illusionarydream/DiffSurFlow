@@ -31,6 +31,19 @@ def sphere_func(qf: ti.template(), pf: ti.template(), center: ti.template(), rad
 
 
 @ti.kernel
+def two_sphere_func(qf: ti.template(), pf: ti.template(), center1: ti.template(), center2: ti.template(), radius: float):
+    for i, j in qf:
+        r1 = (pf[i, j] - center1).norm()
+        r2 = (pf[i, j] - center2).norm()
+        if r1 <= radius or r2 <= radius:
+            # col = 1.0 - r / radius
+            col = 1.0
+            qf[i, j] = ti.Vector([col, col, col])
+        else:
+            qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
+
+
+@ti.kernel
 def ellipse_func(qf: ti.template(), pf: ti.template(), center: ti.template(), radius_x: float, radius_y: float):
     for i, j in qf:
         d = pf[i, j] - center

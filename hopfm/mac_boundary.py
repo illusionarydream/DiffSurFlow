@@ -19,7 +19,7 @@ class MacBC:
         self.uy_init = ti.field(self.real, shape=(2), needs_grad=self.needs_grad)  # bottom, top
 
         # cosine velocity
-        self.control_quantity_per_dim = 10
+        self.control_quantity_per_dim = 40
         self.control_shape = (2 * dim, self.control_quantity_per_dim)
         self.u_cosine = ti.field(
             self.real,
@@ -93,6 +93,15 @@ class MacBC:
     # * load and save boundary conditions
     def load_ckpts(self, ckpt_path):
         control_params = np.load(ckpt_path)
+        ckpt_control_shape = control_params.shape
+        if ckpt_control_shape[1] < self.control_shape[1]:
+            control_params = np.pad(
+                control_params,
+                ((0, self.control_shape[0] - ckpt_control_shape[0]), (0, self.control_shape[1] - ckpt_control_shape[1])),
+                mode="constant",
+                constant_values=0.0,
+            )
+        print("[Load] success")
         self.u_cosine.from_numpy(control_params)
 
     def save_ckpts(self, ckpt_path):
