@@ -20,7 +20,7 @@ class LossFunc:
         # some weights
         self.k_ctr = 2e3
         self.k_smoke = 1
-        self.k_param = 1e4
+        self.k_param = 1e3
 
     def reset(self):
         self.loss[None] = 0.0

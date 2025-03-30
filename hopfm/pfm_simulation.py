@@ -100,10 +100,9 @@ class Simulator:
         if self.from_frame <= 0:
             print("[LOAD] Set the initial state")
             # set initial grid velocity field
-            init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
-            self.pfm_dyn.pfm_grid.mac_bc.init_constant()
-            # self.pfm_dyn.pfm_grid.mac_bc.init_control_params()
-            # self.pfm_dyn.pfm_grid.mac_bc.load_ckpts("logs/wind-256x256-square-tmp0/checkpoints/control_params_0.npy")
+            # init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
+            # self.pfm_dyn.pfm_grid.mac_bc.init_constant()
+            self.pfm_dyn.pfm_grid.mac_bc.init_control_params()
             # init_func.leapfrog_vel_func(self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.ctr_X)
             # initialize smoke
             # init_func.sphere_func(
@@ -152,7 +151,13 @@ class Simulator:
     def init_scene(self):
         print("[INIT] Start initialization")
         # * Initialize the grid phase
-        # self.pfm_dyn.pfm_grid.mac_bc.init_cosine()
+        self.pfm_dyn.pfm_grid.mac_bc.init_cosine()
+        init_func.boundary_vel_func(
+            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.pfm_grid.ctr_X,
+            self.pfm_dyn.pfm_grid.mac_bc,
+            soft_size=0.2,
+        )  # apply boundary condition to grid_init_u, get a much smoother velocity field
         split_central_vector(
             self.pfm_dyn.grid_init_u,
             self.pfm_dyn.pfm_grid.mac_u.data[0],
@@ -257,15 +262,23 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_bc,
         )  # ! mac_bc is the optimize variable
 
+        # mac_u -> grid_init_u
+        split_central_vector.grad(
+            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.pfm_grid.mac_u.data[0],
+            self.pfm_dyn.pfm_grid.mac_u.data[1],
+        )
+
+        # grid_init_u -> mac_bc
+        init_func.boundary_vel_func.grad(
+            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.pfm_grid.ctr_X,
+            self.pfm_dyn.pfm_grid.mac_bc,
+            soft_size=0.2,
+        )
+
         # mac_bc -> ux_init, uy_init
         self.pfm_dyn.pfm_grid.mac_bc.init_cosine.grad()
-
-        # mac_u -> grid_init_u
-        # split_central_vector.grad(
-        #     self.pfm_dyn.grid_init_u,
-        #     self.pfm_dyn.pfm_grid.mac_u.data[0],
-        #     self.pfm_dyn.pfm_grid.mac_u.data[1],
-        # )
 
         # * Optimize initial smoke position
         # copy2D_to_with_time.grad(self.pfm_dyn.init_smoke, self.pfm_dyn.smoke, 0)

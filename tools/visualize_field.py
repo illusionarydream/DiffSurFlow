@@ -16,7 +16,7 @@ def load_velocity_field(file_path, label="u"):
     data = np.load(file_path, allow_pickle=True).item()  # Load as dictionary
     u = data[label]
 
-    return u.transpose(1, 0, 2)[:30, :30, :]  # Transpose to (rows, cols, 2) and slice to 50x50
+    return u.transpose(1, 0, 2)  # Transpose to (rows, cols, 2) and slice to 50x50
 
 
 def plot_velocity_field(velocity_field):

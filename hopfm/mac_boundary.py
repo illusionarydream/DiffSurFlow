@@ -19,7 +19,7 @@ class MacBC:
         self.uy_init = ti.field(self.real, shape=(2), needs_grad=self.needs_grad)  # bottom, top
 
         # cosine velocity
-        self.control_quantity_per_dim = 40
+        self.control_quantity_per_dim = 15
         self.control_shape = (2 * dim, self.control_quantity_per_dim)
         self.u_cosine = ti.field(
             self.real,

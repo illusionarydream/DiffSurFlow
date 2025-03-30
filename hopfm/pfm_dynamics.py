@@ -789,6 +789,9 @@ class PfmDynamics:
             self.pfm_particle.grad_m.grad[i] = ti.Matrix.zero(float, self.dim, self.dim)
             self.pfm_particle.T_ac.grad[i] = ti.Matrix.zero(float, self.dim, self.dim)
 
+        for I in ti.grouped(self.grid_init_u.grad):
+            self.grid_init_u.grad[I] = ti.Vector.zero(float, self.dim)
+
         # ? clear bc gradient
 
     # * MAIN FUNCTION: Reinitalization of the short map
