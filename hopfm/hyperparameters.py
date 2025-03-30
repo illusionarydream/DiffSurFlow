@@ -12,8 +12,8 @@ config = {
     "res": [256, 256],
     # "res": [256, 64],
     "total_steps": 200,
-    "reinit_every": 5,
-    "reinit_every_grad_m": 5,
+    "reinit_every": 1,
+    "reinit_every_grad_m": 1,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,
@@ -39,7 +39,7 @@ config = {
     "use_save_ckpt": True,
     "use_save_smoke": True,
     "use_plot_particles": False,  # if plot particles when visualize vorticity
-    "use_wandb": True,
+    "use_wandb": False,
     "target_height_size": 256,
     "dpi_vor": 512 if False else 512 // 8,
     # "visualize_dt": 0.1,
@@ -49,7 +49,7 @@ config = {
     # Backpropagation and Optimization Settings
     "use_gradient_descent": True,
     "N_iters": 40,
-    "learning_rate": 3e-2,
+    "learning_rate": 5e-2,
     "use_visualize_grad": False,
     "use_visualize_loss": True,
     "use_visualize_grad_debug": False,

@@ -60,7 +60,7 @@ class PfmDynamics:
         self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
 
         # Solver setup
-        boundary_types = ti.Matrix([[2, 2], [1, 1]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
+        boundary_types = ti.Matrix([[1, 1], [1, 1]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
         if self.dim == 2:
             self.solver = MGPCG_2(boundary_types=boundary_types, N=self.res, base_level=3)
             self.grad_solver = MGPCG_2_grad(boundary_types=boundary_types, N=self.res, base_level=3)
@@ -95,6 +95,11 @@ class PfmDynamics:
             )
         # self.tmp_smoke = ti.Vector.field(3, float, shape=self.res)
         # self.err_smoke = ti.Vector.field(3, float, shape=self.res)
+
+        # * Wind force
+        self.wind_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.use_gradient_descent)
+        self.wind_mask = ti.Vector.field(self.dim, float, shape=self.res)
+        self.k_wind = 1e-1
 
     @ti.kernel
     def init_particles_pos_uniform(
@@ -539,6 +544,24 @@ class PfmDynamics:
             if p2g_weight_y[I] > 0:
                 u_y.grad[I] /= p2g_weight_y[I] + eps
 
+    @ti.kernel
+    def add_wind_force(
+        self,
+        u_x: ti.template(),
+        u_y: ti.template(),
+        u_xprime: ti.template(),
+        u_yprime: ti.template(),
+        u_xgoal: ti.template(),
+        u_ygoal: ti.template(),
+        u_xmask: ti.template(),
+        u_ymask: ti.template(),
+    ):
+        for I in ti.grouped(u_x):
+            u_xprime[I] += (u_xgoal[I] - u_x[I]) * u_xmask[I] * self.k_wind
+
+        for I in ti.grouped(u_y):
+            u_yprime[I] += (u_ygoal[I] - u_y[I]) * u_ymask[I] * self.k_wind
+
     #######################################################
     ################## FORWARD VERSION ####################
     #######################################################
@@ -751,9 +774,21 @@ class PfmDynamics:
             self.pfm_grid.mac_p2g_weight.data[1],
         )
 
+        # ! add wind force
+        self.add_wind_force(
+            self.pfm_grid.mac_u.data[0],
+            self.pfm_grid.mac_u.data[1],
+            self.pfm_grid.mac_uafterforce.data[0],
+            self.pfm_grid.mac_uafterforce.data[1],
+            self.pfm_grid.mac_ugoal.data[0],
+            self.pfm_grid.mac_ugoal.data[1],
+            self.pfm_grid.mac_umask.data[0],
+            self.pfm_grid.mac_umask.data[1],
+        )
+
         # Poisson
-        copy_to(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0])
-        copy_to(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1])
+        copy_to(self.pfm_grid.mac_uafterforce.data[0], self.pfm_grid.mac_uprime.data[0])
+        copy_to(self.pfm_grid.mac_uafterforce.data[1], self.pfm_grid.mac_uprime.data[1])
         self.solver.Poisson(
             self.pfm_grid.mac_uprime.data[0],
             self.pfm_grid.mac_uprime.data[1],
@@ -765,9 +800,10 @@ class PfmDynamics:
     ########################################################
 
     @ti.kernel
-    def clear_grad(self):
+    def clear_temporary_grad(self):
         for I in ti.grouped(self.pfm_grid.mac_psi.data[0].grad):
             self.pfm_grid.mac_u.data[0].grad[I] = 0.0
+            self.pfm_grid.mac_uafterforce.data[0].grad[I] = 0.0
             self.pfm_grid.mac_umid.data[0].grad[I] = 0.0
             self.pfm_grid.mac_uprime.data[0].grad[I] = 0.0
             self.pfm_grid.mac_umidprime.data[0].grad[I] = 0.0
@@ -777,6 +813,7 @@ class PfmDynamics:
 
         for I in ti.grouped(self.pfm_grid.mac_psi.data[1].grad):
             self.pfm_grid.mac_u.data[1].grad[I] = 0.0
+            self.pfm_grid.mac_uafterforce.data[1].grad[I] = 0.0
             self.pfm_grid.mac_umid.data[1].grad[I] = 0.0
             self.pfm_grid.mac_uprime.data[1].grad[I] = 0.0
             self.pfm_grid.mac_umidprime.data[1].grad[I] = 0.0
@@ -789,10 +826,18 @@ class PfmDynamics:
             self.pfm_particle.grad_m.grad[i] = ti.Matrix.zero(float, self.dim, self.dim)
             self.pfm_particle.T_ac.grad[i] = ti.Matrix.zero(float, self.dim, self.dim)
 
+    @ti.kernel
+    def clear_constant_grad(self):
         for I in ti.grouped(self.grid_init_u.grad):
             self.grid_init_u.grad[I] = ti.Vector.zero(float, self.dim)
+            self.wind_u.grad[I] = ti.Vector.zero(float, self.dim)
+            self.init_smoke.grad[I] = ti.Vector.zero(float, 3)
 
-        # ? clear bc gradient
+        for I in ti.grouped(self.pfm_grid.mac_psi.data[0].grad):
+            self.pfm_grid.mac_ugoal.data[0].grad[I] = 0.0
+
+        for I in ti.grouped(self.pfm_grid.mac_psi.data[1].grad):
+            self.pfm_grid.mac_ugoal.data[1].grad[I] = 0.0
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map_grad(self, t: int, tS: int):
@@ -948,10 +993,23 @@ class PfmDynamics:
         self.grad_solver.Poisson_grad(
             self.pfm_grid.mac_uprime.data[0],
             self.pfm_grid.mac_uprime.data[1],
-            self.pfm_grid.mac_u.data[0],
-            self.pfm_grid.mac_u.data[1],
+            self.pfm_grid.mac_uafterforce.data[0],
+            self.pfm_grid.mac_uafterforce.data[1],
             self.pfm_grid.mac_bc,
         )
+
+        # ! add wind force
+        self.add_wind_force.grad(
+            self.pfm_grid.mac_u.data[0],
+            self.pfm_grid.mac_u.data[1],
+            self.pfm_grid.mac_uafterforce.data[0],
+            self.pfm_grid.mac_uafterforce.data[1],
+            self.pfm_grid.mac_ugoal.data[0],
+            self.pfm_grid.mac_ugoal.data[1],
+            self.pfm_grid.mac_umask.data[0],
+            self.pfm_grid.mac_umask.data[1],
+        )
+
         self.P2G_normalize_grad(
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],

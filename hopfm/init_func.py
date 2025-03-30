@@ -74,20 +74,47 @@ def zero_vel_func(vf: ti.template()):
 
 
 @ti.kernel
-def boundary_vel_func(vf: ti.template(), pf: ti.template(), bc: ti.template(), soft_size: float):
+def boundary_vel_func(
+    vf: ti.template(),
+    mask: ti.template(),
+    pf: ti.template(),
+    bc: ti.template(),
+    soft_size: float,
+):
     # ! only support standard rectangle resolution
+    # for i, j in vf:
+    #     interp_velx = 0.0
+    #     interp_vely = 0.0
+    #     if pf[i, j].x < soft_size:
+    #         interp_velx = bc.data[0][0, j] * (1 - pf[i, j].x / soft_size)
+    #     if pf[i, j].x > 1 - soft_size:
+    #         interp_velx = bc.data[0][1, j] * (1 - (1 - pf[i, j].x) / soft_size)
+    #     if pf[i, j].y < soft_size:
+    #         interp_vely = bc.data[1][i, 0] * (1 - pf[i, j].y / soft_size)
+    #     if pf[i, j].y > 1 - soft_size:
+    #         interp_vely = bc.data[1][i, 0] * (1 - (1 - pf[i, j].y) / soft_size)
+    #     vf[i, j] = ti.Vector([interp_velx, interp_vely])
     for i, j in vf:
         interp_velx = 0.0
         interp_vely = 0.0
+        maskx = 0.0
+        masky = 0.0
         if pf[i, j].x < soft_size:
-            interp_velx = bc.data[0][0, j] * (1 - pf[i, j].x / soft_size)
+            maskx = 1 - pf[i, j].x / soft_size
+            interp_velx = bc.data[0][0, j]
         if pf[i, j].x > 1 - soft_size:
-            interp_velx = bc.data[0][1, j] * (1 - (1 - pf[i, j].x) / soft_size)
-        if pf[i, j].y < soft_size:
-            interp_vely = bc.data[1][i, 0] * (1 - pf[i, j].y / soft_size)
-        if pf[i, j].y > 1 - soft_size:
-            interp_vely = bc.data[1][i, 0] * (1 - (1 - pf[i, j].y) / soft_size)
+            maskx = 1 - (1 - pf[i, j].x) / soft_size
+            interp_velx = bc.data[0][1, j]
+
+        # ! temporary
+        # if pf[i, j].y < soft_size:
+        #     masky = 1 - pf[i, j].y / soft_size
+        #     interp_vely = bc.data[1][i, 0]
+        # if pf[i, j].y > 1 - soft_size:
+        #     masky = 1 - (1 - pf[i, j].y) / soft_size
+        #     interp_vely = bc.data[1][i, 0]
         vf[i, j] = ti.Vector([interp_velx, interp_vely])
+        mask[i, j] = ti.Vector([maskx, masky])
 
 
 @ti.kernel

@@ -99,12 +99,16 @@ class Simulator:
         print("[LOAD] Loading the initial state")
         if self.from_frame <= 0:
             print("[LOAD] Set the initial state")
-            # set initial grid velocity field
-            # init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
+            # * set the initial boundary condition
             # self.pfm_dyn.pfm_grid.mac_bc.init_constant()
             self.pfm_dyn.pfm_grid.mac_bc.init_control_params()
+            # self.pfm_dyn.pfm_grid.mac_bc.load_ckpts("logs/wind-256x256-square/checkpoints/control_params_39.npy")
+
+            # * set initial grid velocity field
+            init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
             # init_func.leapfrog_vel_func(self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.ctr_X)
-            # initialize smoke
+
+            # * initialize smoke
             # init_func.sphere_func(
             #     self.pfm_dyn.init_smoke,
             #     self.pfm_dyn.pfm_grid.ctr_X,
@@ -151,13 +155,26 @@ class Simulator:
     def init_scene(self):
         print("[INIT] Start initialization")
         # * Initialize the grid phase
+        # set the boundary goal velocity field
         self.pfm_dyn.pfm_grid.mac_bc.init_cosine()
         init_func.boundary_vel_func(
-            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.wind_u,
+            self.pfm_dyn.wind_mask,
             self.pfm_dyn.pfm_grid.ctr_X,
             self.pfm_dyn.pfm_grid.mac_bc,
             soft_size=0.2,
         )  # apply boundary condition to grid_init_u, get a much smoother velocity field
+        split_central_vector(
+            self.pfm_dyn.wind_u,
+            self.pfm_dyn.pfm_grid.mac_ugoal.data[0],
+            self.pfm_dyn.pfm_grid.mac_ugoal.data[1],
+        )
+        split_central_vector(
+            self.pfm_dyn.wind_mask,
+            self.pfm_dyn.pfm_grid.mac_umask.data[0],
+            self.pfm_dyn.pfm_grid.mac_umask.data[1],
+        )
+        # set the initial velocity field
         split_central_vector(
             self.pfm_dyn.grid_init_u,
             self.pfm_dyn.pfm_grid.mac_u.data[0],
@@ -234,44 +251,52 @@ class Simulator:
 
         # * Optimize initial velocity
         # recover the temporary variables
-        split_central_vector(self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_u.data[1])  # get mac_u
-        copy_to(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
-        copy_to(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
-        self.pfm_dyn.solver.Poisson(
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-            u_bc=self.pfm_dyn.pfm_grid.mac_bc,
-        )  # get mac_umidprime
+        # split_central_vector(self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_u.data[1])  # get mac_u
+        # copy_to(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
+        # copy_to(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
+        # self.pfm_dyn.solver.Poisson(
+        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+        #     u_bc=self.pfm_dyn.pfm_grid.mac_bc,
+        # )  # get mac_umidprime
 
         # m_a0 -> mac_umidprime
-        self.pfm_dyn.init_particles_imp.grad(
-            self.pfm_dyn.pfm_particle.m_a,
-            self.pfm_dyn.pfm_particle.x0,
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-            self.pfm_dyn.dx,
-            -1,
-        )
+        # self.pfm_dyn.init_particles_imp.grad(
+        #     self.pfm_dyn.pfm_particle.m_a,
+        #     self.pfm_dyn.pfm_particle.x0,
+        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+        #     self.pfm_dyn.dx,
+        #     -1,
+        # )
 
         # mac_umidprime -> mac_u, mac_bc
-        self.pfm_dyn.grad_solver.Poisson_grad(
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-            self.pfm_dyn.pfm_grid.mac_u.data[0],
-            self.pfm_dyn.pfm_grid.mac_u.data[1],
-            self.pfm_dyn.pfm_grid.mac_bc,
-        )  # ! mac_bc is the optimize variable
+        # self.pfm_dyn.grad_solver.Poisson_grad(
+        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+        #     self.pfm_dyn.pfm_grid.mac_u.data[0],
+        #     self.pfm_dyn.pfm_grid.mac_u.data[1],
+        #     self.pfm_dyn.pfm_grid.mac_bc,
+        # )  # ! mac_bc is the optimize variable
 
         # mac_u -> grid_init_u
+        # split_central_vector.grad(
+        #     self.pfm_dyn.grid_init_u,
+        #     self.pfm_dyn.pfm_grid.mac_u.data[0],
+        #     self.pfm_dyn.pfm_grid.mac_u.data[1],
+        # )
+
+        # mac_ugoal -> wind_u
         split_central_vector.grad(
-            self.pfm_dyn.grid_init_u,
-            self.pfm_dyn.pfm_grid.mac_u.data[0],
-            self.pfm_dyn.pfm_grid.mac_u.data[1],
+            self.pfm_dyn.wind_u,
+            self.pfm_dyn.pfm_grid.mac_ugoal.data[0],
+            self.pfm_dyn.pfm_grid.mac_ugoal.data[1],
         )
 
-        # grid_init_u -> mac_bc
+        # wind_u -> mac_bc
         init_func.boundary_vel_func.grad(
-            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.wind_u,
+            self.pfm_dyn.wind_mask,
             self.pfm_dyn.pfm_grid.ctr_X,
             self.pfm_dyn.pfm_grid.mac_bc,
             soft_size=0.2,
@@ -550,7 +575,7 @@ class Simulator:
             self.visualize_debug(i, iL, iS)
 
         # clear temporary variables grad
-        self.pfm_dyn.clear_grad()
+        self.pfm_dyn.clear_temporary_grad()
 
         end_time = time.time()
         step_time = end_time - start_time
@@ -606,6 +631,16 @@ class Simulator:
                 frame_idx += 1
                 self.visualize_forward(frame_idx, i)
 
+    def clear_grad(self):
+        # clear the gradient of bc
+        self.pfm_dyn.pfm_grid.mac_bc.clear_grad()
+
+        # clear the gradient of constant variable in pfm_dynamics
+        self.pfm_dyn.clear_constant_grad()
+
+        # clear the gradient of temporary variables
+        self.pfm_dyn.clear_temporary_grad()
+
     def compute_loss(self, iter, verbose=False):
         # * Compute loss
         self.loss_func.reset()
@@ -660,7 +695,9 @@ class Simulator:
 
                 # * gradient descent
                 self.optimizer.step(self.pfm_dyn.pfm_grid.mac_bc.u_cosine)
-                self.pfm_dyn.pfm_grid.mac_bc.clear_grad()
+
+                # * clear the gradient
+                self.clear_grad()
 
                 if self.use_visualize_grad:
                     self.visualize_backward(iter)

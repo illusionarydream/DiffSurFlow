@@ -40,7 +40,10 @@ class PfmGrid:
         self.mac_p2g_weight = MacField(dim, res, float, float)
 
         # velocity storage
+        self.mac_ugoal = MacField(dim, res, float, float, need_grad=need_grad)  # ! target velocity
+        self.mac_umask = MacField(dim, res, float, float)  # ! velocity mask
         self.mac_u = MacField(dim, res, float, float, need_grad=need_grad)  # velocity
+        self.mac_uafterforce = MacField(dim, res, float, float, need_grad=need_grad)  # ! velocity after force
         self.mac_uprime = MacField(dim, res, float, float, need_grad=need_grad)  # velocity after solving Poisson
         self.mac_umid = MacField(dim, res, float, float, need_grad=need_grad)  # velocity after midpoint advection
         self.mac_umidprime = MacField(dim, res, float, float, need_grad=need_grad)  # velocity after midpoint advection and solving Poisson

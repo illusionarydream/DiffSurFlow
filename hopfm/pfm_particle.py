@@ -19,7 +19,7 @@ class PfmParticle:
         # back flow map
         self.T_ac = ti.Matrix.field(self.dim, self.dim, float, shape=self.num, needs_grad=need_grad)  # T_ac, temporal
         self.T_ab = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[1], self.num), needs_grad=need_grad)  # T_ab, ts variable
-        self.T_bc0 = ti.Matrix.field(self.dim, self.dim, float, shape=(self.num), needs_grad=need_grad)  # T_bc, constant
+        self.T_bc0 = ti.Matrix.field(self.dim, self.dim, float, shape=self.num)  # T_bc, constant
         self.T_bc = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[0], self.num), needs_grad=need_grad)  # T_bc, t variable
 
         # APIC
