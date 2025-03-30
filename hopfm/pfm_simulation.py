@@ -100,81 +100,41 @@ class Simulator:
         if self.from_frame <= 0:
             print("[LOAD] Set the initial state")
             # * set the initial boundary condition
-            # self.pfm_dyn.pfm_grid.mac_bc.init_constant()
-            self.pfm_dyn.pfm_grid.mac_bc.init_control_params()
-            # self.pfm_dyn.pfm_grid.mac_bc.load_ckpts("logs/wind-256x256-square/checkpoints/control_params_39.npy")
+            self.pfm_dyn.pfm_grid.mac_bc.init_constant()
 
             # * set initial grid velocity field
             init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
-            # init_func.leapfrog_vel_func(self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.ctr_X)
+
+            # * set the initial wind velocity field
+            self.pfm_dyn.pfm_wind.init_control_params()
 
             # * initialize smoke
-            # init_func.sphere_func(
-            #     self.pfm_dyn.init_smoke,
-            #     self.pfm_dyn.pfm_grid.ctr_X,
-            #     center=ti.Vector([0.5, 0.5]),
-            #     radius=0.2,
-            # )  # set as a sphere
-            init_func.ellipse_func(
-                self.pfm_dyn.init_smoke,
-                self.pfm_dyn.pfm_grid.ctr_X,
-                center=ti.Vector([0.5, 0.5]),
-                radius_x=0.4,
-                radius_y=0.1,
-            )
-            # set the target smoke field
-            # init_func.ellipse_func(
-            #     self.pfm_dyn.target_smoke,
-            #     self.pfm_dyn.pfm_grid.ctr_X,
-            #     center=ti.Vector([0.5, 0.5]),
-            #     radius_x=0.1,
-            #     radius_y=0.4,
-            # )
-            init_func.square_func(
-                self.pfm_dyn.target_smoke,
-                self.pfm_dyn.pfm_grid.ctr_X,
-                center=ti.Vector([0.5, 0.5]),
-                size_x=0.5,
-                size_y=0.3,
-            )
-            # init_func.two_sphere_func(
-            #     self.pfm_dyn.target_smoke,
-            #     self.pfm_dyn.pfm_grid.ctr_X,
-            #     center1=ti.Vector([0.5, 0.3]),
-            #     center2=ti.Vector([0.5, 0.7]),
-            #     radius=0.1414,
-            # )
+            self.pfm_dyn.pfm_smoke.init(self.pfm_dyn.pfm_grid.ctr_X)
+
         else:
             print("[LOAD] Load the initial state from checkpoint")
-            self.pfm_dyn.pfm_grid.mac_u.data[0].from_numpy(np.load(os.path.join(self.ckptdir, "vel_x_numpy_" + str(self.from_frame) + ".npy")))
-            self.pfm_dyn.pfm_grid.mac_u.data[1].from_numpy(np.load(os.path.join(self.ckptdir, "vel_y_numpy_" + str(self.from_frame) + ".npy")))
-            self.pfm_dyn.smoke.from_numpy(np.load(os.path.join(self.ckptdir, "smoke_numpy_" + str(self.from_frame) + ".npy")))
+            assert False, "Not supported yet"
         print("[LOAD] Done\n")
 
     @ti.ad.grad_replaced
     def init_scene(self):
         print("[INIT] Start initialization")
-        # * Initialize the grid phase
-        # set the boundary goal velocity field
-        self.pfm_dyn.pfm_grid.mac_bc.init_cosine()
-        init_func.boundary_vel_func(
-            self.pfm_dyn.wind_u,
-            self.pfm_dyn.wind_mask,
+        # * Initialize the wind phase
+        self.pfm_dyn.pfm_wind.init_cosine(
             self.pfm_dyn.pfm_grid.ctr_X,
-            self.pfm_dyn.pfm_grid.mac_bc,
             soft_size=0.2,
-        )  # apply boundary condition to grid_init_u, get a much smoother velocity field
+        )  # set the wind velocity field
         split_central_vector(
-            self.pfm_dyn.wind_u,
-            self.pfm_dyn.pfm_grid.mac_ugoal.data[0],
-            self.pfm_dyn.pfm_grid.mac_ugoal.data[1],
+            self.pfm_dyn.pfm_wind.wind_u,
+            self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
+            self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
         )
         split_central_vector(
-            self.pfm_dyn.wind_mask,
-            self.pfm_dyn.pfm_grid.mac_umask.data[0],
-            self.pfm_dyn.pfm_grid.mac_umask.data[1],
+            self.pfm_dyn.pfm_wind.wind_mask,
+            self.pfm_dyn.pfm_wind.mac_umask.data[0],
+            self.pfm_dyn.pfm_wind.mac_umask.data[1],
         )
-        # set the initial velocity field
+        # * Initialize the grid phase
         split_central_vector(
             self.pfm_dyn.grid_init_u,
             self.pfm_dyn.pfm_grid.mac_u.data[0],
@@ -191,7 +151,7 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
             self.pfm_dyn.grid_u,
-        )  # visualize div-free velo
+        )  # visualize div-free velocity field
 
         # * Initialize particles phase
         # init x
@@ -231,7 +191,7 @@ class Simulator:
         )
 
         # * Initialize the smoke field
-        copy2D_to_with_time(self.pfm_dyn.init_smoke, self.pfm_dyn.smoke, 0)
+        copy2D_to_with_time(self.pfm_dyn.pfm_smoke.init_smoke, self.pfm_dyn.pfm_smoke.smoke, 0)
 
         # * Output the initial state
         curl(self.pfm_dyn.grid_u, self.pfm_dyn.grid_w, self.pfm_dyn.dx)
@@ -249,72 +209,19 @@ class Simulator:
         if self.backward_verbose:
             print("[Backprop] Running initialization")
 
-        # * Optimize initial velocity
-        # recover the temporary variables
-        # split_central_vector(self.pfm_dyn.grid_init_u, self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_u.data[1])  # get mac_u
-        # copy_to(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
-        # copy_to(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
-        # self.pfm_dyn.solver.Poisson(
-        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-        #     u_bc=self.pfm_dyn.pfm_grid.mac_bc,
-        # )  # get mac_umidprime
-
-        # m_a0 -> mac_umidprime
-        # self.pfm_dyn.init_particles_imp.grad(
-        #     self.pfm_dyn.pfm_particle.m_a,
-        #     self.pfm_dyn.pfm_particle.x0,
-        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-        #     self.pfm_dyn.dx,
-        #     -1,
-        # )
-
-        # mac_umidprime -> mac_u, mac_bc
-        # self.pfm_dyn.grad_solver.Poisson_grad(
-        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-        #     self.pfm_dyn.pfm_grid.mac_u.data[0],
-        #     self.pfm_dyn.pfm_grid.mac_u.data[1],
-        #     self.pfm_dyn.pfm_grid.mac_bc,
-        # )  # ! mac_bc is the optimize variable
-
-        # mac_u -> grid_init_u
-        # split_central_vector.grad(
-        #     self.pfm_dyn.grid_init_u,
-        #     self.pfm_dyn.pfm_grid.mac_u.data[0],
-        #     self.pfm_dyn.pfm_grid.mac_u.data[1],
-        # )
-
+        # * Optimize wind velocity field
         # mac_ugoal -> wind_u
         split_central_vector.grad(
-            self.pfm_dyn.wind_u,
-            self.pfm_dyn.pfm_grid.mac_ugoal.data[0],
-            self.pfm_dyn.pfm_grid.mac_ugoal.data[1],
+            self.pfm_dyn.pfm_wind.wind_u,
+            self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
+            self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
         )
 
-        # wind_u -> mac_bc
-        init_func.boundary_vel_func.grad(
-            self.pfm_dyn.wind_u,
-            self.pfm_dyn.wind_mask,
+        # wind_u -> control_params
+        self.pfm_dyn.pfm_wind.init_cosine.grad(
             self.pfm_dyn.pfm_grid.ctr_X,
-            self.pfm_dyn.pfm_grid.mac_bc,
             soft_size=0.2,
         )
-
-        # mac_bc -> ux_init, uy_init
-        self.pfm_dyn.pfm_grid.mac_bc.init_cosine.grad()
-
-        # * Optimize initial smoke position
-        # copy2D_to_with_time.grad(self.pfm_dyn.init_smoke, self.pfm_dyn.smoke, 0)
-
-        # # init_smoke -> init_smoke_pos
-        # init_func.sphere_func.grad(
-        #     self.pfm_dyn.init_smoke,
-        #     self.pfm_dyn.pfm_grid.ctr_X,
-        #     center=self.pfm_dyn.init_smoke_pos,
-        #     radius=0.2,
-        # )
 
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
@@ -396,14 +303,17 @@ class Simulator:
             #     os.path.join(self.ckptdir, "vel_y_numpy_" + str(frame_idx)),
             #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1].to_numpy(),
             # )
-            self.pfm_dyn.pfm_grid.mac_bc.save_ckpts(
+            # self.pfm_dyn.pfm_grid.mac_bc.save_ckpts(
+            #     os.path.join(self.ckptdir, "control_params_" + str(frame_idx) + ".npy"),
+            # )
+            self.pfm_dyn.pfm_wind.save_ckpts(
                 os.path.join(self.ckptdir, "control_params_" + str(frame_idx) + ".npy"),
             )
 
         # output the smoke field
         if self.use_save_smoke:
-            smoke_np = self.pfm_dyn.smoke.to_numpy()
-            target_smoke_np = self.pfm_dyn.target_smoke.to_numpy() / 8
+            smoke_np = self.pfm_dyn.pfm_smoke.smoke.to_numpy()
+            target_smoke_np = self.pfm_dyn.pfm_smoke.target_smoke.to_numpy() / 8
             output_smoke = smoke_np + target_smoke_np
             # output_smoke = smoke_np
             write_image3D(
@@ -635,6 +545,12 @@ class Simulator:
         # clear the gradient of bc
         self.pfm_dyn.pfm_grid.mac_bc.clear_grad()
 
+        # clear the gradient of smoke
+        self.pfm_dyn.pfm_smoke.clear_grad()
+
+        # clear the gradient of wind
+        self.pfm_dyn.pfm_wind.clear_grad()
+
         # clear the gradient of constant variable in pfm_dynamics
         self.pfm_dyn.clear_constant_grad()
 
@@ -657,8 +573,8 @@ class Simulator:
         # )
         # MSE loss = smoke MSE + smoke mass center penalty
         self.loss_func.compute_loss(
-            self.pfm_dyn.smoke,
-            self.pfm_dyn.target_smoke,
+            self.pfm_dyn.pfm_smoke.smoke,
+            self.pfm_dyn.pfm_smoke.target_smoke,
             self.pfm_dyn.pfm_grid.ctr_X,
             self.pfm_dyn.pfm_grid.mac_bc.u_cosine,
             self.total_steps,
@@ -694,7 +610,7 @@ class Simulator:
                     self.compute_loss(iter, verbose=True)
 
                 # * gradient descent
-                self.optimizer.step(self.pfm_dyn.pfm_grid.mac_bc.u_cosine)
+                self.optimizer.step(self.pfm_dyn.pfm_wind.u_cosine)
 
                 # * clear the gradient
                 self.clear_grad()

@@ -2,6 +2,8 @@ import taichi as ti
 import numpy as np
 
 from mac_field import MacField
+from smoke import Smoke
+from wind_source import Wind
 from tensor import *
 from taichi_utils import *
 from mgpcg import *
@@ -38,6 +40,7 @@ class PfmDynamics:
         # Particle storage
         initial_particle_num = self.res[0] * self.res[1] * self.particles_per_cell
         self.particle_num = initial_particle_num * self.total_particles_num_ratio
+        self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
 
         # Particles in each cell
         self.cell_max_particle_num = int(self.cell_max_particle_num_ratio * self.particles_per_cell)
@@ -56,9 +59,6 @@ class PfmDynamics:
         # Grid interpolation
         self.grid_intp = GridInterpolator(dim=self.dim, intp_order=3)
 
-        # Distance between neighboring particles
-        self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
-
         # Solver setup
         boundary_types = ti.Matrix([[1, 1], [1, 1]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
         if self.dim == 2:
@@ -75,30 +75,20 @@ class PfmDynamics:
         # CFL related
         self.max_speed = ti.field(float, shape=())
 
-        # * Density field
-        # Smoke simulation
-        self.init_smoke = ti.Vector.field(3, float, shape=self.res, needs_grad=self.use_gradient_descent)  # initial smoke density
-        self.target_smoke = ti.Vector.field(3, float, shape=self.res)  # target smoke density
-        if self.dim == 2:
-            self.smoke = ti.Vector.field(
-                3,
-                float,
-                shape=(self.steps_shape[0], self.res[0], self.res[1]),
-                needs_grad=self.use_gradient_descent,
-            )  # smoke density
-        elif self.dim == 3:
-            self.smoke = ti.Vector.field(
-                3,
-                float,
-                shape=(self.steps_shape[0], self.res[0], self.res[1], self.res_z),
-                needs_grad=self.use_gradient_descent,
-            )
-        # self.tmp_smoke = ti.Vector.field(3, float, shape=self.res)
-        # self.err_smoke = ti.Vector.field(3, float, shape=self.res)
+        # * Smoke
+        self.pfm_smoke = Smoke(
+            dim=self.dim,
+            res=self.res,
+            steps_shape=self.steps_shape,
+            need_grad=self.use_gradient_descent,
+        )
 
         # * Wind force
-        self.wind_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.use_gradient_descent)
-        self.wind_mask = ti.Vector.field(self.dim, float, shape=self.res)
+        self.pfm_wind = Wind(
+            dim=self.dim,
+            res=self.res,
+            need_grad=self.use_gradient_descent,
+        )
         self.k_wind = 1e-1
 
     @ti.kernel
@@ -726,7 +716,7 @@ class PfmDynamics:
             self.dx,
         )
         self.advect_smoke(
-            self.smoke,
+            self.pfm_smoke.smoke,
             self.pfm_grid.mac_psi_full.data[0],
             self.pfm_grid.mac_psi_full.data[1],
             self.dx,
@@ -780,10 +770,10 @@ class PfmDynamics:
             self.pfm_grid.mac_u.data[1],
             self.pfm_grid.mac_uafterforce.data[0],
             self.pfm_grid.mac_uafterforce.data[1],
-            self.pfm_grid.mac_ugoal.data[0],
-            self.pfm_grid.mac_ugoal.data[1],
-            self.pfm_grid.mac_umask.data[0],
-            self.pfm_grid.mac_umask.data[1],
+            self.pfm_wind.mac_ugoal.data[0],
+            self.pfm_wind.mac_ugoal.data[1],
+            self.pfm_wind.mac_umask.data[0],
+            self.pfm_wind.mac_umask.data[1],
         )
 
         # Poisson
@@ -830,14 +820,6 @@ class PfmDynamics:
     def clear_constant_grad(self):
         for I in ti.grouped(self.grid_init_u.grad):
             self.grid_init_u.grad[I] = ti.Vector.zero(float, self.dim)
-            self.wind_u.grad[I] = ti.Vector.zero(float, self.dim)
-            self.init_smoke.grad[I] = ti.Vector.zero(float, 3)
-
-        for I in ti.grouped(self.pfm_grid.mac_psi.data[0].grad):
-            self.pfm_grid.mac_ugoal.data[0].grad[I] = 0.0
-
-        for I in ti.grouped(self.pfm_grid.mac_psi.data[1].grad):
-            self.pfm_grid.mac_ugoal.data[1].grad[I] = 0.0
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map_grad(self, t: int, tS: int):
@@ -964,7 +946,7 @@ class PfmDynamics:
     def advection_smoke_grad(self, dt: float, t: int):
         # Advect the smoke density
         self.advect_smoke.grad(
-            self.smoke,
+            self.pfm_smoke.smoke,
             self.pfm_grid.mac_psi_full.data[0],
             self.pfm_grid.mac_psi_full.data[1],
             self.dx,
@@ -1004,10 +986,10 @@ class PfmDynamics:
             self.pfm_grid.mac_u.data[1],
             self.pfm_grid.mac_uafterforce.data[0],
             self.pfm_grid.mac_uafterforce.data[1],
-            self.pfm_grid.mac_ugoal.data[0],
-            self.pfm_grid.mac_ugoal.data[1],
-            self.pfm_grid.mac_umask.data[0],
-            self.pfm_grid.mac_umask.data[1],
+            self.pfm_wind.mac_ugoal.data[0],
+            self.pfm_wind.mac_ugoal.data[1],
+            self.pfm_wind.mac_umask.data[0],
+            self.pfm_wind.mac_umask.data[1],
         )
 
         self.P2G_normalize_grad(
