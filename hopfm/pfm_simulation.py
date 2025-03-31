@@ -122,7 +122,8 @@ class Simulator:
         # * Initialize the wind phase
         self.pfm_dyn.pfm_wind.init_cosine(
             self.pfm_dyn.pfm_grid.ctr_X,
-            soft_size=0.2,
+            margin_start=0.10,
+            margin_end=0.35,
         )  # set the wind velocity field
         split_central_vector(
             self.pfm_dyn.pfm_wind.wind_u,
@@ -220,7 +221,8 @@ class Simulator:
         # wind_u -> control_params
         self.pfm_dyn.pfm_wind.init_cosine.grad(
             self.pfm_dyn.pfm_grid.ctr_X,
-            soft_size=0.2,
+            margin_start=0.10,
+            margin_end=0.35,
         )
 
         if self.backward_verbose:

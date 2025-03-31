@@ -61,27 +61,33 @@ class Wind:
         return value
 
     @ti.kernel
-    def init_cosine(self, ctr_X: ti.template(), soft_size: float):
+    def init_cosine(self, ctr_X: ti.template(), margin_start: float, margin_end: float):
         # ! only support standard rectangle resolution
         for i, j in self.wind_u:
             interp_velx = 0.0
             interp_vely = 0.0
             maskx = 0.0
             masky = 0.0
-            if ctr_X[i, j].x < soft_size:
-                maskx = 1 - ctr_X[i, j].x / soft_size
+
+            margin_mid = (margin_start + margin_end) / 2
+            soft_size = (margin_end - margin_start) / 2
+            dist_to_margin_left = ti.abs(ctr_X[i, j].x - margin_mid)
+            dist_to_margin_right = ti.abs(ctr_X[i, j].x - (1 - margin_mid))
+
+            if dist_to_margin_left < soft_size:
+                maskx = 1 - dist_to_margin_left / soft_size
                 interp_velx = self.get_cosine_value(ctr_X[i, j].y, boundary_id=0)
-            if ctr_X[i, j].x > 1 - soft_size:
-                maskx = 1 - (1 - ctr_X[i, j].x) / soft_size
+            if dist_to_margin_right < soft_size:
+                maskx = 1 - dist_to_margin_right / soft_size
                 interp_velx = self.get_cosine_value(ctr_X[i, j].y, boundary_id=1)
 
             # ! temporary
-            # if pf[i, j].y < soft_size:
-            #     masky = 1 - pf[i, j].y / soft_size
-            #     interp_vely = self.get_cosine_value(pf[i, j].x, boundary_id=2)
-            # if pf[i, j].y > 1 - soft_size:
-            #     masky = 1 - (1 - pf[i, j].y) / soft_size
-            #     interp_vely = self.get_cosine_value(pf[i, j].x, boundary_id=3)
+            # if dist_to_margin_left < soft_size:
+            #     masky = 1 - dist_to_margin_left / soft_size
+            #     interp_vely = self.get_cosine_value(ctr_X[i, j].x, boundary_id=2)
+            # if dist_to_margin_right < soft_size:
+            #     masky = 1 - dist_to_margin_right / soft_size
+            #     interp_vely = self.get_cosine_value(ctr_X[i, j].x, boundary_id=3)
             self.wind_u[i, j] = ti.Vector([interp_velx, interp_vely])
             self.wind_mask[i, j] = ti.Vector([maskx, masky])
 

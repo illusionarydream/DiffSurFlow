@@ -39,41 +39,41 @@ class Smoke:
         # self.err_smoke = ti.Vector.field(3, float, shape=self.res)
 
     def init(self, ctr_X):
-        # init_func.sphere_func(
-        #     self.pfm_dyn.init_smoke,
-        #     self.pfm_dyn.pfm_grid.ctr_X,
-        #     center=ti.Vector([0.5, 0.5]),
-        #     radius=0.2,
-        # )  # set as a sphere
-        init_func.ellipse_func(
+        init_func.sphere_func(
             self.init_smoke,
             ctr_X,
             center=ti.Vector([0.5, 0.5]),
-            radius_x=0.4,
-            radius_y=0.1,
-        )
+            radius=0.2,
+        )  # set as a sphere
+        # init_func.ellipse_func(
+        #     self.init_smoke,
+        #     ctr_X,
+        #     center=ti.Vector([0.5, 0.5]),
+        #     radius_x=0.4,
+        #     radius_y=0.1,
+        # )
         # set the target smoke field
         # init_func.ellipse_func(
-        #     self.pfm_dyn.target_smoke,
-        #     self.pfm_dyn.pfm_grid.ctr_X,
+        #     self.target_smoke,
+        #     ctr_X,
         #     center=ti.Vector([0.5, 0.5]),
         #     radius_x=0.1,
         #     radius_y=0.4,
         # )
-        init_func.square_func(
+        # init_func.square_func(
+        #     self.target_smoke,
+        #     ctr_X,
+        #     center=ti.Vector([0.5, 0.5]),
+        #     size_x=0.5,
+        #     size_y=0.3,
+        # )
+        init_func.two_sphere_func(
             self.target_smoke,
             ctr_X,
-            center=ti.Vector([0.5, 0.5]),
-            size_x=0.5,
-            size_y=0.3,
+            center1=ti.Vector([0.5, 0.3]),
+            center2=ti.Vector([0.5, 0.7]),
+            radius=0.15,
         )
-        # init_func.two_sphere_func(
-        #     self.pfm_dyn.target_smoke,
-        #     self.pfm_dyn.pfm_grid.ctr_X,
-        #     center1=ti.Vector([0.5, 0.3]),
-        #     center2=ti.Vector([0.5, 0.7]),
-        #     radius=0.1414,
-        # )
 
     @ti.kernel
     def clear_grad(self):
