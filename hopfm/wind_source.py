@@ -3,6 +3,7 @@ import numpy as np
 import init_func
 from taichi_utils import *
 from mac_field import MacField
+from controller import MLP, Cosine_Controller
 
 
 # TODO: only support 2D case now
@@ -12,98 +13,156 @@ class Wind:
         self.dim = dim
         self.res = res
         self.needs_grad = need_grad
+        self.pos_code_len = 16
         self.reset()
 
-        # * control parameters
-        self.control_quantity_per_dim = 15
-        self.control_shape = (2 * dim, self.control_quantity_per_dim)
-        self.u_cosine = ti.field(
-            float,
-            shape=self.control_shape,
-            needs_grad=self.needs_grad,
+        # MLP
+        np.random.seed(0)
+        self.controller = MLP(
+            dim_list=[self.pos_code_len, 32, 32, 1],
+            batch_shape=(self.res[0], self.res[1]),
         )
+        # self.controller = Cosine_Controller(
+        #     dim=self.dim,
+        #     DOFs=10,
+        # )
 
     def reset(self):
-        self.wind_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.needs_grad)
+        self.potential_u = ti.Vector.field(1, float, shape=self.res, needs_grad=self.needs_grad)
         self.mac_ugoal = MacField(self.dim, self.res, float, float, need_grad=self.needs_grad)
         self.wind_mask = ti.Vector.field(self.dim, float, shape=self.res)
         self.mac_umask = MacField(self.dim, self.res, float, float)
 
+        # position code
+        self.pos_code = ti.Vector.field(self.pos_code_len, float, shape=self.res)
+
     @ti.kernel
     def clear_grad(self):
-        for I in ti.grouped(self.wind_u):
-            self.wind_u.grad[I] = ti.Vector.zero(float, self.dim)
+        for I in ti.grouped(self.potential_u):
+            self.potential_u.grad[I] = ti.Vector.zero(float, 1)
 
         for I in ti.grouped(self.mac_ugoal.data[0]):
             self.mac_ugoal.data[0].grad[I] = 0.0
         for I in ti.grouped(self.mac_ugoal.data[1]):
             self.mac_ugoal.data[1].grad[I] = 0.0
 
-        for I in ti.grouped(self.u_cosine):
-            self.u_cosine.grad[I] = 0.0
-
     # * initialize control parameters
+    def init_control_params(self, ckpt_path=None):
+        if ckpt_path is not None:
+            self.controller.load_ckpt(ckpt_path)
+        self.position_embedding()
+        self.controller.init_weights()
+
     @ti.kernel
-    def init_control_params(self):
-        for I in ti.grouped(self.u_cosine):
-            self.u_cosine[I] = 0.0
+    def position_embedding(self):
+        for I in ti.grouped(self.pos_code):
+            for i in ti.static(range(self.pos_code_len // 4)):
+                I0 = I[0] + 0.5 - 0.5 * self.res[0]
+                I1 = I[1] + 0.5 - 0.5 * self.res[1]
+                self.pos_code[I][4 * i] = ti.sin(I0 * np.pi * (2**i) / self.res[0])
+                self.pos_code[I][4 * i + 1] = ti.sin(I1 * np.pi * (2**i) / self.res[1])
+                self.pos_code[I][4 * i + 2] = ti.cos(I0 * np.pi * (2**i) / self.res[0])
+                self.pos_code[I][4 * i + 3] = ti.cos(I1 * np.pi * (2**i) / self.res[1])
+            # self.pos_code[I][0] = (I[0] + 0.5) / self.res[0]
+            # self.pos_code[I][1] = (I[1] + 0.5) / self.res[1]
 
     # * initialize goal wind
-    @ti.func
-    def get_cosine_value(self, x, boundary_id):
-        """
-        x in [0, 1]
-        Get the cosine value at x
-        """
-        value = 0.0
-        for k in ti.static(range(self.control_quantity_per_dim)):
-            value += self.u_cosine[boundary_id, k] * ti.cos(k * x)
-        return value
+    @ti.kernel
+    def init_goal_mask_square(
+        self,
+        ctr_X: ti.template(),
+        center: ti.template(),
+        size_x: ti.template(),
+        size_y: ti.template(),
+    ):
+        for I in ti.grouped(self.wind_mask):
+            mask_x = ti.abs(ctr_X[I].x - center[0]) / size_x
+            mask_y = ti.abs(ctr_X[I].y - center[1]) / size_y
+            if mask_x < 1.0 and mask_y < 1.0:
+                self.wind_mask[I] += ti.Vector([(1.0 - mask_x) * (1.0 - mask_y), 0.0])
 
     @ti.kernel
-    def init_cosine(self, ctr_X: ti.template(), margin_start: float, margin_end: float):
-        # ! only support standard rectangle resolution
-        for i, j in self.wind_u:
-            interp_velx = 0.0
-            interp_vely = 0.0
-            maskx = 0.0
-            masky = 0.0
+    def init_mac_ugoal(
+        self,
+        potential: ti.template(),
+        mac_ux: ti.template(),
+        mac_uy: ti.template(),
+        ux_bc: ti.template(),
+        uy_bc: ti.template(),
+    ):
+        # horizontal wind
+        for i, j in mac_ux:
+            pr = sample(potential, i, j)
+            pl = sample(potential, i - 1, j)
+            grad_p = pr[0] - pl[0]
+            if i < 1:
+                grad_p = ux_bc[0, j]
+            if i >= mac_ux.shape[0] - 1:
+                grad_p = ux_bc[1, j]
+            mac_ux[i, j] = grad_p
 
-            margin_mid = (margin_start + margin_end) / 2
-            soft_size = (margin_end - margin_start) / 2
-            dist_to_margin_left = ti.abs(ctr_X[i, j].x - margin_mid)
-            dist_to_margin_right = ti.abs(ctr_X[i, j].x - (1 - margin_mid))
+        # vertical wind
+        for i, j in mac_uy:
+            pr = sample(potential, i, j)
+            pl = sample(potential, i, j - 1)
+            grad_p = pr[0] - pl[0]
+            if j < 1:
+                grad_p = uy_bc[0, i]
+            if j >= mac_uy.shape[1] - 1:
+                grad_p = uy_bc[1, i]
+            mac_uy[i, j] = grad_p
 
-            if dist_to_margin_left < soft_size:
-                maskx = 1 - dist_to_margin_left / soft_size
-                interp_velx = self.get_cosine_value(ctr_X[i, j].y, boundary_id=0)
-            if dist_to_margin_right < soft_size:
-                maskx = 1 - dist_to_margin_right / soft_size
-                interp_velx = self.get_cosine_value(ctr_X[i, j].y, boundary_id=1)
+    def init_goal_wind(self, ctr_X, u_bc):
+        # set the target potential_u field, whose gradient is the mac_goal_u field
+        # MLP: ctr_X -> potential_u
+        self.controller.forward(self.pos_code, self.potential_u)
 
-            # ! temporary
-            # if dist_to_margin_left < soft_size:
-            #     masky = 1 - dist_to_margin_left / soft_size
-            #     interp_vely = self.get_cosine_value(ctr_X[i, j].x, boundary_id=2)
-            # if dist_to_margin_right < soft_size:
-            #     masky = 1 - dist_to_margin_right / soft_size
-            #     interp_vely = self.get_cosine_value(ctr_X[i, j].x, boundary_id=3)
-            self.wind_u[i, j] = ti.Vector([interp_velx, interp_vely])
-            self.wind_mask[i, j] = ti.Vector([maskx, masky])
+        # potential_u -> mac_ugoal
+        self.init_mac_ugoal(
+            self.potential_u,
+            self.mac_ugoal.data[0],
+            self.mac_ugoal.data[1],
+            u_bc.data[0],
+            u_bc.data[1],
+        )
+
+        # * use the mask to set the wind source domain.
+        # set the target wind_mask field
+        self.wind_mask.fill(0.0)
+        self.init_goal_mask_square(
+            ctr_X,
+            center=ti.Vector([0.15, 0.5]),
+            size_x=0.1,
+            size_y=0.3,
+        )
+        self.init_goal_mask_square(
+            ctr_X,
+            center=ti.Vector([0.85, 0.5]),
+            size_x=0.1,
+            size_y=0.3,
+        )
+        split_central_vector(
+            self.wind_mask,
+            self.mac_umask.data[0],
+            self.mac_umask.data[1],
+        )
+
+    def init_goal_wind_grad(self, u_bc):
+        # potential_u -> mac_ugoal
+        self.init_mac_ugoal.grad(
+            self.potential_u,
+            self.mac_ugoal.data[0],
+            self.mac_ugoal.data[1],
+            u_bc.data[0],
+            u_bc.data[1],
+        )
+
+        # MLP: ctr_X -> potential_u
+        self.controller.backward(self.pos_code, self.potential_u)
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
-        control_params = np.load(ckpt_path)
-        ckpt_control_shape = control_params.shape
-        if ckpt_control_shape[1] < self.control_shape[1]:
-            control_params = np.pad(
-                control_params,
-                ((0, self.control_shape[0] - ckpt_control_shape[0]), (0, self.control_shape[1] - ckpt_control_shape[1])),
-                mode="constant",
-                constant_values=0.0,
-            )
-        print("[Load] success")
-        self.u_cosine.from_numpy(control_params)
+        self.controller.load_ckpt(ckpt_path)
 
     def save_ckpts(self, ckpt_path):
-        np.save(ckpt_path, self.u_cosine.to_numpy())
+        self.controller.save_ckpt(ckpt_path)

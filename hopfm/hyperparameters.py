@@ -1,6 +1,6 @@
 import os
 
-exp_name = "wind-256x256-2sphere-tmp"
+exp_name = "wind-256x256-param-tmp"
 
 config = {
     # Basic Settings
@@ -11,7 +11,7 @@ config = {
     # "res": [1024, 256],
     "res": [256, 256],
     # "res": [256, 64],
-    "total_steps": 200,
+    "total_steps": 1,
     "reinit_every": 4,
     "reinit_every_grad_m": 2,
     "use_midpoint_vel": True,
@@ -32,7 +32,7 @@ config = {
     #
     # Time and Visualization Settings
     "use_visualization": True,
-    "visualize_every": 5,
+    "visualize_every": 10,
     "use_save_particles": False,
     "use_save_grid": True,
     "use_save_vorticity": False,
@@ -49,7 +49,7 @@ config = {
     # Backpropagation and Optimization Settings
     "use_gradient_descent": True,
     "N_iters": 40,
-    "learning_rate": 5e-2,
+    "learning_rate": 3e-1,
     "use_visualize_grad": False,
     "use_visualize_loss": True,
     "use_visualize_grad_debug": False,

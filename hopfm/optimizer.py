@@ -56,22 +56,20 @@ class AdamOptimizer_Scalar:
 class AdamOptimizer:
     def __init__(
         self,
-        dim,
-        res,
+        shape_list,
         lr=0.001,
         beta1=0.9,
         beta2=0.999,
         epsilon=1e-8,
     ):
         # Defined specifically.
-        self.dim = dim
-        self.res = res
-        if ti.static(dim == 1):
-            self.m = ti.field(dtype=float, shape=res)
-            self.v = ti.field(dtype=float, shape=res)
-        else:
-            self.m = ti.Vector.field(dim, dtype=float, shape=res)
-            self.v = ti.Vector.field(dim, dtype=float, shape=res)
+        self.shape_list = shape_list
+
+        self.m = []
+        self.v = []
+        for shape in shape_list:
+            self.m.append(ti.field(float, shape=shape))
+            self.v.append(ti.field(float, shape=shape))
 
         #  Other hyperparameters
         self.lr = lr
@@ -81,37 +79,32 @@ class AdamOptimizer:
         self.t = 0
 
     @ti.kernel
-    def update_params(self, params: ti.template(), lr_t: ti.f32):
+    def update_params(self, params: ti.template(), lr_t: ti.f32, id: ti.template()):
         for I in ti.grouped(params):
             # update momentum and variance
-            self.m[I] = self.beta1 * self.m[I] + (1 - self.beta1) * params.grad[I]
-            self.v[I] = self.beta2 * self.v[I] + (1 - self.beta2) * params.grad[I] ** 2
+            self.m[id][I] = self.beta1 * self.m[id][I] + (1 - self.beta1) * params.grad[I]
+            self.v[id][I] = self.beta2 * self.v[id][I] + (1 - self.beta2) * params.grad[I] ** 2
 
-            m_hat = self.m[I] / (1 - self.beta1**self.t)
-            v_hat = self.v[I] / (1 - self.beta2**self.t)
+            m_hat = self.m[id][I] / (1 - self.beta1**self.t)
+            v_hat = self.v[id][I] / (1 - self.beta2**self.t)
 
-            if ti.static(self.dim == 1):
-                params[I] -= lr_t * m_hat / (ti.sqrt(v_hat) + self.epsilon)
-            else:
-                for i in ti.static(range(self.dim)):
-                    params[I][i] -= lr_t * m_hat[i] / (ti.sqrt(v_hat[i]) + self.epsilon)
+            params[I] -= lr_t * m_hat / (ti.sqrt(v_hat) + self.epsilon)
 
-    def step(self, params: ti.template(), verbose=False):
-        if verbose:
-            print(f"[Parameter] get the gradient: {params.grad}")
-
-        # check nan
-        if np.isnan(params.grad.to_numpy()).any():
-            print(f"[Parameter] nan in the gradient: {params.grad.to_numpy()}")
-            return
-
+    def step(
+        self,
+        params_list: list,
+    ):
         self.t += 1
         lr_t = self.lr * np.sqrt(1 - self.beta2**self.t) / (1 - self.beta1**self.t)
-        self.update_params(params, lr_t)
 
-        if verbose:
-            print(f"[Parameter] update the parameter: {params}")
+        for id, params in enumerate(params_list):
+            self.update_params(params, lr_t, id)
 
-    def zero_grad(self):
-        self.m.fill(0)
-        self.v.fill(0)
+    def init(self):
+        for i in range(len(self.shape_list)):
+            self.m[i].fill(0)
+            self.v[i].fill(0)
+
+    def zero_grad(self, params_list: list):
+        for params in params_list:
+            params.grad.fill(0)

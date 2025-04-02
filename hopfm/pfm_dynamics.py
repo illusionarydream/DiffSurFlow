@@ -547,10 +547,10 @@ class PfmDynamics:
         u_ymask: ti.template(),
     ):
         for I in ti.grouped(u_x):
-            u_xprime[I] += (u_xgoal[I] - u_x[I]) * u_xmask[I] * self.k_wind
+            u_xprime[I] = (u_xgoal[I] - u_x[I]) * u_xmask[I] * self.k_wind + u_x[I]
 
         for I in ti.grouped(u_y):
-            u_yprime[I] += (u_ygoal[I] - u_y[I]) * u_ymask[I] * self.k_wind
+            u_yprime[I] = (u_ygoal[I] - u_y[I]) * u_ymask[I] * self.k_wind + u_y[I]
 
     #######################################################
     ################## FORWARD VERSION ####################

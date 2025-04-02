@@ -525,7 +525,6 @@ class MGPCG_2_grad(MGPCG):
 
     @ti.kernel
     def divergence_grad(self, u_horizontal: ti.template(), u_vertical: ti.template()):
-        u_dim, v_dim = self.p_div.shape
         for i, j in self.p_div:
             vl = sample_grad(u_horizontal, i, j)
             vr = sample_grad(u_horizontal, i + 1, j)

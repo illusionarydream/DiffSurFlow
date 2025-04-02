@@ -63,11 +63,10 @@ class Simulator:
         )
 
         # backward optimization
-        self.itr_loss = np.zeros(self.N_iters)
+        self.loss_list = np.zeros(self.N_iters)
         self.loss_func = LossFunc()
         self.optimizer = AdamOptimizer(
-            dim=1,
-            res=self.pfm_dyn.pfm_grid.mac_bc.control_shape,
+            shape_list=self.pfm_dyn.pfm_wind.controller.get_shape(),
             lr=self.learning_rate,
             beta1=0.5,
         )
@@ -82,8 +81,6 @@ class Simulator:
         # visualization
         self.frame_energy = np.zeros(self.total_frames + 1)
         self.target_size = [int(self.res[0] * self.target_height_size / self.res[1]), self.target_height_size]
-        self.w_min = 0
-        self.w_max = 0
 
         # * Initialize the scene
         self.load_initial_state()
@@ -106,7 +103,8 @@ class Simulator:
             init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
 
             # * set the initial wind velocity field
-            self.pfm_dyn.pfm_wind.init_control_params()
+            # self.pfm_dyn.pfm_wind.init_control_params()
+            self.pfm_dyn.pfm_wind.init_control_params("logs/wind-256x256-2sphere-0/checkpoints/control_params_24.npz")
 
             # * initialize smoke
             self.pfm_dyn.pfm_smoke.init(self.pfm_dyn.pfm_grid.ctr_X)
@@ -120,21 +118,11 @@ class Simulator:
     def init_scene(self):
         print("[INIT] Start initialization")
         # * Initialize the wind phase
-        self.pfm_dyn.pfm_wind.init_cosine(
+        self.pfm_dyn.pfm_wind.init_goal_wind(
             self.pfm_dyn.pfm_grid.ctr_X,
-            margin_start=0.10,
-            margin_end=0.35,
-        )  # set the wind velocity field
-        split_central_vector(
-            self.pfm_dyn.pfm_wind.wind_u,
-            self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
-            self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
+            self.pfm_dyn.pfm_grid.mac_bc,
         )
-        split_central_vector(
-            self.pfm_dyn.pfm_wind.wind_mask,
-            self.pfm_dyn.pfm_wind.mac_umask.data[0],
-            self.pfm_dyn.pfm_wind.mac_umask.data[1],
-        )
+
         # * Initialize the grid phase
         split_central_vector(
             self.pfm_dyn.grid_init_u,
@@ -195,10 +183,6 @@ class Simulator:
         copy2D_to_with_time(self.pfm_dyn.pfm_smoke.init_smoke, self.pfm_dyn.pfm_smoke.smoke, 0)
 
         # * Output the initial state
-        curl(self.pfm_dyn.grid_u, self.pfm_dyn.grid_w, self.pfm_dyn.dx)
-        w_numpy = self.pfm_dyn.grid_w.to_numpy()
-        self.w_max = max(np.abs(w_numpy.max()), np.abs(w_numpy.min()))
-        self.w_min = -1 * self.w_max
         if self.use_visualization:
             print("[INIT] Output the initial state")
             self.visualize_forward(self.from_frame, 0)
@@ -211,19 +195,8 @@ class Simulator:
             print("[Backprop] Running initialization")
 
         # * Optimize wind velocity field
-        # mac_ugoal -> wind_u
-        split_central_vector.grad(
-            self.pfm_dyn.pfm_wind.wind_u,
-            self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
-            self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
-        )
-
-        # wind_u -> control_params
-        self.pfm_dyn.pfm_wind.init_cosine.grad(
-            self.pfm_dyn.pfm_grid.ctr_X,
-            margin_start=0.10,
-            margin_end=0.35,
-        )
+        # mac_ugoal -> potential_u -> control_params
+        self.pfm_dyn.pfm_wind.init_goal_wind_grad(self.pfm_dyn.pfm_grid.mac_bc)
 
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
@@ -244,6 +217,7 @@ class Simulator:
         u_x_np = self.pfm_dyn.pfm_grid.mac_umidprime.data[0].to_numpy()
         u_y_np = self.pfm_dyn.pfm_grid.mac_umidprime.data[1].to_numpy()
 
+        # compute the energy of the frame
         energy = np.sum(u_x_np**2) / ((self.res[0] + 1) * self.pfm_dyn.res[1]) + np.sum(u_y_np**2) / (self.pfm_dyn.res[0] * (self.pfm_dyn.res[1] + 1))
         self.frame_energy[frame_idx] = energy
         np.save(f"{self.energydir}/energy.npy", self.frame_energy)
@@ -257,13 +231,14 @@ class Simulator:
 
         # output the vorticity field
         if self.use_save_vorticity:
+            w_max, w_min = w_numpy.max(), w_numpy.min()
             write_field(
                 w_numpy,
                 self.vortdir,
                 frame_idx,
                 x_numpy[i] / self.pfm_dyn.dx,
-                vmin=self.w_min,
-                vmax=self.w_max,
+                vmin=w_min,
+                vmax=w_max,
                 plot_particles=self.use_plot_particles,
                 dpi=self.dpi_vor,
             )
@@ -284,12 +259,6 @@ class Simulator:
                 {"u": self.pfm_dyn.grid_u, "vort": self.pfm_dyn.grid_w},
                 self.griddir + "/cell_" + str(frame_idx),
             )
-            # write_image2D(
-            #     u_numpy,
-            #     self.griddir,
-            #     frame_idx,
-            #     target_size=self.target_size,
-            # )
             np.save(
                 os.path.join(self.griddir, f"grid_velocity_{frame_idx}.npy"),
                 {"u": u_numpy, "vort": w_numpy},
@@ -309,7 +278,7 @@ class Simulator:
             #     os.path.join(self.ckptdir, "control_params_" + str(frame_idx) + ".npy"),
             # )
             self.pfm_dyn.pfm_wind.save_ckpts(
-                os.path.join(self.ckptdir, "control_params_" + str(frame_idx) + ".npy"),
+                os.path.join(self.ckptdir, "control_params_" + str(frame_idx) + ".npz"),
             )
 
         # output the smoke field
@@ -336,7 +305,7 @@ class Simulator:
 
     def visualize_loss(self):
         plt.figure()
-        plt.plot(self.itr_loss, label="Loss")
+        plt.plot(self.loss_list, label="Loss")
         plt.xlabel("Iteration")
         plt.ylabel("Loss")
         plt.title("Loss over Iterations")
@@ -357,6 +326,7 @@ class Simulator:
         curl(self.pfm_dyn.grid_u, self.pfm_dyn.grid_w, self.pfm_dyn.dx)
         w_numpy = self.pfm_dyn.grid_w.to_numpy()
         x_numpy = self.pfm_dyn.pfm_particle.x.to_numpy()
+        w_max, w_min = w_numpy.max(), w_numpy.min()
 
         # output the vorticity field
         write_field(
@@ -364,8 +334,8 @@ class Simulator:
             self.backdir,
             itr,
             x_numpy[0] / self.pfm_dyn.dx,
-            vmin=self.w_min,
-            vmax=self.w_max,
+            vmin=w_min,
+            vmax=w_max,
             plot_particles=self.use_plot_particles,
             dpi=self.dpi_vor,
         )
@@ -559,14 +529,17 @@ class Simulator:
         # clear the gradient of temporary variables
         self.pfm_dyn.clear_temporary_grad()
 
+        # optimizer
+        self.optimizer.zero_grad(self.pfm_dyn.pfm_wind.controller.get_parameter())
+
     def compute_loss(self, iter, verbose=False):
         # * Compute loss
         self.loss_func.reset()
         # velocity loss
-        # self.loss_func.compute(
-        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-        # )
+        self.loss_func.compute_mac_u_MSE(
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+        )
         # smoke MSE loss
         # self.loss_func.compute_smoke_MSE(
         #     self.pfm_dyn.smoke,
@@ -574,15 +547,15 @@ class Simulator:
         #     self.total_steps,
         # )
         # MSE loss = smoke MSE + smoke mass center penalty
-        self.loss_func.compute_loss(
-            self.pfm_dyn.pfm_smoke.smoke,
-            self.pfm_dyn.pfm_smoke.target_smoke,
-            self.pfm_dyn.pfm_grid.ctr_X,
-            self.pfm_dyn.pfm_grid.mac_bc.u_cosine,
-            self.total_steps,
-        )
+        # self.loss_func.compute_loss(
+        #     self.pfm_dyn.pfm_smoke.smoke,
+        #     self.pfm_dyn.pfm_smoke.target_smoke,
+        #     self.pfm_dyn.pfm_grid.ctr_X,
+        #     self.pfm_dyn.pfm_grid.mac_bc.u_cosine,
+        #     self.total_steps,
+        # )
 
-        self.itr_loss[iter] = self.loss_func.loss[None]
+        self.loss_list[iter] = self.loss_func.loss[None]
         if verbose:
             print(f"[Loss] get the {iter}-th loss: {self.loss_func.loss[None]}")
         if self.use_visualize_loss and self.use_wandb:
@@ -612,7 +585,7 @@ class Simulator:
                     self.compute_loss(iter, verbose=True)
 
                 # * gradient descent
-                self.optimizer.step(self.pfm_dyn.pfm_wind.u_cosine)
+                self.optimizer.step(self.pfm_dyn.pfm_wind.controller.get_parameter())
 
                 # * clear the gradient
                 self.clear_grad()

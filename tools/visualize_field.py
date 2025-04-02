@@ -70,7 +70,8 @@ if __name__ == "__main__":
     args = paser.parse_args()
 
     # father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-square-tmp/"
-    father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-2sphere-tmp/"
+    # father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-2sphere-tmp/"
+    father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-param-tmp/"
     # father_dir = "../hopfm/logs/"
     file_path = father_dir + "grid/grid_velocity_" + args.i + ".npy"
     if args.l != "u":
