@@ -1,6 +1,6 @@
 import os
 
-exp_name = "wind-256x256-param-tmp"
+exp_name = "wind-256x256-2sphere-tmp"
 
 config = {
     # Basic Settings
@@ -11,7 +11,7 @@ config = {
     # "res": [1024, 256],
     "res": [256, 256],
     # "res": [256, 64],
-    "total_steps": 1,
+    "total_steps": 200,
     "reinit_every": 4,
     "reinit_every_grad_m": 2,
     "use_midpoint_vel": True,

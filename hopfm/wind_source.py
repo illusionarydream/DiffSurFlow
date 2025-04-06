@@ -11,15 +11,15 @@ from controller import MLP, Cosine_Controller
 class Wind:
     def __init__(self, dim, res, need_grad=False):
         self.dim = dim
-        self.res = res
+        self.res = tuple(res)
         self.needs_grad = need_grad
-        self.pos_code_len = 16
+        self.pos_code_len = 24
         self.reset()
 
         # MLP
         np.random.seed(0)
         self.controller = MLP(
-            dim_list=[self.pos_code_len, 32, 32, 1],
+            dim_list=[self.pos_code_len, 48, 32, 16, 1],
             batch_shape=(self.res[0], self.res[1]),
         )
         # self.controller = Cosine_Controller(
@@ -28,23 +28,20 @@ class Wind:
         # )
 
     def reset(self):
-        self.potential_u = ti.Vector.field(1, float, shape=self.res, needs_grad=self.needs_grad)
         self.mac_ugoal = MacField(self.dim, self.res, float, float, need_grad=self.needs_grad)
         self.wind_mask = ti.Vector.field(self.dim, float, shape=self.res)
         self.mac_umask = MacField(self.dim, self.res, float, float)
 
         # position code
-        self.pos_code = ti.Vector.field(self.pos_code_len, float, shape=self.res)
+        self.pos_code = ti.field(float, shape=self.res + (self.pos_code_len,))
 
-    @ti.kernel
+        # potential_u
+        self.potential_u = ti.field(float, shape=self.res + (1,), needs_grad=self.needs_grad)
+
     def clear_grad(self):
-        for I in ti.grouped(self.potential_u):
-            self.potential_u.grad[I] = ti.Vector.zero(float, 1)
-
-        for I in ti.grouped(self.mac_ugoal.data[0]):
-            self.mac_ugoal.data[0].grad[I] = 0.0
-        for I in ti.grouped(self.mac_ugoal.data[1]):
-            self.mac_ugoal.data[1].grad[I] = 0.0
+        self.potential_u.grad.fill(0.0)
+        self.mac_ugoal.data[0].grad.fill(0.0)
+        self.mac_ugoal.data[1].grad.fill(0.0)
 
     # * initialize control parameters
     def init_control_params(self, ckpt_path=None):
@@ -55,16 +52,16 @@ class Wind:
 
     @ti.kernel
     def position_embedding(self):
-        for I in ti.grouped(self.pos_code):
+        for x, y in ti.ndrange(self.res[0], self.res[1]):
             for i in ti.static(range(self.pos_code_len // 4)):
-                I0 = I[0] + 0.5 - 0.5 * self.res[0]
-                I1 = I[1] + 0.5 - 0.5 * self.res[1]
-                self.pos_code[I][4 * i] = ti.sin(I0 * np.pi * (2**i) / self.res[0])
-                self.pos_code[I][4 * i + 1] = ti.sin(I1 * np.pi * (2**i) / self.res[1])
-                self.pos_code[I][4 * i + 2] = ti.cos(I0 * np.pi * (2**i) / self.res[0])
-                self.pos_code[I][4 * i + 3] = ti.cos(I1 * np.pi * (2**i) / self.res[1])
-            # self.pos_code[I][0] = (I[0] + 0.5) / self.res[0]
-            # self.pos_code[I][1] = (I[1] + 0.5) / self.res[1]
+                I0 = x + 0.5 - 0.5 * self.res[0]
+                I1 = y + 0.5 - 0.5 * self.res[1]
+                self.pos_code[x, y, 4 * i] = ti.sin(I0 * np.pi * (2**i) / self.res[0])
+                self.pos_code[x, y, 4 * i + 1] = ti.sin(I1 * np.pi * (2**i) / self.res[1])
+                self.pos_code[x, y, 4 * i + 2] = ti.cos(I0 * np.pi * (2**i) / self.res[0])
+                self.pos_code[x, y, 4 * i + 3] = ti.cos(I1 * np.pi * (2**i) / self.res[1])
+            # self.pos_code[I, 0] = (I[0] + 0.5) / self.res[0]
+            # self.pos_code[I, 1] = (I[1] + 0.5) / self.res[1]
 
     # * initialize goal wind
     @ti.kernel
@@ -92,9 +89,9 @@ class Wind:
     ):
         # horizontal wind
         for i, j in mac_ux:
-            pr = sample(potential, i, j)
-            pl = sample(potential, i - 1, j)
-            grad_p = pr[0] - pl[0]
+            pr = sample3D(potential, i, j, 0)
+            pl = sample3D(potential, i - 1, j, 0)
+            grad_p = pr - pl
             if i < 1:
                 grad_p = ux_bc[0, j]
             if i >= mac_ux.shape[0] - 1:
@@ -103,9 +100,9 @@ class Wind:
 
         # vertical wind
         for i, j in mac_uy:
-            pr = sample(potential, i, j)
-            pl = sample(potential, i, j - 1)
-            grad_p = pr[0] - pl[0]
+            pt = sample3D(potential, i, j, 0)
+            pb = sample3D(potential, i, j - 1, 0)
+            grad_p = pt - pb
             if j < 1:
                 grad_p = uy_bc[0, i]
             if j >= mac_uy.shape[1] - 1:
@@ -113,7 +110,7 @@ class Wind:
             mac_uy[i, j] = grad_p
 
     def init_goal_wind(self, ctr_X, u_bc):
-        # set the target potential_u field, whose gradient is the mac_goal_u field
+        # * set the target potential_u field, whose gradient is the mac_goal_u field
         # MLP: ctr_X -> potential_u
         self.controller.forward(self.pos_code, self.potential_u)
 
@@ -129,17 +126,29 @@ class Wind:
         # * use the mask to set the wind source domain.
         # set the target wind_mask field
         self.wind_mask.fill(0.0)
+        # self.init_goal_mask_square(
+        #     ctr_X,
+        #     center=ti.Vector([0.15, 0.5]),
+        #     size_x=0.1,
+        #     size_y=0.3,
+        # )
+        # self.init_goal_mask_square(
+        #     ctr_X,
+        #     center=ti.Vector([0.85, 0.5]),
+        #     size_x=0.1,
+        #     size_y=0.3,
+        # )
         self.init_goal_mask_square(
             ctr_X,
-            center=ti.Vector([0.15, 0.5]),
-            size_x=0.1,
-            size_y=0.3,
+            center=ti.Vector([0.3, 0.5]),
+            size_x=0.2,
+            size_y=0.4,
         )
         self.init_goal_mask_square(
             ctr_X,
-            center=ti.Vector([0.85, 0.5]),
-            size_x=0.1,
-            size_y=0.3,
+            center=ti.Vector([0.7, 0.5]),
+            size_x=0.2,
+            size_y=0.4,
         )
         split_central_vector(
             self.wind_mask,

@@ -1,80 +1,73 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import argparse
+import os
 
 
 def load_velocity_field(file_path, label="u"):
-    """
-    Loads a 2D velocity field from a NumPy .npy file that contains a dictionary.
-
-    Parameters:
-        file_path (str): Path to the .npy file.
-
-    Returns:
-        np.ndarray: A (rows, cols, 2) array representing velocity vectors.
-    """
-    data = np.load(file_path, allow_pickle=True).item()  # Load as dictionary
+    data = np.load(file_path, allow_pickle=True).item()
     u = data[label]
+    return u.transpose(1, 0, 2)  # (rows, cols, 2)
 
-    return u.transpose(1, 0, 2)  # Transpose to (rows, cols, 2) and slice to 50x50
 
-
-def plot_velocity_field(velocity_field):
-    """
-    Plots the velocity field using a color map and displays velocity values on mouse click.
-
-    Parameters:
-        velocity_field (np.ndarray): A (rows, cols, 2) array representing velocity vectors.
-    """
-    # Compute the velocity magnitude
+def plot_velocity_field(velocity_field, show_quiver=True):
     velocity_magnitude = np.linalg.norm(velocity_field, axis=-1)
 
-    fig, ax = plt.subplots(figsize=(10, 6))
-    cax = ax.imshow(velocity_magnitude, cmap="jet", origin="lower")  # Use 'jet' colormap for visualization
-    # fig.colorbar(cax, label="Velocity Magnitude")  # Add colorbar
+    fig, ax = plt.subplots(figsize=(10, 10))
+    cax = ax.imshow(velocity_magnitude, cmap="jet", origin="lower")
+    # fig.colorbar(cax, ax=ax, label="Velocity Magnitude")
 
-    ax.set_title("Velocity Magnitude Colormap")
+    ax.set_title("Velocity Magnitude Field")
     ax.set_xlabel("X")
     ax.set_ylabel("Y")
 
-    # Create an initial text element to update dynamically
-    text = ax.text(0, 0, "", color="white", fontsize=12, bbox=dict(facecolor="black", alpha=0.5, edgecolor="white"))
+    text = ax.text(0, 0, "", color="white", fontsize=10, bbox=dict(facecolor="black", alpha=0.7, edgecolor="white"))
 
-    def on_click(event):
-        """
-        Callback function to update the text dynamically with velocity values when clicked.
-        """
-        if event.inaxes == ax:  # Ensure click is inside the plot
-            ix, iy = int(event.xdata), int(event.ydata)
-            if 0 <= ix < velocity_field.shape[1] and 0 <= iy < velocity_field.shape[0]:
-                velocity = velocity_field[iy, ix]  # (row, column) indexing
+    # Add vector arrows
+    if show_quiver:
+        step = max(min(velocity_field.shape[0] // 20, 10), 1)
+        Y, X = np.mgrid[0 : velocity_field.shape[0] : step, 0 : velocity_field.shape[1] : step]
+        U = velocity_field[::step, ::step, 0]
+        V = velocity_field[::step, ::step, 1]
+        ax.quiver(X, Y, U, V, color="white", scale=50)
 
-                # Update the text position and content
-                text.set_position((ix, iy))
-                text.set_text(f"({velocity[0]:.2f}, {velocity[1]:.2f})")
+    def format_velocity(x, y):
+        ix, iy = int(x), int(y)
+        if 0 <= ix < velocity_field.shape[1] and 0 <= iy < velocity_field.shape[0]:
+            v = velocity_field[iy, ix]
+            return f"({ix},{iy}): ({v[0]:.2f}, {v[1]:.2f})"
+        return ""
 
-                # Refresh only the text
-                fig.canvas.draw_idle()
+    def on_hover(event):
+        if event.inaxes != ax or event.xdata is None or event.ydata is None:
+            return
+        text.set_position((event.xdata, event.ydata))
+        text.set_text(format_velocity(event.xdata, event.ydata))
+        fig.canvas.draw_idle()
 
-    # Connect the click event to the function
-    fig.canvas.mpl_connect("button_press_event", on_click)
-
+    fig.canvas.mpl_connect("motion_notify_event", on_hover)
+    plt.tight_layout()
     plt.show()
 
 
-# Example usage
-if __name__ == "__main__":
-    paser = argparse.ArgumentParser()
-    paser.add_argument("-i", type=str, default="0", help="The index of the file to visualize.")
-    paser.add_argument("-l", type=str, default="u", help="The label of the field to visualize.")
-    args = paser.parse_args()
+def resolve_file_path(base_dir, file_name, index):
+    return os.path.join(base_dir, f"{file_name}_{index}.npy")
 
-    # father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-square-tmp/"
-    # father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-2sphere-tmp/"
-    father_dir = "/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-param-tmp/"
-    # father_dir = "../hopfm/logs/"
-    file_path = father_dir + "grid/grid_velocity_" + args.i + ".npy"
-    if args.l != "u":
-        file_path = father_dir + "backward/mac_u_grad_" + args.i + ".npy"
-    velocity_data = load_velocity_field(file_path, args.l)
-    plot_velocity_field(velocity_data)
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-i", "--index", type=str, default="0", help="Index of the file")
+    parser.add_argument("-f", "--file", type=str, default="grid/grid_velocity", help="File name")
+    parser.add_argument("-l", "--label", type=str, default="u", help="Label in .npy dict")
+    parser.add_argument(
+        "-d", "--dir", type=str, default="/mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-2sphere-tmp/", help="Base directory"
+    )
+    parser.add_argument("--no-quiver", action="store_true", help="Disable quiver arrows")
+    args = parser.parse_args()
+
+    file_path = resolve_file_path(args.dir, args.file, args.index)
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"File not found: {file_path}")
+
+    vel_data = load_velocity_field(file_path, args.label)
+    plot_velocity_field(vel_data, show_quiver=not args.no_quiver)

@@ -103,8 +103,8 @@ class Simulator:
             init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
 
             # * set the initial wind velocity field
-            # self.pfm_dyn.pfm_wind.init_control_params()
-            self.pfm_dyn.pfm_wind.init_control_params("logs/wind-256x256-2sphere-0/checkpoints/control_params_24.npz")
+            self.pfm_dyn.pfm_wind.init_control_params()
+            # self.pfm_dyn.pfm_wind.init_control_params("logs/wind-256x256-param/checkpoints/control_params_39.npz")
 
             # * initialize smoke
             self.pfm_dyn.pfm_smoke.init(self.pfm_dyn.pfm_grid.ctr_X)
@@ -536,10 +536,10 @@ class Simulator:
         # * Compute loss
         self.loss_func.reset()
         # velocity loss
-        self.loss_func.compute_mac_u_MSE(
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-        )
+        # self.loss_func.compute_mac_u_MSE(
+        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+        #     self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+        # )
         # smoke MSE loss
         # self.loss_func.compute_smoke_MSE(
         #     self.pfm_dyn.smoke,
@@ -547,13 +547,13 @@ class Simulator:
         #     self.total_steps,
         # )
         # MSE loss = smoke MSE + smoke mass center penalty
-        # self.loss_func.compute_loss(
-        #     self.pfm_dyn.pfm_smoke.smoke,
-        #     self.pfm_dyn.pfm_smoke.target_smoke,
-        #     self.pfm_dyn.pfm_grid.ctr_X,
-        #     self.pfm_dyn.pfm_grid.mac_bc.u_cosine,
-        #     self.total_steps,
-        # )
+        self.loss_func.compute_loss(
+            self.pfm_dyn.pfm_smoke.smoke,
+            self.pfm_dyn.pfm_smoke.target_smoke,
+            self.pfm_dyn.pfm_grid.ctr_X,
+            self.pfm_dyn.pfm_grid.mac_bc.u_cosine,
+            self.total_steps,
+        )
 
         self.loss_list[iter] = self.loss_func.loss[None]
         if verbose:

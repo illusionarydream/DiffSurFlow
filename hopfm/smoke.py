@@ -49,8 +49,8 @@ class Smoke:
             self.init_smoke,
             ctr_X,
             center=ti.Vector([0.5, 0.5]),
-            radius_x=0.4,
-            radius_y=0.1,
+            radius_x=0.14,
+            radius_y=0.3,
         )
         # set the target smoke field
         # init_func.sphere_func(
@@ -66,20 +66,20 @@ class Smoke:
         #     radius_x=0.1,
         #     radius_y=0.4,
         # )
-        init_func.square_func(
-            self.target_smoke,
-            ctr_X,
-            center=ti.Vector([0.5, 0.5]),
-            size_x=0.5,
-            size_y=0.3,
-        )
-        # init_func.two_sphere_func(
+        # init_func.square_func(
         #     self.target_smoke,
         #     ctr_X,
-        #     center1=ti.Vector([0.5, 0.3]),
-        #     center2=ti.Vector([0.5, 0.7]),
-        #     radius=0.15,
+        #     center=ti.Vector([0.5, 0.5]),
+        #     size_x=0.5,
+        #     size_y=0.3,
         # )
+        init_func.two_sphere_func(
+            self.target_smoke,
+            ctr_X,
+            center1=ti.Vector([0.5, 0.3]),
+            center2=ti.Vector([0.5, 0.7]),
+            radius=0.15,
+        )
 
     @ti.kernel
     def clear_grad(self):

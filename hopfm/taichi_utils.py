@@ -58,6 +58,15 @@ def sample(qf: ti.template(), u: float, v: float):
 
 
 @ti.func
+def sample3D(qf: ti.template(), u: float, v: float, w: float):
+    u_dim, v_dim, w_dim = qf.shape
+    i = ti.max(0, ti.min(int(u), u_dim - 1))
+    j = ti.max(0, ti.min(int(v), v_dim - 1))
+    k = ti.max(0, ti.min(int(w), w_dim - 1))
+    return qf[i, j, k]
+
+
+@ti.func
 def sample_with_time(qf: ti.template(), u: float, v: float, time_step: int):
     u_dim, v_dim = qf.shape[1], qf.shape[2]
     i = ti.max(0, ti.min(int(u), u_dim - 1))

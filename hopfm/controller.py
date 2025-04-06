@@ -12,7 +12,9 @@ class MLP:
         batch_shape,
     ):
         """
-        input_layer -> hidden_layer(hidden_layer_prime) -> output_layer
+        input_data: field, [batch_size, input_dim]
+        output_data: field, [batch_size, output_dim]
+        dim_list: list, [input_dim, hidden_dim1, hidden_dim2, ..., output_dim]
         """
         # check if dim_list is valid
         print(f"[Controller] Apply MLP Controller")
@@ -20,10 +22,20 @@ class MLP:
         self.batch_shape = batch_shape
         self.dim_list = dim_list
 
+        self.batch_dim = len(self.batch_shape)
+        self.input_shape = self.batch_shape + (self.dim_list[0],)
+        self.output_shape = self.batch_shape + (self.dim_list[-1],)
+
         self.reset()
 
     # * initialize weights
     def reset(self):
+        # shape field: used for traverse.
+        self.__setattr__(
+            f"shape_field",
+            ti.field(float, shape=self.batch_shape),
+        )
+
         # NN
         for i in range(len(self.dim_list) - 1):
             self.__setattr__(
@@ -42,11 +54,11 @@ class MLP:
         for i in range(len(self.dim_list) - 2):
             self.__setattr__(
                 f"hidden_layer{i + 1}",
-                ti.Vector.field(self.dim_list[i + 1], float, shape=self.batch_shape, needs_grad=True),
+                ti.field(float, shape=self.batch_shape + (self.dim_list[i + 1],), needs_grad=True),
             )
             self.__setattr__(
                 f"hidden_layer_prime{i + 1}",
-                ti.Vector.field(self.dim_list[i + 1], float, shape=self.batch_shape, needs_grad=True),
+                ti.field(float, shape=self.batch_shape + (self.dim_list[i + 1],), needs_grad=True),
             )
 
     def He_init(self, W):
@@ -117,31 +129,24 @@ class MLP:
         y: [batch_size][output_dim]
         W: [input_dim, output_dim]
         """
-        for I in ti.grouped(x):
-            for j in ti.static(range(W.shape[1])):
-                y[I][j] = b[j]
-                for k in ti.static(range(W.shape[0])):
-                    y[I][j] += x[I][k] * W[k, j]
-
-    @ti.kernel
-    def FC_grad(self, x: ti.template(), y: ti.template(), W: ti.template(), b: ti.template()):
-        """
-        x: [batch_size][input_dim]
-        y: [batch_size][output_dim]
-        W: [input_dim, output_dim]
-        """
-        for I in ti.grouped(x):
-            for j in ti.static(range(W.shape[1])):
-                for k in ti.static(range(W.shape[0])):
-                    W.grad[k, j] += x[I][k] * y.grad[I][j]
-                    x.grad[I][k] += W[k, j] * y.grad[I][j]
-                b.grad[j] += y.grad[I][j]
+        for I in ti.grouped(y):
+            i = I
+            j = I[self.batch_dim]
+            y[I] = b[j]
+            for k in ti.static(range(W.shape[0])):
+                i[self.batch_dim] = k
+                y[I] += x[i] * W[k, j]
 
     def forward(self, x: ti.template(), y: ti.template()):
         """
         x: [batch_size, input_dim]
         y: [batch_size, output_dim]
         """
+        # check the shape of x (input)
+        assert x.shape == self.input_shape, f"Input shape {x.shape} does not match {self.input_shape}"
+        # check the shape of y (output)
+        assert y.shape == self.output_shape, f"Output shape {y.shape} does not match {self.output_shape}"
+
         # input layer
         W = self.__getattribute__(f"NN1")
         b = self.__getattribute__(f"bias1")
