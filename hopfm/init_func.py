@@ -1,5 +1,7 @@
 import taichi as ti
 import level_set_utils
+from PIL import Image
+import numpy as np
 
 
 @ti.func
@@ -65,6 +67,23 @@ def square_func(qf: ti.template(), pf: ti.template(), center: ti.template(), siz
             qf[i, j] = ti.Vector([col, col, col])
         else:
             qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
+
+
+def load_smoke_from_image(qf, img_path):
+    res_x, res_y = qf.shape[0], qf.shape[1]
+
+    # Load image using PIL and convert to RGB
+    img = Image.open(img_path).convert("RGB")
+    img = img.resize((res_x, res_y), Image.BILINEAR)  # (width, height)
+
+    # Convert to numpy and normalize to [0, 1]
+    img_npy = np.asarray(img).astype(np.float32) / 255.0  # shape: (res[0], res[1], 3)
+
+    # Check shape
+    if img_npy.shape != (res_x, res_y, 3):
+        raise ValueError(f"Image shape mismatch: expected {(res_x, res_y, 3)}, but got {img_npy.shape}")
+
+    qf.from_numpy(img_npy)  # Copy data to the field
 
 
 @ti.kernel

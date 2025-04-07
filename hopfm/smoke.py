@@ -38,6 +38,8 @@ class Smoke:
         # self.tmp_smoke = ti.Vector.field(3, float, shape=self.res)
         # self.err_smoke = ti.Vector.field(3, float, shape=self.res)
 
+    # * init smoke shape
+
     def init(self, ctr_X):
         # init_func.sphere_func(
         #     self.init_smoke,

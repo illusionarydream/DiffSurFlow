@@ -60,7 +60,7 @@ class PfmDynamics:
         self.grid_intp = GridInterpolator(dim=self.dim, intp_order=3)
 
         # Solver setup
-        boundary_types = ti.Matrix([[1, 1], [1, 1]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
+        boundary_types = ti.Matrix([[2, 2], [2, 2]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
         if self.dim == 2:
             self.solver = MGPCG_2(boundary_types=boundary_types, N=self.res, base_level=3)
             self.grad_solver = MGPCG_2_grad(boundary_types=boundary_types, N=self.res, base_level=3)
@@ -87,6 +87,7 @@ class PfmDynamics:
         self.pfm_wind = Wind(
             dim=self.dim,
             res=self.res,
+            boundary_types=boundary_types,
             need_grad=self.use_gradient_descent,
         )
         self.k_wind = 1e-1
@@ -765,16 +766,19 @@ class PfmDynamics:
         )
 
         # ! add wind force
-        self.add_wind_force(
-            self.pfm_grid.mac_u.data[0],
-            self.pfm_grid.mac_u.data[1],
-            self.pfm_grid.mac_uafterforce.data[0],
-            self.pfm_grid.mac_uafterforce.data[1],
-            self.pfm_wind.mac_ugoal.data[0],
-            self.pfm_wind.mac_ugoal.data[1],
-            self.pfm_wind.mac_umask.data[0],
-            self.pfm_wind.mac_umask.data[1],
-        )
+        # self.add_wind_force(
+        #     self.pfm_grid.mac_u.data[0],
+        #     self.pfm_grid.mac_u.data[1],
+        #     self.pfm_grid.mac_uafterforce.data[0],
+        #     self.pfm_grid.mac_uafterforce.data[1],
+        #     self.pfm_wind.mac_ugoal.data[0],
+        #     self.pfm_wind.mac_ugoal.data[1],
+        #     self.pfm_wind.mac_umask.data[0],
+        #     self.pfm_wind.mac_umask.data[1],
+        # )
+        # ! without wind force
+        copy_to(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uafterforce.data[0])
+        copy_to(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uafterforce.data[1])
 
         # Poisson
         copy_to(self.pfm_grid.mac_uafterforce.data[0], self.pfm_grid.mac_uprime.data[0])
@@ -981,16 +985,19 @@ class PfmDynamics:
         )
 
         # ! add wind force
-        self.add_wind_force.grad(
-            self.pfm_grid.mac_u.data[0],
-            self.pfm_grid.mac_u.data[1],
-            self.pfm_grid.mac_uafterforce.data[0],
-            self.pfm_grid.mac_uafterforce.data[1],
-            self.pfm_wind.mac_ugoal.data[0],
-            self.pfm_wind.mac_ugoal.data[1],
-            self.pfm_wind.mac_umask.data[0],
-            self.pfm_wind.mac_umask.data[1],
-        )
+        # self.add_wind_force.grad(
+        #     self.pfm_grid.mac_u.data[0],
+        #     self.pfm_grid.mac_u.data[1],
+        #     self.pfm_grid.mac_uafterforce.data[0],
+        #     self.pfm_grid.mac_uafterforce.data[1],
+        #     self.pfm_wind.mac_ugoal.data[0],
+        #     self.pfm_wind.mac_ugoal.data[1],
+        #     self.pfm_wind.mac_umask.data[0],
+        #     self.pfm_wind.mac_umask.data[1],
+        # )
+        # ! without wind force
+        copy_to.grad(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uafterforce.data[0])
+        copy_to.grad(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uafterforce.data[1])
 
         self.P2G_normalize_grad(
             self.pfm_grid.mac_u.data[0],

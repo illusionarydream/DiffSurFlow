@@ -13,23 +13,28 @@ def load_velocity_field(file_path, label="u"):
 def plot_velocity_field(velocity_field, show_quiver=True):
     velocity_magnitude = np.linalg.norm(velocity_field, axis=-1)
 
-    fig, ax = plt.subplots(figsize=(10, 10))
+    fig, ax = plt.subplots(figsize=(12, 10))
     cax = ax.imshow(velocity_magnitude, cmap="jet", origin="lower")
-    # fig.colorbar(cax, ax=ax, label="Velocity Magnitude")
 
     ax.set_title("Velocity Magnitude Field")
     ax.set_xlabel("X")
     ax.set_ylabel("Y")
 
-    text = ax.text(0, 0, "", color="white", fontsize=10, bbox=dict(facecolor="black", alpha=0.7, edgecolor="white"))
+    # 用于点击显示文本
+    text = ax.text(0, 0, "", color="white", fontsize=10, bbox=dict(facecolor="black", alpha=0.7, edgecolor="white"), visible=False)  # 初始不显示
 
-    # Add vector arrows
+    # 添加矢量箭头
     if show_quiver:
         step = max(min(velocity_field.shape[0] // 20, 10), 1)
         Y, X = np.mgrid[0 : velocity_field.shape[0] : step, 0 : velocity_field.shape[1] : step]
         U = velocity_field[::step, ::step, 0]
         V = velocity_field[::step, ::step, 1]
-        ax.quiver(X, Y, U, V, color="white", scale=50)
+
+        # 调整 scale 使箭头长度更合适
+        max_magnitude = np.max(np.linalg.norm(np.stack([U, V], axis=-1), axis=-1))
+        scale = max_magnitude * 20 if max_magnitude > 0 else 1
+
+        ax.quiver(X, Y, U, V, color="white", scale=scale)
 
     def format_velocity(x, y):
         ix, iy = int(x), int(y)
@@ -38,14 +43,15 @@ def plot_velocity_field(velocity_field, show_quiver=True):
             return f"({ix},{iy}): ({v[0]:.2f}, {v[1]:.2f})"
         return ""
 
-    def on_hover(event):
+    def on_click(event):
         if event.inaxes != ax or event.xdata is None or event.ydata is None:
             return
         text.set_position((event.xdata, event.ydata))
         text.set_text(format_velocity(event.xdata, event.ydata))
+        text.set_visible(True)
         fig.canvas.draw_idle()
 
-    fig.canvas.mpl_connect("motion_notify_event", on_hover)
+    fig.canvas.mpl_connect("button_press_event", on_click)
     plt.tight_layout()
     plt.show()
 

@@ -118,19 +118,22 @@ class Simulator:
     def init_scene(self):
         print("[INIT] Start initialization")
         # * Initialize the wind phase
-        self.pfm_dyn.pfm_wind.init_goal_wind(
-            self.pfm_dyn.pfm_grid.ctr_X,
-            self.pfm_dyn.pfm_grid.mac_bc,
-        )
+        # self.pfm_dyn.pfm_wind.init_goal_wind(
+        #     self.pfm_dyn.pfm_grid.ctr_X,
+        #     self.pfm_dyn.pfm_grid.mac_bc,
+        # )
 
         # * Initialize the grid phase
-        split_central_vector(
-            self.pfm_dyn.grid_init_u,
-            self.pfm_dyn.pfm_grid.mac_u.data[0],
-            self.pfm_dyn.pfm_grid.mac_u.data[1],
-        )  # grid_init_u -> mac_u
+        copy_to(self.pfm_dyn.pfm_wind.mac_ugoal.data[0], self.pfm_dyn.pfm_grid.mac_u.data[0])
+        copy_to(self.pfm_dyn.pfm_wind.mac_ugoal.data[1], self.pfm_dyn.pfm_grid.mac_u.data[1])
+        # split_central_vector(
+        # self.pfm_dyn.grid_init_u,
+        # self.pfm_dyn.pfm_grid.mac_u.data[0],
+        # self.pfm_dyn.pfm_grid.mac_u.data[1],
+        # )  # grid_init_u -> mac_u
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
+
         self.pfm_dyn.solver.Poisson(
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
@@ -196,7 +199,45 @@ class Simulator:
 
         # * Optimize wind velocity field
         # mac_ugoal -> potential_u -> control_params
-        self.pfm_dyn.pfm_wind.init_goal_wind_grad(self.pfm_dyn.pfm_grid.mac_bc)
+        # self.pfm_dyn.pfm_wind.init_goal_wind_grad(self.pfm_dyn.pfm_grid.mac_bc)
+
+        # * Optimize wind velocity field from mac_u
+        # recover temporary variables
+        copy_to(self.pfm_dyn.pfm_wind.mac_ugoal.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
+        copy_to(self.pfm_dyn.pfm_wind.mac_ugoal.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
+        copy_to(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
+        copy_to(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
+        self.pfm_dyn.solver.Poisson(
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            u_bc=self.pfm_dyn.pfm_grid.mac_bc,
+        )  # get mac_umidprime
+
+        # m_a.grad -> mac_umidprime.grad
+        self.pfm_dyn.init_particles_imp.grad(
+            self.pfm_dyn.pfm_particle.m_a,
+            self.pfm_dyn.pfm_particle.x0,
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.dx,
+            -1,
+        )
+
+        # mac_umidprime.grad -> mac_u.grad
+        self.pfm_dyn.grad_solver.Poisson_grad(
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.pfm_grid.mac_u.data[0],
+            self.pfm_dyn.pfm_grid.mac_u.data[1],
+            u_bc=self.pfm_dyn.pfm_grid.mac_bc,
+        )
+        # mac_u.grad -> mac_ugoal.grad
+        copy_to.grad(self.pfm_dyn.pfm_wind.mac_ugoal.data[0], self.pfm_dyn.pfm_grid.mac_u.data[0])
+        copy_to.grad(self.pfm_dyn.pfm_wind.mac_ugoal.data[1], self.pfm_dyn.pfm_grid.mac_u.data[1])
+        # mac_ugoal.grad -> potential_u.grad
+        # self.pfm_dyn.pfm_wind.init_goal_wind_grad(
+        #     self.pfm_dyn.pfm_grid.mac_bc,
+        # )
 
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
@@ -546,18 +587,19 @@ class Simulator:
         #     self.pfm_dyn.target_smoke,
         #     self.total_steps,
         # )
-        # MSE loss = smoke MSE + smoke mass center penalty
+        # MSE loss = smoke MSE + smoke mass center penalty + parameter L2 penalty
         self.loss_func.compute_loss(
             self.pfm_dyn.pfm_smoke.smoke,
             self.pfm_dyn.pfm_smoke.target_smoke,
             self.pfm_dyn.pfm_grid.ctr_X,
-            self.pfm_dyn.pfm_grid.mac_bc.u_cosine,
+            self.pfm_dyn.pfm_wind.controller.get_parameter(),
+            self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
+            self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
             self.total_steps,
+            verbose=verbose,
         )
 
         self.loss_list[iter] = self.loss_func.loss[None]
-        if verbose:
-            print(f"[Loss] get the {iter}-th loss: {self.loss_func.loss[None]}")
         if self.use_visualize_loss and self.use_wandb:
             self.monitor.log({"loss": self.loss_func.loss[None]})
 
@@ -585,7 +627,7 @@ class Simulator:
                     self.compute_loss(iter, verbose=True)
 
                 # * gradient descent
-                self.optimizer.step(self.pfm_dyn.pfm_wind.controller.get_parameter())
+                self.optimizer.step(self.pfm_dyn.pfm_wind.get_parameter())
 
                 # * clear the gradient
                 self.clear_grad()

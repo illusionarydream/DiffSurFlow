@@ -9,59 +9,83 @@ from controller import MLP, Cosine_Controller
 # TODO: only support 2D case now
 @ti.data_oriented
 class Wind:
-    def __init__(self, dim, res, need_grad=False):
+    def __init__(self, dim, res, boundary_types, need_grad=False):
         self.dim = dim
         self.res = tuple(res)
         self.needs_grad = need_grad
-        self.pos_code_len = 24
+        self.pos_code_len = 16
+        self.boundary_types = boundary_types
+
+        # batch_shape
+        self.batch_shape = (self.res[0] + 1, self.res[1] + 1)
         self.reset()
 
         # MLP
         np.random.seed(0)
         self.controller = MLP(
-            dim_list=[self.pos_code_len, 48, 32, 16, 1],
-            batch_shape=(self.res[0], self.res[1]),
+            dim_list=[self.pos_code_len, 32, 48, 32, 16, 1],
+            batch_shape=self.batch_shape,
         )
         # self.controller = Cosine_Controller(
         #     dim=self.dim,
         #     DOFs=10,
         # )
 
+    # * auxiliary functions
     def reset(self):
         self.mac_ugoal = MacField(self.dim, self.res, float, float, need_grad=self.needs_grad)
         self.wind_mask = ti.Vector.field(self.dim, float, shape=self.res)
         self.mac_umask = MacField(self.dim, self.res, float, float)
 
         # position code
-        self.pos_code = ti.field(float, shape=self.res + (self.pos_code_len,))
+        self.pos_code = ti.field(float, shape=self.batch_shape + (self.pos_code_len,))
 
         # potential_u
-        self.potential_u = ti.field(float, shape=self.res + (1,), needs_grad=self.needs_grad)
+        self.potential_u = ti.field(float, shape=self.batch_shape + (1,), needs_grad=self.needs_grad)
 
     def clear_grad(self):
         self.potential_u.grad.fill(0.0)
         self.mac_ugoal.data[0].grad.fill(0.0)
         self.mac_ugoal.data[1].grad.fill(0.0)
 
+    def get_shape(self):
+        # if apply controller
+        # return self.controller.get_shape()
+
+        # if apply mac_ugoal
+        return [self.mac_ugoal.data[0].shape, self.mac_ugoal.data[1].shape]
+
+    def get_parameter(self):
+        # if apply controller
+        # return self.controller.get_parameter()
+
+        # if apply mac_ugoal
+        return [self.mac_ugoal.data[0], self.mac_ugoal.data[1]]
+
     # * initialize control parameters
     def init_control_params(self, ckpt_path=None):
-        if ckpt_path is not None:
-            self.controller.load_ckpt(ckpt_path)
-        self.position_embedding()
-        self.controller.init_weights()
+        # if ckpt_path is not None:
+        #     self.controller.load_ckpt(ckpt_path)
+        # else:
+        #     self.controller.init_weights()
+        # self.position_embedding()
+
+        # if directly apply mac_ugoal
+        self.mac_ugoal.data[0].fill(0.0)
+        self.mac_ugoal.data[1].fill(0.0)
 
     @ti.kernel
     def position_embedding(self):
-        for x, y in ti.ndrange(self.res[0], self.res[1]):
+        for x, y in ti.ndrange(self.batch_shape[0], self.batch_shape[1]):
+            I0 = 2 * x / self.batch_shape[0] - 1.0
+            I1 = 2 * y / self.batch_shape[1] - 1.0
             for i in ti.static(range(self.pos_code_len // 4)):
-                I0 = x + 0.5 - 0.5 * self.res[0]
-                I1 = y + 0.5 - 0.5 * self.res[1]
-                self.pos_code[x, y, 4 * i] = ti.sin(I0 * np.pi * (2**i) / self.res[0])
-                self.pos_code[x, y, 4 * i + 1] = ti.sin(I1 * np.pi * (2**i) / self.res[1])
-                self.pos_code[x, y, 4 * i + 2] = ti.cos(I0 * np.pi * (2**i) / self.res[0])
-                self.pos_code[x, y, 4 * i + 3] = ti.cos(I1 * np.pi * (2**i) / self.res[1])
-            # self.pos_code[I, 0] = (I[0] + 0.5) / self.res[0]
-            # self.pos_code[I, 1] = (I[1] + 0.5) / self.res[1]
+                self.pos_code[x, y, 4 * i] = ti.sin(I0 * np.pi * (2**i))
+                self.pos_code[x, y, 4 * i + 1] = ti.sin(I1 * np.pi * (2**i))
+                self.pos_code[x, y, 4 * i + 2] = ti.cos(I0 * np.pi * (2**i))
+                self.pos_code[x, y, 4 * i + 3] = ti.cos(I1 * np.pi * (2**i))
+            # self.pos_code[I, 0] = I[0]
+            # self.pos_code[I, 1] = I[1]
 
     # * initialize goal wind
     @ti.kernel
@@ -87,27 +111,34 @@ class Wind:
         ux_bc: ti.template(),
         uy_bc: ti.template(),
     ):
+        """
+        potential: stream function
+        mac_ux: \partial_y potential
+        mac_uy: -\partial_x potential
+        """
         # horizontal wind
         for i, j in mac_ux:
-            pr = sample3D(potential, i, j, 0)
-            pl = sample3D(potential, i - 1, j, 0)
-            grad_p = pr - pl
-            if i < 1:
-                grad_p = ux_bc[0, j]
-            if i >= mac_ux.shape[0] - 1:
-                grad_p = ux_bc[1, j]
-            mac_ux[i, j] = grad_p
+            pt = sample3D(potential, i, j + 1, 0)
+            pb = sample3D(potential, i, j, 0)
+            grad_u = pt - pb
+            # Neumann BC
+            if i < 1 and self.boundary_types[0, 0] == 2:
+                grad_u = ux_bc[0, j]
+            elif i > self.res[0] - 1 and self.boundary_types[0, 1] == 2:
+                grad_u = ux_bc[1, j]
+            mac_ux[i, j] = grad_u
 
         # vertical wind
         for i, j in mac_uy:
-            pt = sample3D(potential, i, j, 0)
-            pb = sample3D(potential, i, j - 1, 0)
-            grad_p = pt - pb
-            if j < 1:
-                grad_p = uy_bc[0, i]
-            if j >= mac_uy.shape[1] - 1:
-                grad_p = uy_bc[1, i]
-            mac_uy[i, j] = grad_p
+            pr = sample3D(potential, i + 1, j, 0)
+            pl = sample3D(potential, i, j, 0)
+            grad_u = pr - pl
+            # Neumann BC
+            if j < 1 and self.boundary_types[1, 0] == 2:
+                grad_u = uy_bc[i, 0]
+            elif j > self.res[1] - 1 and self.boundary_types[1, 1] == 2:
+                grad_u = uy_bc[i, 1]
+            mac_uy[i, j] = -grad_u
 
     def init_goal_wind(self, ctr_X, u_bc):
         # * set the target potential_u field, whose gradient is the mac_goal_u field
@@ -125,36 +156,30 @@ class Wind:
 
         # * use the mask to set the wind source domain.
         # set the target wind_mask field
-        self.wind_mask.fill(0.0)
+        # self.wind_mask.fill(0.0)
         # self.init_goal_mask_square(
         #     ctr_X,
-        #     center=ti.Vector([0.15, 0.5]),
-        #     size_x=0.1,
-        #     size_y=0.3,
+        #     center=ti.Vector([0.3, 0.5]),
+        #     size_x=0.2,
+        #     size_y=0.4,
         # )
         # self.init_goal_mask_square(
         #     ctr_X,
-        #     center=ti.Vector([0.85, 0.5]),
-        #     size_x=0.1,
-        #     size_y=0.3,
+        #     center=ti.Vector([0.7, 0.5]),
+        #     size_x=0.2,
+        #     size_y=0.4,
         # )
-        self.init_goal_mask_square(
-            ctr_X,
-            center=ti.Vector([0.3, 0.5]),
-            size_x=0.2,
-            size_y=0.4,
-        )
-        self.init_goal_mask_square(
-            ctr_X,
-            center=ti.Vector([0.7, 0.5]),
-            size_x=0.2,
-            size_y=0.4,
-        )
-        split_central_vector(
-            self.wind_mask,
-            self.mac_umask.data[0],
-            self.mac_umask.data[1],
-        )
+        # self.init_goal_mask_square(
+        #     ctr_X,
+        #     center=ti.Vector([0.5, 0.5]),
+        #     size_x=0.4,
+        #     size_y=0.4,
+        # )
+        # split_central_vector(
+        #     self.wind_mask,
+        #     self.mac_umask.data[0],
+        #     self.mac_umask.data[1],
+        # )
 
     def init_goal_wind_grad(self, u_bc):
         # potential_u -> mac_ugoal
