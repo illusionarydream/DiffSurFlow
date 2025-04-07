@@ -27,9 +27,7 @@ def sphere_func(qf: ti.template(), pf: ti.template(), center: ti.template(), rad
         if r <= radius:
             # col = 1.0 - r / radius
             col = 1.0
-            qf[i, j] = ti.Vector([col, col, col])
-        else:
-            qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
+            qf[i, j] += ti.Vector([col, col, col])
 
 
 @ti.kernel
@@ -40,9 +38,7 @@ def two_sphere_func(qf: ti.template(), pf: ti.template(), center1: ti.template()
         if r1 <= radius or r2 <= radius:
             # col = 1.0 - r / radius
             col = 1.0
-            qf[i, j] = ti.Vector([col, col, col])
-        else:
-            qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
+            qf[i, j] += ti.Vector([col, col, col])
 
 
 @ti.kernel
@@ -52,9 +48,7 @@ def ellipse_func(qf: ti.template(), pf: ti.template(), center: ti.template(), ra
         if (d.x / radius_x) ** 2 + (d.y / radius_y) ** 2 <= 1:
             # col = 1.0 - (d.x / radius_x) ** 2 - (d.y / radius_y) ** 2
             col = 1.0
-            qf[i, j] = ti.Vector([col, col, col])
-        else:
-            qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
+            qf[i, j] += ti.Vector([col, col, col])
 
 
 @ti.kernel
@@ -64,9 +58,7 @@ def square_func(qf: ti.template(), pf: ti.template(), center: ti.template(), siz
         if -size_x / 2 <= d.x <= size_x / 2 and -size_y / 2 <= d.y <= size_y / 2:
             # col = 1.0 - d.norm() / size
             col = 1.0
-            qf[i, j] = ti.Vector([col, col, col])
-        else:
-            qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
+            qf[i, j] += ti.Vector([col, col, col])
 
 
 def load_smoke_from_image(qf, img_path):

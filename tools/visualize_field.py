@@ -16,21 +16,26 @@ def plot_velocity_field(velocity_field, show_quiver=True):
     fig, ax = plt.subplots(figsize=(12, 10))
     cax = ax.imshow(velocity_magnitude, cmap="jet", origin="lower")
 
+    # 添加色条
+    cbar = fig.colorbar(cax, ax=ax, label="Velocity Magnitude")
+    cbar.ax.tick_params(labelsize=10)
+
     ax.set_title("Velocity Magnitude Field")
     ax.set_xlabel("X")
     ax.set_ylabel("Y")
 
-    # 用于点击显示文本
-    text = ax.text(0, 0, "", color="white", fontsize=10, bbox=dict(facecolor="black", alpha=0.7, edgecolor="white"), visible=False)  # 初始不显示
+    # 初始不显示文本
+    text = ax.text(5, 5, "", color="white", fontsize=10, bbox=dict(facecolor="black", alpha=0.7, edgecolor="white"), visible=False)
 
-    # 添加矢量箭头
+    # 用于保存当前点击的 scatter 点
+    clicked_point = [None]
+
     if show_quiver:
         step = max(min(velocity_field.shape[0] // 20, 10), 1)
         Y, X = np.mgrid[0 : velocity_field.shape[0] : step, 0 : velocity_field.shape[1] : step]
         U = velocity_field[::step, ::step, 0]
         V = velocity_field[::step, ::step, 1]
 
-        # 调整 scale 使箭头长度更合适
         max_magnitude = np.max(np.linalg.norm(np.stack([U, V], axis=-1), axis=-1))
         scale = max_magnitude * 20 if max_magnitude > 0 else 1
 
@@ -46,9 +51,22 @@ def plot_velocity_field(velocity_field, show_quiver=True):
     def on_click(event):
         if event.inaxes != ax or event.xdata is None or event.ydata is None:
             return
-        text.set_position((event.xdata, event.ydata))
-        text.set_text(format_velocity(event.xdata, event.ydata))
+
+        x, y = event.xdata, event.ydata
+
+        # 更新文本位置和内容
+        text.set_position((min(x + 10, velocity_field.shape[1] - 50), min(y + 10, velocity_field.shape[0] - 10)))
+        text.set_text(format_velocity(x, y))
         text.set_visible(True)
+
+        # 清除上一个点
+        if clicked_point[0] is not None:
+            clicked_point[0].remove()
+
+        # 添加新点
+        point = ax.plot(x, y, marker="o", color="black", markersize=6)[0]
+        clicked_point[0] = point
+
         fig.canvas.draw_idle()
 
     fig.canvas.mpl_connect("button_press_event", on_click)

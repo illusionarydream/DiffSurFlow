@@ -1,6 +1,6 @@
 import os
 
-exp_name = "wind-256x256-2sphere-tmp"
+exp_name = "wind-256x256-2sphere-move-tmp"
 
 config = {
     # Basic Settings

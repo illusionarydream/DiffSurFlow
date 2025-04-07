@@ -41,19 +41,20 @@ class Smoke:
     # * init smoke shape
 
     def init(self, ctr_X):
-        # init_func.sphere_func(
+        init_func.two_sphere_func(
+            self.init_smoke,
+            ctr_X,
+            center1=ti.Vector([0.3, 0.3]),
+            center2=ti.Vector([0.3, 0.7]),
+            radius=0.05,
+        )  # set as a sphere
+        # init_func.ellipse_func(
         #     self.init_smoke,
         #     ctr_X,
         #     center=ti.Vector([0.5, 0.5]),
-        #     radius=0.2,
-        # )  # set as a sphere
-        init_func.ellipse_func(
-            self.init_smoke,
-            ctr_X,
-            center=ti.Vector([0.5, 0.5]),
-            radius_x=0.14,
-            radius_y=0.3,
-        )
+        #     radius_x=0.14,
+        #     radius_y=0.3,
+        # )
         # set the target smoke field
         # init_func.sphere_func(
         #     self.target_smoke,
@@ -78,9 +79,9 @@ class Smoke:
         init_func.two_sphere_func(
             self.target_smoke,
             ctr_X,
-            center1=ti.Vector([0.5, 0.3]),
-            center2=ti.Vector([0.5, 0.7]),
-            radius=0.15,
+            center1=ti.Vector([0.6, 0.3]),
+            center2=ti.Vector([0.6, 0.7]),
+            radius=0.05,
         )
 
     @ti.kernel

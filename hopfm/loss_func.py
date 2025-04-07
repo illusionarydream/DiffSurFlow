@@ -24,7 +24,7 @@ class LossFunc:
         self.ugoal_bc_sum = ti.field(float, shape=(), needs_grad=True)
 
         # some weights
-        self.k_ctr = 2e3
+        self.k_ctr = 1e5
         self.k_smoke = 1
         self.k_param = 1
         self.k_ugoal = 1e2
@@ -163,9 +163,9 @@ class LossFunc:
         # print loss info
         if verbose:
             print(
-                f"[Loss] smoke loss: {self.smoke_loss[None]}, "
-                f"ctr penalty: {(self.grid_weight_ctr[None] / self.grid_weight_sum[None] - self.target_weight_ctr[None] / self.target_weight_sum[None]).norm_sqr()}, "
-                f"param L2 loss: {self.param_sum[None]}, "
-                f"ugoal MSE: {self.ugoal_bc_sum[None]}, "
+                f"[Loss] smoke loss: {self.smoke_loss[None] * self.k_smoke}, "
+                f"ctr penalty: {(self.grid_weight_ctr[None] / self.grid_weight_sum[None] - self.target_weight_ctr[None] / self.target_weight_sum[None]).norm_sqr() * self.k_ctr}, "
+                f"param L2 loss: {self.param_sum[None] * self.k_param}, "
+                f"ugoal MSE: {self.ugoal_bc_sum[None] * self.k_ugoal}, "
                 f"total loss: {self.loss[None]}"
             )

@@ -66,7 +66,7 @@ class Simulator:
         self.loss_list = np.zeros(self.N_iters)
         self.loss_func = LossFunc()
         self.optimizer = AdamOptimizer(
-            shape_list=self.pfm_dyn.pfm_wind.controller.get_shape(),
+            shape_list=self.pfm_dyn.pfm_wind.get_shape(),
             lr=self.learning_rate,
             beta1=0.5,
         )
@@ -592,7 +592,7 @@ class Simulator:
             self.pfm_dyn.pfm_smoke.smoke,
             self.pfm_dyn.pfm_smoke.target_smoke,
             self.pfm_dyn.pfm_grid.ctr_X,
-            self.pfm_dyn.pfm_wind.controller.get_parameter(),
+            self.pfm_dyn.pfm_wind.get_parameter(),
             self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
             self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
             self.total_steps,
