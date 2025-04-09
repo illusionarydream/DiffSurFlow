@@ -1,5 +1,5 @@
 python visualize_field.py \
-    -d /mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-2sphere-move-tmp \
+    -d /mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-Karman-tmp \
     -f grid/grid_velocity \
     -l u \
-    -i 34
+    -i 1

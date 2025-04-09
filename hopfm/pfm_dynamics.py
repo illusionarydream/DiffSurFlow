@@ -60,7 +60,7 @@ class PfmDynamics:
         self.grid_intp = GridInterpolator(dim=self.dim, intp_order=3)
 
         # Solver setup
-        boundary_types = ti.Matrix([[2, 2], [2, 2]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
+        boundary_types = ti.Matrix([[2, 1], [2, 2]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
         if self.dim == 2:
             self.solver = MGPCG_2(boundary_types=boundary_types, N=self.res, base_level=3)
             self.grad_solver = MGPCG_2_grad(boundary_types=boundary_types, N=self.res, base_level=3)
@@ -68,30 +68,12 @@ class PfmDynamics:
             self.solver = MGPCG_3(boundary_types=boundary_types, N=[self.res[0], self.res[1], self.res_z], base_level=3)
 
         # Velocity storage
-        self.grid_init_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.use_gradient_descent)
-        self.grid_init_w = ti.field(float, shape=self.res, needs_grad=self.use_gradient_descent)
+        self.grid_init_u = ti.Vector.field(self.dim, float, shape=self.res)  # velocity for initialization
         self.grid_u = ti.Vector.field(self.dim, float, shape=self.res)  # velocity for visualization
         self.grid_w = ti.field(float, shape=self.res)  # vorticity for visualization
 
         # CFL related
         self.max_speed = ti.field(float, shape=())
-
-        # * Smoke
-        self.pfm_smoke = Smoke(
-            dim=self.dim,
-            res=self.res,
-            steps_shape=self.steps_shape,
-            need_grad=self.use_gradient_descent,
-        )
-
-        # * Wind force
-        self.pfm_wind = Wind(
-            dim=self.dim,
-            res=self.res,
-            boundary_types=boundary_types,
-            need_grad=self.use_gradient_descent,
-        )
-        self.k_wind = 1e-1
 
     @ti.kernel
     def init_particles_pos_uniform(
@@ -698,33 +680,6 @@ class PfmDynamics:
                 t,
             )  # update T and x.
 
-    # * MAIN FUNCTION: Advect Smoke
-    def advection_smoke(self, dt: float, t: int):
-        # Advect the smoke density
-        self.RK4_grid_X(
-            self.pfm_grid.mac_psi_full.data[0],
-            self.pfm_grid.mac_X0.data[0],
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            dt,
-            self.dx,
-        )
-        self.RK4_grid_X(
-            self.pfm_grid.mac_psi_full.data[1],
-            self.pfm_grid.mac_X0.data[1],
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            dt,
-            self.dx,
-        )
-        self.advect_smoke(
-            self.pfm_smoke.smoke,
-            self.pfm_grid.mac_psi_full.data[0],
-            self.pfm_grid.mac_psi_full.data[1],
-            self.dx,
-            t,
-        )
-
     # * MAIN FUNCTION: Particle2Grid
     def particle_to_grid(self, t: int, tL: int, tS: int):
         """
@@ -766,18 +721,7 @@ class PfmDynamics:
             self.pfm_grid.mac_p2g_weight.data[1],
         )
 
-        # ! add wind force
-        # self.add_wind_force(
-        #     self.pfm_grid.mac_u.data[0],
-        #     self.pfm_grid.mac_u.data[1],
-        #     self.pfm_grid.mac_uafterforce.data[0],
-        #     self.pfm_grid.mac_uafterforce.data[1],
-        #     self.pfm_wind.mac_ugoal.data[0],
-        #     self.pfm_wind.mac_ugoal.data[1],
-        #     self.pfm_wind.mac_umask.data[0],
-        #     self.pfm_wind.mac_umask.data[1],
-        # )
-        # ! without wind force
+        # without wind force
         copy_to(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uafterforce.data[0])
         copy_to(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uafterforce.data[1])
 
@@ -980,18 +924,7 @@ class PfmDynamics:
             self.pfm_grid.mac_bc,
         )
 
-        # ! add wind force
-        # self.add_wind_force.grad(
-        #     self.pfm_grid.mac_u.data[0],
-        #     self.pfm_grid.mac_u.data[1],
-        #     self.pfm_grid.mac_uafterforce.data[0],
-        #     self.pfm_grid.mac_uafterforce.data[1],
-        #     self.pfm_wind.mac_ugoal.data[0],
-        #     self.pfm_wind.mac_ugoal.data[1],
-        #     self.pfm_wind.mac_umask.data[0],
-        #     self.pfm_wind.mac_umask.data[1],
-        # )
-        # ! without wind force
+        # without wind force
         copy_to.grad(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uafterforce.data[0])
         copy_to.grad(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uafterforce.data[1])
 

@@ -1,9 +1,10 @@
 import taichi as ti
 import level_set_utils
 
+
 @ti.data_oriented
 class MGPCGPoissonSolver:
-    def __init__(self, dim, res, n_mg_levels = 4, pre_and_post_smoothing = 2, bottom_smoothing = 50, real = float):
+    def __init__(self, dim, res, n_mg_levels=4, pre_and_post_smoothing=2, bottom_smoothing=50, real=float):
 
         self.FLUID = level_set_utils.FLUID
         self.SOLID = level_set_utils.SOLID
@@ -18,51 +19,51 @@ class MGPCGPoissonSolver:
         self.real = real
 
         # rhs of linear system
-        self.b = ti.field(dtype=real, shape=res) # Ax=b
+        self.b = ti.field(dtype=real, shape=res)  # Ax=b
 
-        self.r = [ti.field(dtype=real, shape=[res[_] // 2**l for _ in range(dim)]) 
-                        for l in range(self.n_mg_levels)] # residual
-        self.z = [ti.field(dtype=real, shape=[res[_] // 2**l for _ in range(dim)]) 
-                        for l in range(self.n_mg_levels)] # M^-1 self.r
+        self.r = [ti.field(dtype=real, shape=[res[_] // 2**l for _ in range(dim)]) for l in range(self.n_mg_levels)]  # residual
+        self.z = [ti.field(dtype=real, shape=[res[_] // 2**l for _ in range(dim)]) for l in range(self.n_mg_levels)]  # M^-1 self.r
 
         # grid type
-        self.grid_type = [ti.field(dtype=ti.i8, shape=[res[_] // 2**l for _ in range(dim)]) 
-                        for l in range(self.n_mg_levels)]
+        self.grid_type = [ti.field(dtype=ti.i8, shape=[res[_] // 2**l for _ in range(dim)]) for l in range(self.n_mg_levels)]
 
         # lhs of linear system and its corresponding form in coarse grids
-        self.Adiag = [ti.field(dtype=real, shape=[res[_] // 2**l for _ in range(dim)]) 
-                        for l in range(self.n_mg_levels)] # A(i,j,k)(i,j,k)
-        self.Ax = [ti.Vector.field(dim, dtype=real, shape=[res[_] // 2**l for _ in range(dim)]) 
-                        for l in range(self.n_mg_levels)] # Ax=A(i,j,k)(i+1,j,k), Ay=A(i,j,k)(i,j+1,k), Az=A(i,j,k)(i,j,k+1)
-        
-        
-        self.x = ti.field(dtype=real, shape=res) # solution
-        self.p = ti.field(dtype=real, shape=res) # conjugate gradient
-        self.Ap = ti.field(dtype=real, shape=res) # matrix-vector product
-        self.sum = ti.field(dtype=real, shape=()) # storage for reductions
-        self.alpha = ti.field(dtype=real, shape=()) # step size
-        self.beta = ti.field(dtype=real, shape=()) # step size
+        self.Adiag = [ti.field(dtype=real, shape=[res[_] // 2**l for _ in range(dim)]) for l in range(self.n_mg_levels)]  # A(i,j,k)(i,j,k)
+        self.Ax = [
+            ti.Vector.field(dim, dtype=real, shape=[res[_] // 2**l for _ in range(dim)]) for l in range(self.n_mg_levels)
+        ]  # Ax=A(i,j,k)(i+1,j,k), Ay=A(i,j,k)(i,j+1,k), Az=A(i,j,k)(i,j,k+1)
+
+        self.x = ti.field(dtype=real, shape=res)  # solution
+        self.p = ti.field(dtype=real, shape=res)  # conjugate gradient
+        self.Ap = ti.field(dtype=real, shape=res)  # matrix-vector product
+        self.sum = ti.field(dtype=real, shape=())  # storage for reductions
+        self.alpha = ti.field(dtype=real, shape=())  # step size
+        self.beta = ti.field(dtype=real, shape=())  # step size
 
     @ti.kernel
-    def init_gridtype(self, grid0 : ti.template(), grid : ti.template()):
+    def init_gridtype(self, grid0: ti.template(), grid: ti.template()):
         for I in ti.grouped(grid):
             I2 = I * 2
 
             tot_fluid = 0
             tot_air = 0
-            for offset in ti.static(ti.grouped(ti.ndrange(*((0, 2), ) * self.dim))):
+            for offset in ti.static(ti.grouped(ti.ndrange(*((0, 2),) * self.dim))):
                 attr = int(grid0[I2 + offset])
-                if attr == self.AIR: tot_air += 1
-                elif attr == self.FLUID: tot_fluid += 1
+                if attr == self.AIR:
+                    tot_air += 1
+                elif attr == self.FLUID:
+                    tot_fluid += 1
 
-            if tot_air > 0: grid[I] = self.AIR
-            elif tot_fluid > 0: grid[I] = self.FLUID
-            else: grid[I] = self.SOLID
+            if tot_air > 0:
+                grid[I] = self.AIR
+            elif tot_fluid > 0:
+                grid[I] = self.FLUID
+            else:
+                grid[I] = self.SOLID
 
-    
     @ti.kernel
     def initialize(self):
-        for I in ti.grouped(ti.ndrange(* [self.res[_] for _ in range(self.dim)])):
+        for I in ti.grouped(ti.ndrange(*[self.res[_] for _ in range(self.dim)])):
             self.r[0][I] = 0
             self.z[0][I] = 0
             self.Ap[I] = 0
@@ -71,7 +72,7 @@ class MGPCGPoissonSolver:
             self.b[I] = 0
 
         for l in ti.static(range(self.n_mg_levels)):
-            for I in ti.grouped(ti.ndrange(* [self.res[_] // (2**l) for _ in range(self.dim)])):
+            for I in ti.grouped(ti.ndrange(*[self.res[_] // (2**l) for _ in range(self.dim)])):
                 self.grid_type[l][I] = 0
                 self.Adiag[l][I] = 0
                 self.Ax[l][I] = ti.zero(self.Ax[l][I])
@@ -147,19 +148,14 @@ class MGPCGPoissonSolver:
                 self.smooth(l, 1)
                 self.smooth(l, 0)
 
-    def solve(self,
-              max_iters=-1,
-              verbose=False,
-              rel_tol=1e-12,
-              abs_tol=1e-14,
-              eps=1e-12):
+    def solve(self, max_iters=-1, verbose=False, rel_tol=1e-12, abs_tol=1e-14, eps=1e-12):
 
         self.r[0].copy_from(self.b)
         self.reduce(self.r[0], self.r[0])
         initial_rTr = self.sum[None]
 
         if verbose:
-             print(f"init rtr = {initial_rTr}")
+            print(f"init rtr = {initial_rTr}")
 
         tol = max(abs_tol, initial_rTr * rel_tol)
 
@@ -189,7 +185,7 @@ class MGPCGPoissonSolver:
             rTr = self.sum[None]
 
             if verbose:
-                print(f'iter {iter}, |residual|_2={ti.sqrt(rTr)}')
+                print(f"iter {iter}, |residual|_2={ti.sqrt(rTr)}")
 
             if rTr < tol:
                 break
@@ -236,3 +232,9 @@ class MGPCGPoissonSolver:
         for I in ti.grouped(self.p):
             if self.grid_type[0][I] == self.FLUID:
                 self.p[I] = self.z[0][I] + self.beta[None] * self.p[I]
+
+
+class MGPCG_2(MGPCGPoissonSolver):
+
+    def __init__(self, boundary_types, N, base_level=3, real=float):
+        pass

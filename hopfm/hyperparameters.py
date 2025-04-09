@@ -1,6 +1,6 @@
 import os
 
-exp_name = "wind-256x256-2sphere-move-tmp"
+exp_name = "wind-256x256-Karman-tmp"
 
 config = {
     # Basic Settings
@@ -37,7 +37,6 @@ config = {
     "use_save_grid": True,
     "use_save_vorticity": False,
     "use_save_ckpt": True,
-    "use_save_smoke": True,
     "use_plot_particles": False,  # if plot particles when visualize vorticity
     "use_wandb": False,
     "target_height_size": 256,
@@ -62,7 +61,6 @@ config = {
     "vortdir": os.path.join("logs", exp_name, "vorticity"),
     "particlesdir": os.path.join("logs", exp_name, "particles"),
     "griddir": os.path.join("logs", exp_name, "grid"),
-    "smokedir": os.path.join("logs", exp_name, "smoke"),
     "backdir": os.path.join("logs", exp_name, "backward"),
     "lossdir": os.path.join("logs", exp_name, "loss"),
     "json_file": os.path.join("logs", exp_name, "config.json"),

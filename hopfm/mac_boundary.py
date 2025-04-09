@@ -18,6 +18,9 @@ class MacBC:
         self.ux_init = ti.field(self.real, shape=(2), needs_grad=self.needs_grad)  # left, right
         self.uy_init = ti.field(self.real, shape=(2), needs_grad=self.needs_grad)  # bottom, top
 
+        # ! temporary for Karman
+        self.ux_init[0] = 0.3
+
         # cosine velocity
         self.control_quantity_per_dim = 15
         self.control_shape = (2 * dim, self.control_quantity_per_dim)
@@ -55,13 +58,13 @@ class MacBC:
         for i, j in self.data[0]:
             if i == 0:
                 self.data[0][i, j] = self.ux_init[0]
-            if i == 1:
-                self.data[0][i, j] = self.ux_init[1]
-        for i, j in self.data[1]:
-            if j == 0:
-                self.data[1][i, j] = self.uy_init[0]
-            if j == 1:
-                self.data[1][i, j] = self.uy_init[1]
+        #     if i == 1:
+        #         self.data[0][i, j] = self.ux_init[1]
+        # for i, j in self.data[1]:
+        #     if j == 0:
+        #         self.data[1][i, j] = self.uy_init[0]
+        #     if j == 1:
+        #         self.data[1][i, j] = self.uy_init[1]
 
     @ti.func
     def get_cosine_value(self, x, boundary_id):
