@@ -177,5 +177,4 @@ dataset/
 latex/
 
 log*/
-results/
 wandb*/
