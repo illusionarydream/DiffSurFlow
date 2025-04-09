@@ -1,12 +1,74 @@
 import taichi as ti
+
 # import taichi_glsl as ts
 
 import level_set_utils
+
 # from utils import *
 from priority_queue import PriorityQueue
 
 from functools import reduce
 import numpy as np
+
+
+@ti.data_oriented
+class NeuralLevelSet:
+    # TODO: Now is a very simple one. It should be more appropriate to optimization geometry.
+    def __init__(
+        self,
+        dim,
+        res,
+        dx,
+        real=float,
+        needs_grad=False,
+    ):
+        self.dim = dim
+        self.res = res
+        self.dx = dx
+        self.real = real
+        self.needs_grad = needs_grad
+
+        self.reset()
+
+    # base reset
+    def reset(self):
+        self.phi = ti.field(dtype=self.real, shape=self.res, needs_grad=self.needs_grad)
+        self.cell_type = ti.field(dtype=ti.i32, shape=self.res)
+
+    # initialization
+    @ti.kernel
+    def init_sphere_phi(self, center: ti.template(), radius: ti.template()):
+        """
+        create a sphere level set, sphere is solid
+        """
+        for I in ti.grouped(self.phi):
+            self.phi[I] = ((I + 0.5) * self.dx - center).norm() - radius
+
+    @ti.kernel
+    def init_constant_phi(self, value: ti.template()):
+        for I in ti.grouped(self.phi):
+            self.phi[I] = value
+
+    @ti.kernel
+    def init_cell_type(self):
+        """
+        positive phi is fluid
+        negative phi is solid
+        """
+        for I in ti.grouped(self.cell_type):
+            if self.phi[I] > 0:
+                self.cell_type[I] = level_set_utils.FLUID  # outside
+            else:
+                self.cell_type[I] = level_set_utils.SOLID  # inside
+
+    def init(self):
+        # self.init_constant_phi(1)
+        self.init_sphere_phi(
+            ti.Vector([0.8, 0.5]),
+            0.1,
+        )
+        self.init_cell_type()
+
 
 @ti.data_oriented
 class LevelSet:
@@ -16,7 +78,7 @@ class LevelSet:
         self.dx = dx
         self.real = real
 
-        self.valid = ti.field(dtype=ti.i32, shape=res) # indices to the closest points / reuse as visit sign
+        self.valid = ti.field(dtype=ti.i32, shape=res)  # indices to the closest points / reuse as visit sign
         self.valid_vis = ti.field(dtype=ti.i32, shape=res)
         self.phi = ti.field(dtype=real, shape=res)
         self.phiPositive = ti.field(dtype=real, shape=res)
@@ -28,47 +90,54 @@ class LevelSet:
         self.grad_grad_phi_temp = ti.field(dtype=real, shape=res)
         self.particle_levelset_update = ti.field(dtype=ti.i32, shape=res)
 
-        self.eps = 5 * self.dx # the "thickness" of the interface, O(∆x) and is smaller than the local feature size
+        self.eps = 5 * self.dx  # the "thickness" of the interface, O(∆x) and is smaller than the local feature size
 
     @ti.func
-    def theta(self, phi): # smoothed step Heaviside function
+    def theta(self, phi):  # smoothed step Heaviside function
         theta = ti.cast(0, self.real)
-        if phi <= -self.eps: theta = 0
-        elif phi >= self.eps: theta = 1
-        else: theta = 1/2 + phi/(2*self.eps) + 1/(2*np.pi) * ti.sin(np.pi*phi/self.eps)
+        if phi <= -self.eps:
+            theta = 0
+        elif phi >= self.eps:
+            theta = 1
+        else:
+            theta = 1 / 2 + phi / (2 * self.eps) + 1 / (2 * np.pi) * ti.sin(np.pi * phi / self.eps)
         return theta
 
     @ti.func
-    def delta(self, phi): # smoothed regular Dirac delta function
+    def delta(self, phi):  # smoothed regular Dirac delta function
         delta = ti.cast(0, self.real)
-        if phi <= -self.eps or phi >= self.eps: delta = 0
-        else: delta = (1 + ti.cos(np.pi*phi/self.eps)) / (2*self.eps)
+        if phi <= -self.eps or phi >= self.eps:
+            delta = 0
+        else:
+            delta = (1 + ti.cos(np.pi * phi / self.eps)) / (2 * self.eps)
         return delta
-
 
     @ti.func
     def distance_of_aabb(self, x, x0, x1):
         phi = ti.cast(0, self.real)
-        if all(x > x0) and all(x < x1): # (inside)
+        if all(x > x0) and all(x < x1):  # (inside)
             phi = (ti.max(x0 - x, x - x1)).max()
-        else: # (outside)
+        else:  # (outside)
             # Find the closest point (p,q,r) on the surface of the box
             p = ti.zero(x)
             for k in ti.static(range(self.dim)):
-                if x[k] < x0[k]: p[k] = x0[k]
-                elif x[k] > x1[k]: p[k] = x1[k]
-                else: p[k] = x[k]
+                if x[k] < x0[k]:
+                    p[k] = x0[k]
+                elif x[k] > x1[k]:
+                    p[k] = x1[k]
+                else:
+                    p[k] = x[k]
             phi = (x - p).norm()
 
         return phi
 
     @ti.kernel
-    def initialize_with_aabb(self, x0 : ti.template(), x1 : ti.template()):
+    def initialize_with_aabb(self, x0: ti.template(), x1: ti.template()):
         for I in ti.grouped(self.phi):
             self.phi[I] = self.distance_of_aabb((I + 0.5) * self.dx, x0, x1)
 
     @ti.kernel
-    def initialize_with_sphere(self, x0 : ti.template(), r : ti.template()):
+    def initialize_with_sphere(self, x0: ti.template(), r: ti.template()):
         for I in ti.grouped(self.phi):
             self.phi[I] = ((I + 0.5) * self.dx - x0).norm() - r
 
@@ -81,8 +150,7 @@ class LevelSet:
                 for s in ti.static((-1, 1)):
                     offset = ti.Vector.unit(self.dim, k) * s
                     I1 = I + offset
-                    if I1[k] >= 0 and I1[k] < self.res[k] and \
-                    ti.math.sign(self.phi[I]) != ti.math.sign(self.phi[I1]):
+                    if I1[k] >= 0 and I1[k] < self.res[k] and ti.math.sign(self.phi[I]) != ti.math.sign(self.phi[I1]):
                         theta = self.phi[I] / (self.phi[I] - self.phi[I1])
                         est0 = ti.math.sign(self.phi[I]) * theta * self.dx
                         est = est0 if ti.abs(est0) < ti.abs(est) else est
@@ -93,7 +161,7 @@ class LevelSet:
                 self.valid[I] = 0
                 self.valid_vis[I] = 0
             else:
-                self.phi_temp[I] = ti.cast(1e20, self.real) # an upper bound for all possible distances
+                self.phi_temp[I] = ti.cast(1e20, self.real)  # an upper bound for all possible distances
 
     @ti.func
     def update_from_neighbor(self, I):
@@ -101,28 +169,36 @@ class LevelSet:
         nb = ti.Vector.zero(self.real, self.dim)
         for k in ti.static(range(self.dim)):
             o = ti.Vector.unit(self.dim, k)
-            if I[k] == 0 or (I[k] < self.res[k] - 1 and ti.abs(self.phi_temp[I + o]) < ti.abs(self.phi_temp[I - o])): nb[k] = ti.abs(self.phi_temp[I + o])
-            else: nb[k] = ti.abs(self.phi_temp[I - o])
+            if I[k] == 0 or (I[k] < self.res[k] - 1 and ti.abs(self.phi_temp[I + o]) < ti.abs(self.phi_temp[I - o])):
+                nb[k] = ti.abs(self.phi_temp[I + o])
+            else:
+                nb[k] = ti.abs(self.phi_temp[I - o])
 
         # sort
-        for i in ti.static(range(self.dim-1)):
-            for j in ti.static(range(self.dim-1-i)):
-                if nb[j] > nb[j + 1]: nb[j], nb[j + 1] = nb[j + 1], nb[j]
+        for i in ti.static(range(self.dim - 1)):
+            for j in ti.static(range(self.dim - 1 - i)):
+                if nb[j] > nb[j + 1]:
+                    nb[j], nb[j + 1] = nb[j + 1], nb[j]
 
         # (Try just the closest neighbor)
         d = nb[0] + self.dx
         if d > nb[1]:
             # (Try the two closest neighbors)
-            d = (1/2) * (nb[0] + nb[1] + ti.sqrt(2 * (self.dx ** 2) - (nb[1] - nb[0]) ** 2))
+            d = (1 / 2) * (nb[0] + nb[1] + ti.sqrt(2 * (self.dx**2) - (nb[1] - nb[0]) ** 2))
             if ti.static(self.dim == 3):
                 if d > nb[2]:
                     # (Use all three neighbors)
-                    d = (1/3) * (nb[0] + nb[1] + nb[2] + ti.sqrt(ti.max(0, (nb[0] + nb[1] + nb[2]) ** 2 - 3 * (nb[0] ** 2 + nb[1] ** 2 + nb[2] ** 2 - self.dx ** 2))))
+                    d = (1 / 3) * (
+                        nb[0]
+                        + nb[1]
+                        + nb[2]
+                        + ti.sqrt(ti.max(0, (nb[0] + nb[1] + nb[2]) ** 2 - 3 * (nb[0] ** 2 + nb[1] ** 2 + nb[2] ** 2 - self.dx**2)))
+                    )
 
         return d
 
     @ti.kernel
-    def distance_to_markers(self, markers : ti.template(), total_mk : ti.template()):
+    def distance_to_markers(self, markers: ti.template(), total_mk: ti.template()):
         # (Initialize the arrays near the input geometry)
         for p in range(total_mk[None]):
             I = (markers[p] / self.dx).cast(int)
@@ -132,7 +208,9 @@ class LevelSet:
                 self.valid[I] = p
 
     @ti.kernel
-    def correct_levelset(self, particle_x : ti.template(), particle_phi : ti.template(), particle_radius : ti.template(), total_particles : ti.template()):
+    def correct_levelset(
+        self, particle_x: ti.template(), particle_phi: ti.template(), particle_radius: ti.template(), total_particles: ti.template()
+    ):
         for I in ti.grouped(self.phi):
             self.phiPositive[I] = self.phi[I]
             self.phiNegative[I] = self.phi[I]
@@ -141,7 +219,7 @@ class LevelSet:
             tphi = level_set_utils.sample(self.phi, particle_x[p] - 0.5)
             radius = particle_radius[p]
             if _sign * tphi < 0 and ti.abs(tphi) > radius:
-                I = (particle_x[p] / self.dx).cast(int) 
+                I = (particle_x[p] / self.dx).cast(int)
                 for i in range(0, 2):
                     for j in range(0, 2):
                         index = [I[0] + i, I[1] + j]
@@ -150,17 +228,17 @@ class LevelSet:
                         if _sign > 0:
                             self.phiPositive[index] = ti.max(self.phiPositive[index], radius - (particle_x[p] - index_position).norm())
                         else:
-                            self.phiNegative[index] = ti.min(self.phiNegative[index], (particle_x[p] - index_position).norm() - radius)              
+                            self.phiNegative[index] = ti.min(self.phiNegative[index], (particle_x[p] - index_position).norm() - radius)
         for I in ti.grouped(self.phi):
             if ti.abs(self.phiPositive[I]) <= ti.abs(self.phiNegative[I]):
                 self.phi[I] = self.phiPositive[I]
             else:
-                self.phi[I] = self.phiNegative[I]                    
+                self.phi[I] = self.phiNegative[I]
 
     @ti.kernel
     def target_minus(self):
         for I in ti.grouped(self.phi):
-            self.phi[I] -= (0.99 * self.dx) # the particle radius r (typically just a little less than the grid cell size dx)
+            self.phi[I] -= 0.99 * self.dx  # the particle radius r (typically just a little less than the grid cell size dx)
 
         for I in ti.grouped(self.phi):
             sign_change = False
@@ -168,8 +246,7 @@ class LevelSet:
                 for s in ti.static((-1, 1)):
                     offset = ti.Vector.unit(self.dim, k) * s
                     I1 = I + offset
-                    if I1[k] >= 0 and I1[k] < self.res[k] and \
-                    ti.math.sign(self.phi[I]) != ti.math.sign(self.phi[I1]):
+                    if I1[k] >= 0 and I1[k] < self.res[k] and ti.math.sign(self.phi[I]) != ti.math.sign(self.phi[I1]):
                         sign_change = True
 
             if sign_change and self.phi[I] <= 0:
@@ -186,8 +263,9 @@ class LevelSet:
         for I in ti.grouped(self.valid):
             if self.particle_levelset_update[I] == 0:
                 self.phi[I] = ti.cast(1e20, self.real)
+
     @ti.kernel
-    def smoothing(self, phi : ti.template(), phi_temp : ti.template()):
+    def smoothing(self, phi: ti.template(), phi_temp: ti.template()):
         for I in ti.grouped(phi_temp):
             phi_avg = ti.cast(0, self.real)
             tot = ti.cast(0, int)
@@ -207,8 +285,8 @@ class LevelSet:
         partial_x = 0
         partial_y = 0
         if index_x > 0 and index_x < bound_x and index_y > 0 and index_y < bound_y:
-            partial_x = (self.phi[index_x + 1, index_y] - self.phi[index_x - 1, index_y]) / (2 * self.dx) 
-            partial_y = (self.phi[index_x, index_y + 1] - self.phi[index_x, index_y - 1]) / (2 * self.dx) 
+            partial_x = (self.phi[index_x + 1, index_y] - self.phi[index_x - 1, index_y]) / (2 * self.dx)
+            partial_y = (self.phi[index_x, index_y + 1] - self.phi[index_x, index_y - 1]) / (2 * self.dx)
         return ti.Vector([partial_x, partial_y])
 
     @ti.kernel
@@ -217,19 +295,19 @@ class LevelSet:
             index_x, index_y = I
 
             if index_x > 0 and index_x < self.res[0] - 1 and index_y > 0 and index_y < self.res[1] - 1:
-                partial_x = (self.phi[index_x + 1, index_y] - self.phi[index_x - 1, index_y]) / (2 * self.dx) 
-                partial_y = (self.phi[index_x, index_y + 1] - self.phi[index_x, index_y - 1]) / (2 * self.dx) 
-                self.grad_phi[I] = ti.Vector([partial_x, partial_y])                
+                partial_x = (self.phi[index_x + 1, index_y] - self.phi[index_x - 1, index_y]) / (2 * self.dx)
+                partial_y = (self.phi[index_x, index_y + 1] - self.phi[index_x, index_y - 1]) / (2 * self.dx)
+                self.grad_phi[I] = ti.Vector([partial_x, partial_y])
 
         for I in ti.grouped(self.grad_phi):
             index_x, index_y = I
 
-            if index_x == 0: 
+            if index_x == 0:
                 self.grad_phi[I] = self.grad_phi[index_x + 1, index_y]
-            if index_x == index_x - 1: 
-                self.grad_phi[I] = self.grad_phi[index_x - 1, index_y]    
-            if index_y == 0: 
-                self.grad_phi[I] = self.grad_phi[index_x, index_y + 1]         
+            if index_x == index_x - 1:
+                self.grad_phi[I] = self.grad_phi[index_x - 1, index_y]
+            if index_y == 0:
+                self.grad_phi[I] = self.grad_phi[index_x, index_y + 1]
             if index_y == self.res[1] - 1:
                 self.grad_phi[I] = self.grad_phi[index_x, index_y - 1]
 
@@ -239,7 +317,8 @@ class LevelSet:
             index_x, index_y = I
             bound_x, bound_y = self.res
             if index_x > 0 and index_x < bound_x and index_y > 0 and index_y < bound_y:
-                self.grad_grad_phi[I] = (self.grad_phi[index_x + 1, index_y][1] - self.grad_phi[index_x - 1, index_y][1]) / (2 * self.dx) 
+                self.grad_grad_phi[I] = (self.grad_phi[index_x + 1, index_y][1] - self.grad_phi[index_x - 1, index_y][1]) / (2 * self.dx)
+
 
 # J. Sethian. A fast marching level set method for monotonically ad- vancing fronts. Proc. Natl. Acad. Sci., 93:1591–1595, 1996.
 @ti.data_oriented
@@ -248,7 +327,7 @@ class FastMarchingLevelSet(LevelSet):
         super().__init__(dim, res, dx, real)
 
         self.priority_queue = PriorityQueue(dim, res, real)
-        self.surface_grid = ti.Vector.field(dim, dtype=ti.i32, shape=reduce(lambda x, y : x * y, res))
+        self.surface_grid = ti.Vector.field(dim, dtype=ti.i32, shape=reduce(lambda x, y: x * y, res))
         self.total_sg = ti.field(dtype=ti.i32, shape=())
 
     @ti.func
@@ -280,10 +359,9 @@ class FastMarchingLevelSet(LevelSet):
                 for s in ti.static((-1, 1)):
                     offset = ti.Vector.unit(self.dim, k) * s
                     I = I0 + offset
-                    if I[k] >= 0 and I[k] < self.res[k] and \
-                    self.valid[I] == -1:
-                        d = self. update_from_neighbor(I)
-                        if d < ti.abs(self.phi_temp[I]): 
+                    if I[k] >= 0 and I[k] < self.res[k] and self.valid[I] == -1:
+                        d = self.update_from_neighbor(I)
+                        if d < ti.abs(self.phi_temp[I]):
                             self.phi_temp[I] = d * ti.math.sign(self.phi[I0])
                         self.valid[I] = 0
                         self.priority_queue.push(ti.abs(self.phi_temp[I]), I)
@@ -298,7 +376,7 @@ class FastMarchingLevelSet(LevelSet):
         self.reset_grad_grad_phi()
 
     @ti.kernel
-    def markers_propagate(self, markers : ti.template(), total_mk : ti.template()):
+    def markers_propagate(self, markers: ti.template(), total_mk: ti.template()):
         while not self.priority_queue.empty():
             I0 = self.priority_queue.top()
             self.priority_queue.pop()
@@ -307,8 +385,7 @@ class FastMarchingLevelSet(LevelSet):
                 for s in ti.static((-1, 1)):
                     offset = ti.Vector.unit(self.dim, k) * s
                     I = I0 + offset
-                    if I[k] >= 0 and I[k] < self.res[k] and \
-                    self.valid[I] == -1:
+                    if I[k] >= 0 and I[k] < self.res[k] and self.valid[I] == -1:
 
                         for k1 in ti.static(range(self.dim)):
                             for s1 in ti.static((-1, 1)):
@@ -322,7 +399,9 @@ class FastMarchingLevelSet(LevelSet):
                         self.priority_queue.push(self.phi[I], I)
 
     @ti.kernel
-    def reradius_particle(self, particle_x : ti.template(), particle_phi : ti.template(), particle_radius : ti.template(), total_particles : ti.template()):
+    def reradius_particle(
+        self, particle_x: ti.template(), particle_phi: ti.template(), particle_radius: ti.template(), total_particles: ti.template()
+    ):
         for p in range(total_particles[None]):
             _sign = ti.math.sign(particle_phi[p])
             radius = _sign * level_set_utils.sample(self.phi, particle_x[p] - 0.5)
@@ -345,19 +424,20 @@ class FastMarchingLevelSet(LevelSet):
     def build_from_particles(self, particle_x, particle_phi, particle_radius, total_particles):
         self.particle_levelset_update.fill(0)
         self.correct_levelset(particle_x, particle_phi, particle_radius, total_particles)
-        
+
         # reinitialization
         self.valid_vis.fill(-1)
         self.valid.fill(-1)
         self.target_surface()
         self.init_queue()
         self.propagate()
-        self.phi.copy_from(self.phi_temp)        
-        
+        self.phi.copy_from(self.phi_temp)
+
         self.correct_levelset(particle_x, particle_phi, particle_radius, total_particles)
         self.reradius_particle(particle_x, particle_phi, particle_radius, total_particles)
 
         self.reset_grad_phi()
+
 
 # H. Zhao. A fast sweeping method for Eikonal equations. Math. Comp., 74:603–627, 2005.
 @ti.data_oriented
@@ -371,7 +451,8 @@ class FastSweepingLevelSet(LevelSet):
     def propagate_update(self, I, s):
         if self.valid[I] == -1:
             d = self.update_from_neighbor(I)
-            if ti.abs(d) < ti.abs(self.phi_temp[I]): self.phi_temp[I] = d * ti.math.sign(self.phi[I])
+            if ti.abs(d) < ti.abs(self.phi_temp[I]):
+                self.phi_temp[I] = d * ti.math.sign(self.phi[I])
         return s
 
     @ti.func
@@ -390,45 +471,55 @@ class FastSweepingLevelSet(LevelSet):
             for t in ti.static(range(self.repeat_times)):
                 for i in range(self.res[0]):
                     j = 0
-                    while j < self.res[1]: j += self.propagate_update([i, j], 1)
+                    while j < self.res[1]:
+                        j += self.propagate_update([i, j], 1)
 
                 for i in range(self.res[0]):
                     j = self.res[1] - 1
-                    while j >= 0: j += self.propagate_update([i, j], -1)
-            
+                    while j >= 0:
+                        j += self.propagate_update([i, j], -1)
+
                 for j in range(self.res[1]):
                     i = 0
-                    while i < self.res[1]: i += self.propagate_update([i, j], 1)
+                    while i < self.res[1]:
+                        i += self.propagate_update([i, j], 1)
 
                 for j in range(self.res[1]):
                     i = self.res[1] - 1
-                    while i >= 0: i += self.propagate_update([i, j], -1)
+                    while i >= 0:
+                        i += self.propagate_update([i, j], -1)
 
         if ti.static(self.dim == 3):
             for t in ti.static(range(self.repeat_times)):
                 for i, j in ti.ndrange(self.res[0], self.res[1]):
                     k = 0
-                    while k < self.res[2]: k += self.propagate_update([i, j, k], 1)
+                    while k < self.res[2]:
+                        k += self.propagate_update([i, j, k], 1)
 
                 for i, j in ti.ndrange(self.res[0], self.res[1]):
                     k = self.res[2] - 1
-                    while k >= 0: k += self.propagate_update([i, j, k], -1)
+                    while k >= 0:
+                        k += self.propagate_update([i, j, k], -1)
 
                 for i, k in ti.ndrange(self.res[0], self.res[2]):
                     j = 0
-                    while j < self.res[1]: j += self.propagate_update([i, j, k], 1)
+                    while j < self.res[1]:
+                        j += self.propagate_update([i, j, k], 1)
 
                 for i, k in ti.ndrange(self.res[0], self.res[2]):
                     j = self.res[1] - 1
-                    while j >= 0: j += self.propagate_update([i, j, k], -1)
+                    while j >= 0:
+                        j += self.propagate_update([i, j, k], -1)
 
                 for j, k in ti.ndrange(self.res[1], self.res[2]):
                     i = 0
-                    while i < self.res[1]: i += self.propagate_update([i, j, k], 1)
+                    while i < self.res[1]:
+                        i += self.propagate_update([i, j, k], 1)
 
                 for j, k in ti.ndrange(self.res[1], self.res[2]):
                     i = self.res[0] - 1
-                    while i >= 0: i += self.propagate_update([i, j, k], -1)
+                    while i >= 0:
+                        i += self.propagate_update([i, j, k], -1)
 
     def redistance(self):
         self.valid.fill(-1)
@@ -439,50 +530,60 @@ class FastSweepingLevelSet(LevelSet):
         self.reset_grad_grad_phi()
 
     @ti.kernel
-    def markers_propagate(self, markers : ti.template(), total_mk : ti.template()):
+    def markers_propagate(self, markers: ti.template(), total_mk: ti.template()):
         if ti.static(self.dim == 2):
             for t in ti.static(range(self.repeat_times)):
                 for i in range(self.res[0]):
                     j = 0
-                    while j < self.res[1]: j += self.markers_propagate_update(markers, [i, j], [0, 1], 1)
+                    while j < self.res[1]:
+                        j += self.markers_propagate_update(markers, [i, j], [0, 1], 1)
 
                 for i in range(self.res[0]):
                     j = self.res[1] - 1
-                    while j >= 0: j += self.markers_propagate_update(markers, [i, j], [0, -1], -1)
-            
+                    while j >= 0:
+                        j += self.markers_propagate_update(markers, [i, j], [0, -1], -1)
+
                 for j in range(self.res[1]):
                     i = 0
-                    while i < self.res[1]: i += self.markers_propagate_update(markers, [i, j], [1, 0], 1)
+                    while i < self.res[1]:
+                        i += self.markers_propagate_update(markers, [i, j], [1, 0], 1)
 
                 for j in range(self.res[1]):
                     i = self.res[1] - 1
-                    while i >= 0: i += self.markers_propagate_update(markers, [i, j], [-1, 0], -1)
+                    while i >= 0:
+                        i += self.markers_propagate_update(markers, [i, j], [-1, 0], -1)
 
         if ti.static(self.dim == 3):
             for t in ti.static(range(self.repeat_times)):
                 for i, j in ti.ndrange(self.res[0], self.res[1]):
                     k = 0
-                    while k < self.res[2]: k += self.markers_propagate_update(markers, [i, j, k], [0, 0, 1], 1)
+                    while k < self.res[2]:
+                        k += self.markers_propagate_update(markers, [i, j, k], [0, 0, 1], 1)
 
                 for i, j in ti.ndrange(self.res[0], self.res[1]):
                     k = self.res[2] - 1
-                    while k >= 0: k += self.markers_propagate_update(markers, [i, j, k], [0, 0, -1], -1)
+                    while k >= 0:
+                        k += self.markers_propagate_update(markers, [i, j, k], [0, 0, -1], -1)
 
                 for i, k in ti.ndrange(self.res[0], self.res[2]):
                     j = 0
-                    while j < self.res[1]: j += self.markers_propagate_update(markers, [i, j, k], [0, 1, 0], 1)
+                    while j < self.res[1]:
+                        j += self.markers_propagate_update(markers, [i, j, k], [0, 1, 0], 1)
 
                 for i, k in ti.ndrange(self.res[0], self.res[2]):
                     j = self.res[1] - 1
-                    while j >= 0: j += self.markers_propagate_update(markers, [i, j, k], [0, -1, 0], -1)
+                    while j >= 0:
+                        j += self.markers_propagate_update(markers, [i, j, k], [0, -1, 0], -1)
 
                 for j, k in ti.ndrange(self.res[1], self.res[2]):
                     i = 0
-                    while i < self.res[1]: i += self.markers_propagate_update(markers, [i, j, k], [1, 0, 0], 1)
+                    while i < self.res[1]:
+                        i += self.markers_propagate_update(markers, [i, j, k], [1, 0, 0], 1)
 
                 for j, k in ti.ndrange(self.res[1], self.res[2]):
                     i = self.res[0] - 1
-                    while i >= 0: i += self.markers_propagate_update(markers, [i, j, k], [-1, 0, 0], -1)
+                    while i >= 0:
+                        i += self.markers_propagate_update(markers, [i, j, k], [-1, 0, 0], -1)
 
     def build_from_markers(self, markers, total_mk):
         self.phi.fill(1e20)
@@ -495,4 +596,3 @@ class FastSweepingLevelSet(LevelSet):
         self.smoothing(self.phi, self.phi_temp)
         self.smoothing(self.phi_temp, self.phi)
         self.smoothing(self.phi, self.phi_temp)
-

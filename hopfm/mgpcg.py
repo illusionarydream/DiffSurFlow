@@ -2,6 +2,7 @@ import math
 import time
 
 from taichi_utils import *
+import level_set_utils
 
 
 @ti.data_oriented
@@ -15,7 +16,7 @@ class MGPCG:
         ``pointer`` SNode.
     """
 
-    def __init__(self, boundary_types, N, dim=2, base_level=3, real=float):
+    def __init__(self, boundary_types, cell_types, N, dim=2, base_level=3, real=float):
         """
         :parameter dim: Dimensionality of the fields.
         :parameter N: Grid resolutions.
@@ -52,6 +53,7 @@ class MGPCG:
 
         ti.root.place(self.alpha, self.beta, self.sum, self.r_mean)
 
+        self.cell_types = cell_types
         self.boundary_types = boundary_types
 
     @ti.func
@@ -92,11 +94,11 @@ class MGPCG:
         ret = ti.cast(0.0, self.real)
         for i in ti.static(range(self.dim)):
             offset = ti.Vector.unit(self.dim, i)
-            # add right if has right
-            if I[i] < dims[i] - 1:
+            # if the right/top neighbor is fluid
+            if I[i] < dims[i] - 1 and self.cell_types[I + offset] == level_set_utils.FLUID:
                 ret += x[I + offset]
-            # add left if has left
-            if I[i] > 0:
+            # if the left/bottom neighbor is fluid
+            if I[i] > 0 and self.cell_types[I - offset] == level_set_utils.FLUID:
                 ret += x[I - offset]
         return ret
 
@@ -109,6 +111,15 @@ class MGPCG:
         dims = x.shape
         num = 2.0 * self.dim
         for i in ti.static(range(self.dim)):
+            offset = ti.Vector.unit(self.dim, i)
+
+            # inside judgment
+            if I[i] < dims[i] - 1 and self.cell_types[I + offset] == level_set_utils.SOLID:
+                num -= 1.0
+            if I[i] > 0 and self.cell_types[I - offset] == level_set_utils.SOLID:
+                num -= 1.0
+
+            # boundary judgement
             if I[i] <= 0 and self.boundary_types[i, 0] == 2:
                 num -= 1.0
             if I[i] >= dims[i] - 1 and self.boundary_types[i, 1] == 2:
@@ -118,63 +129,76 @@ class MGPCG:
     @ti.kernel
     def compute_Ap(self):
         for I in ti.grouped(self.Ap):
-            multiplier = self.num_fluid_neighbors(self.p, I)
-            self.Ap[I] = multiplier * self.p[I] - self.neighbor_sum(self.p, I)
+            # only compute Ap for fluid cells
+            if self.cell_types[I] == level_set_utils.FLUID:
+                multiplier = self.num_fluid_neighbors(self.p, I)
+                self.Ap[I] = multiplier * self.p[I] - self.neighbor_sum(self.p, I)
 
     @ti.kernel
     def get_Ap(self, p: ti.template(), Ap: ti.template()):
         for I in ti.grouped(Ap):
-            multiplier = self.num_fluid_neighbors(p, I)
-            Ap[I] = multiplier * p[I] - self.neighbor_sum(p, I)
+            # only compute Ap for fluid cells
+            if self.cell_types[I] == level_set_utils.FLUID:
+                multiplier = self.num_fluid_neighbors(p, I)
+                Ap[I] = multiplier * p[I] - self.neighbor_sum(p, I)
 
     @ti.kernel
     def reduce(self, p: ti.template(), q: ti.template()):
         self.sum[None] = 0
         for I in ti.grouped(p):
-            self.sum[None] += p[I] * q[I]
+            if self.cell_types[I] == level_set_utils.FLUID:
+                self.sum[None] += p[I] * q[I]
 
     @ti.kernel
     def update_x(self):
         for I in ti.grouped(self.p):
-            self.x[I] += self.alpha[None] * self.p[I]
+            if self.cell_types[I] == level_set_utils.FLUID:
+                self.x[I] += self.alpha[None] * self.p[I]
 
     @ti.kernel
     def update_r(self):
         for I in ti.grouped(self.p):
-            self.r[0][I] -= self.alpha[None] * self.Ap[I]
+            if self.cell_types[I] == level_set_utils.FLUID:
+                self.r[0][I] -= self.alpha[None] * self.Ap[I]
 
     @ti.kernel
     def update_p(self):
         for I in ti.grouped(self.p):
-            self.p[I] = self.z[0][I] + self.beta[None] * self.p[I]
+            if self.cell_types[I] == level_set_utils.FLUID:
+                self.p[I] = self.z[0][I] + self.beta[None] * self.p[I]
 
     @ti.kernel
     def restrict(self, l: ti.template()):
         for I in ti.grouped(self.r[l]):
-            multiplier = self.num_fluid_neighbors(self.z[l], I)
-            res = self.r[l][I] - (multiplier * self.z[l][I] - self.neighbor_sum(self.z[l], I))
-            self.r[l + 1][I // 2] += res * 1.0 / (self.dim - 1.0)
+            if self.cell_types[I] == level_set_utils.FLUID:
+                multiplier = self.num_fluid_neighbors(self.z[l], I)
+                res = self.r[l][I] - (multiplier * self.z[l][I] - self.neighbor_sum(self.z[l], I))
+                self.r[l + 1][I // 2] += res * 1.0 / (self.dim - 1.0)
 
     @ti.kernel
     def prolongate(self, l: ti.template()):
         for I in ti.grouped(self.z[l]):
-            self.z[l][I] += self.z[l + 1][I // 2]
+            if self.cell_types[I] == level_set_utils.FLUID:
+                self.z[l][I] += self.z[l + 1][I // 2]
 
     @ti.kernel
     def smooth(self, l: ti.template(), phase: ti.template()):
         # phase = red/black Gauss-Seidel phase
         for I in ti.grouped(self.r[l]):
-            if (I.sum()) & 1 == phase:
-                multiplier = self.num_fluid_neighbors(self.z[l], I)
-                self.z[l][I] = (self.r[l][I] + self.neighbor_sum(self.z[l], I)) / multiplier
+            if self.cell_types[I] == level_set_utils.FLUID:
+                if (I.sum()) & 1 == phase:
+                    multiplier = self.num_fluid_neighbors(self.z[l], I)
+                    self.z[l][I] = (self.r[l][I] + self.neighbor_sum(self.z[l], I)) / multiplier
 
     @ti.kernel
     def recenter(self, r: ti.template()):  # so that the mean value of r is 0
         self.r_mean[None] = 0.0
         for I in ti.grouped(r):
-            self.r_mean[None] += r[I] / self.num_entries
+            if self.cell_types[I] == level_set_utils.FLUID:
+                self.r_mean[None] += r[I] / self.num_entries
         for I in ti.grouped(r):
-            r[I] -= self.r_mean[None]
+            if self.cell_types[I] == level_set_utils.FLUID:
+                r[I] -= self.r_mean[None]
 
     def apply_preconditioner(self):
         self.z[0].fill(0)
@@ -290,12 +314,20 @@ class MGPCG:
 
 class MGPCG_2(MGPCG):
 
-    def __init__(self, boundary_types, N, base_level=3, real=float):
-        super().__init__(boundary_types, N, dim=2, base_level=base_level, real=real)
+    def __init__(self, boundary_types, cell_types, N, base_level=3, real=float):
+        super().__init__(
+            boundary_types,
+            cell_types,
+            N,
+            dim=2,
+            base_level=base_level,
+            real=real,
+        )
 
         self.u_div = ti.field(float, shape=N)
         self.p = ti.field(float, shape=N)
         self.boundary_types = boundary_types
+        self.cell_types = cell_types
 
     @ti.kernel
     def apply_bc(self, u_horizontal: ti.template(), u_vertical: ti.template(), ux_bc: ti.template(), uy_bc: ti.template()):
@@ -306,27 +338,44 @@ class MGPCG_2(MGPCG):
         """
         u_dim, v_dim = u_horizontal.shape
         for i, j in u_horizontal:
+
+            # boundary conditions
             if i == 0 and self.boundary_types[0, 0] == 2:
                 u_horizontal[i, j] = ux_bc[0, j]
             if i == u_dim - 1 and self.boundary_types[0, 1] == 2:
                 u_horizontal[i, j] = ux_bc[1, j]
 
+            # inside judgment
+            if i < u_dim - 1 and self.cell_types[i + 1, j] == level_set_utils.SOLID:
+                u_horizontal[i, j] = 0
+            if i > 0 and self.cell_types[i - 1, j] == level_set_utils.SOLID:
+                u_horizontal[i, j] = 0
+
         u_dim, v_dim = u_vertical.shape
         for i, j in u_vertical:
+
+            # boundary conditions
             if j == 0 and self.boundary_types[1, 0] == 2:
                 u_vertical[i, j] = uy_bc[i, 0]
             if j == v_dim - 1 and self.boundary_types[1, 1] == 2:
                 u_vertical[i, j] = uy_bc[i, 1]
 
+            # inside judgment
+            if j < v_dim - 1 and self.cell_types[i, j + 1] == level_set_utils.SOLID:
+                u_vertical[i, j] = 0
+            if j > 0 and self.cell_types[i, j - 1] == level_set_utils.SOLID:
+                u_vertical[i, j] = 0
+
     @ti.kernel
     def divergence(self, u_horizontal: ti.template(), u_vertical: ti.template()):
         u_dim, v_dim = self.u_div.shape
         for i, j in self.u_div:
-            vl = sample(u_horizontal, i, j)
-            vr = sample(u_horizontal, i + 1, j)
-            vb = sample(u_vertical, i, j)
-            vt = sample(u_vertical, i, j + 1)
-            self.u_div[i, j] = vr - vl + vt - vb
+            if self.cell_types[i, j] == level_set_utils.FLUID:
+                vl = sample(u_horizontal, i, j)
+                vr = sample(u_horizontal, i + 1, j)
+                vb = sample(u_vertical, i, j)
+                vt = sample(u_vertical, i, j + 1)
+                self.u_div[i, j] = vr - vl + vt - vb
 
     @ti.kernel
     def subtract_grad_p(self, u_horizontal: ti.template(), u_vertical: ti.template()):
@@ -335,30 +384,49 @@ class MGPCG_2(MGPCG):
         Different Interface:
         1. fluid-fluid: u = u - grad(p)
         2. fluid-solid: u = solid_velocity
-        3. solid-fluid: u = u - grad(p), but p_boundary = 0.
+        3. fluid-air: u = u - grad(p), but p_boundary = 0.
         """
 
         u_dim, v_dim = self.p.shape
         for i, j in u_horizontal:
             pr = sample(self.p, i, j)
             pl = sample(self.p, i - 1, j)
-            if i - 1 < 0:
+
+            # boundary conditions: FLUID-AIR
+            if i - 1 < 0 and self.boundary_types[0, 0] == 1:
                 pl = 0
-            if i >= u_dim:
+            if i >= u_dim and self.boundary_types[0, 1] == 1:
                 pr = 0
+
+            # inside judgment: FLUID-AIR
+            if i < u_dim - 1 and self.cell_types[i + 1, j] == level_set_utils.AIR:
+                pr = 0
+            if i > 0 and self.cell_types[i - 1, j] == level_set_utils.AIR:
+                pl = 0
+
             u_horizontal[i, j] -= pr - pl
+
         for i, j in u_vertical:
             pt = sample(self.p, i, j)
             pb = sample(self.p, i, j - 1)
-            if j - 1 < 0:
+
+            # boundary conditions: FLUID-AIR
+            if j - 1 < 0 and self.boundary_types[1, 0] == 1:
                 pb = 0
-            if j >= v_dim:
+            if j >= v_dim and self.boundary_types[1, 1] == 1:
                 pt = 0
+
+            # inside judgment: FLUID-AIR
+            if j < v_dim - 1 and self.cell_types[i, j + 1] == level_set_utils.AIR:
+                pt = 0
+            if j > 0 and self.cell_types[i, j - 1] == level_set_utils.AIR:
+                pb = 0
+
             u_vertical[i, j] -= pt - pb
 
     def solve_pressure_MGPCG(self, verbose):
         self.init(self.u_div, -1)
-        self.solve(max_iters=400, verbose=verbose, tol=1.0e-12)
+        self.solve(max_iters=400, verbose=verbose, tol=1.0e-10)
         self.get_result(self.p)
 
     def Poisson(self, u_horizontal, u_vertical, u_bc, verbose=False):
@@ -370,137 +438,26 @@ class MGPCG_2(MGPCG):
         self.apply_bc(u_horizontal, u_vertical, u_bc.data[0], u_bc.data[1])
         self.divergence(u_horizontal, u_vertical)
         self.solve_pressure_MGPCG(verbose=verbose)
+        # self.solve_pressure_MGPCG(verbose=True)
         self.subtract_grad_p(u_horizontal, u_vertical)
         self.apply_bc(u_horizontal, u_vertical, u_bc.data[0], u_bc.data[1])
 
 
-# ! some modify for the grad version
-# ! In theory, the grad version should be more accurate.
-# ! However, the grad version is not stable in the current implementation.
-# ! The grad version is not used in the final implementation.
-# class MGPCG_2_grad(MGPCG):
-#     def __init__(self, boundary_types, N, base_level=3, real=float):
-#         super().__init__(boundary_types, N, dim=2, base_level=base_level, real=real)
-
-#         self.p_div = ti.field(float, shape=N)
-#         self.y = ti.field(float, shape=N)
-#         self.boundary_types = boundary_types
-
-#     @ti.kernel
-#     def apply_bc_grad_and_clear(
-#         self,
-#         u_horizontal: ti.template(),
-#         u_vertical: ti.template(),
-#         u_x: ti.template(),
-#         u_y: ti.template(),
-#     ):
-#         # 2: Neumann  1: Dirichlet
-#         u_dim, v_dim = u_horizontal.shape
-#         for i, j in u_horizontal:
-#             u_x.grad[i, j] = 0
-#             if i == 0 and self.boundary_types[0, 0] == 2:
-#                 u_x.grad[i, j] = u_horizontal.grad[i, j]
-#                 u_horizontal.grad[i, j] = 0
-#             if i == u_dim - 1 and self.boundary_types[0, 1] == 2:
-#                 u_x.grad[i, j] = u_horizontal.grad[i, j]
-#                 u_horizontal.grad[i, j] = 0
-
-#         u_dim, v_dim = u_vertical.shape
-#         for i, j in u_vertical:
-#             u_x.grad[i, j] = 0
-#             if j == 0 and self.boundary_types[1, 0] == 2:
-#                 u_y.grad[i, j] = u_vertical.grad[i, j]
-#                 u_vertical.grad[i, j] = 0
-#             if j == v_dim - 1 and self.boundary_types[1, 1] == 2:
-#                 u_y.grad[i, j] = u_vertical.grad[i, j]
-#                 u_vertical.grad[i, j] = 0
-
-#     @ti.kernel
-#     def apply_bc_grad(
-#         self,
-#         u_horizontal: ti.template(),
-#         u_vertical: ti.template(),
-#         ux_bc: ti.template(),
-#         uy_bc: ti.template(),
-#     ):
-#         # 2: Neumann  1: Dirichlet
-#         u_dim, v_dim = u_horizontal.shape
-#         for i, j in u_horizontal:
-#             if i == 0 and self.boundary_types[0, 0] == 2:
-#                 ux_bc.grad[0, j] += u_horizontal.grad[i, j]
-#             if i == u_dim - 1 and self.boundary_types[0, 1] == 2:
-#                 ux_bc.grad[1, j] += u_horizontal.grad[i, j]
-
-#         u_dim, v_dim = u_vertical.shape
-#         for i, j in u_vertical:
-#             if j == 0 and self.boundary_types[1, 0] == 2:
-#                 uy_bc.grad[i, 0] += u_vertical.grad[i, j]
-#             if j == v_dim - 1 and self.boundary_types[1, 1] == 2:
-#                 uy_bc.grad[i, 1] += u_vertical.grad[i, j]
-
-#     @ti.kernel
-#     def divergence_grad(self, u_horizontal: ti.template(), u_vertical: ti.template()):
-#         u_dim, v_dim = self.p_div.shape
-#         for i, j in self.p_div:
-#             vl = sample_grad(u_horizontal, i, j)
-#             vr = sample_grad(u_horizontal, i + 1, j)
-#             vb = sample_grad(u_vertical, i, j)
-#             vt = sample_grad(u_vertical, i, j + 1)
-#             self.p_div[i, j] = vr - vl + vt - vb
-
-#     @ti.kernel
-#     def subtract_y_grad(
-#         self,
-#         u_horizontal: ti.template(),
-#         u_vertical: ti.template(),
-#         u_x: ti.template(),
-#         u_y: ti.template(),
-#     ):
-#         """
-#         bc_grad will be transferred to u.grad in apply_bc_grad.
-#         """
-#         u_dim, v_dim = self.y.shape
-#         for i, j in u_horizontal:
-#             pr = sample(self.y, i, j)
-#             pl = sample(self.y, i - 1, j)
-#             if i - 1 < 0:
-#                 pl = 0
-#             if i >= u_dim:
-#                 pr = 0
-#             u_x.grad[i, j] += u_horizontal.grad[i, j] - (pr - pl)
-#         for i, j in u_vertical:
-#             pt = sample(self.y, i, j)
-#             pb = sample(self.y, i, j - 1)
-#             if j - 1 < 0:
-#                 pb = 0
-#             if j >= v_dim:
-#                 pt = 0
-#             u_y.grad[i, j] += u_vertical.grad[i, j] - (pt - pb)
-
-#     def solve_pressure_MGPCG_grad(self, verbose):
-#         self.init(self.p_div, -1)
-#         self.solve(max_iters=400, verbose=verbose, tol=1.0e-12)
-#         self.get_result(self.y)
-
-#     def Poisson_grad(self, u_prime_x, u_prime_y, u_x, u_y, u_bc, verbose=False):
-#         """
-#         Forward: u -> u*
-#         Backward: u*.grad -> u.grad
-#         """
-#         self.apply_bc_grad_and_clear(u_prime_x, u_prime_y, u_x, u_y)
-#         self.divergence_grad(u_prime_x, u_prime_y)
-#         self.solve_pressure_MGPCG_grad(verbose=verbose)
-#         self.subtract_y_grad(u_prime_x, u_prime_y, u_x, u_y)
-#         self.apply_bc_grad(u_x, u_y, u_bc.data[0], u_bc.data[1])
-
-
 class MGPCG_2_grad(MGPCG):
-    def __init__(self, boundary_types, N, base_level=3, real=float):
-        super().__init__(boundary_types, N, dim=2, base_level=base_level, real=real)
+    def __init__(self, boundary_types, cell_types, N, base_level=3, real=float):
+        super().__init__(
+            boundary_types,
+            cell_types,
+            N,
+            dim=2,
+            base_level=base_level,
+            real=real,
+        )
 
         self.p_div = ti.field(float, shape=N)
         self.y = ti.field(float, shape=N)
         self.boundary_types = boundary_types
+        self.cell_types = cell_types
 
     @ti.kernel
     def apply_bc_grad(self, u_horizontal: ti.template(), u_vertical: ti.template(), ux_bc: ti.template(), uy_bc: ti.template()):
@@ -580,8 +537,15 @@ class MGPCG_2_grad(MGPCG):
 
 class MGPCG_3(MGPCG):
 
-    def __init__(self, boundary_types, N, base_level=3, real=float):
-        super().__init__(boundary_types, N, dim=3, base_level=base_level, real=real)
+    def __init__(self, boundary_types, cell_types, N, base_level=3, real=float):
+        super().__init__(
+            boundary_types,
+            cell_types,
+            N,
+            dim=3,
+            base_level=base_level,
+            real=real,
+        )
 
         self.u_div = ti.field(float, shape=N)
         self.p = ti.field(float, shape=N)

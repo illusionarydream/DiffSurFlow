@@ -28,7 +28,9 @@ def plot_velocity_field(velocity_field, show_quiver=True, save_fig=False, file_p
 
     velocity_magnitude = np.linalg.norm(velocity_field, axis=-1)
 
-    fig, ax = plt.subplots(figsize=(12, 10))
+    fig_width = velocity_field.shape[1] / 32
+    fig_height = velocity_field.shape[0] / 32
+    fig, ax = plt.subplots(figsize=(fig_width + 1, fig_height + 1))
     cax = ax.imshow(velocity_magnitude, cmap="jet", origin="lower")
 
     cbar = fig.colorbar(cax, ax=ax, label="Velocity Magnitude")
@@ -46,9 +48,19 @@ def plot_velocity_field(velocity_field, show_quiver=True, save_fig=False, file_p
         Y, X = np.mgrid[0 : velocity_field.shape[0] : step, 0 : velocity_field.shape[1] : step]
         U = velocity_field[::step, ::step, 0]
         V = velocity_field[::step, ::step, 1]
-        max_magnitude = np.max(np.linalg.norm(np.stack([U, V], axis=-1), axis=-1))
-        scale = max_magnitude * 20 if max_magnitude > 0 else 1
-        ax.quiver(X, Y, U, V, color="white", scale=scale)
+
+        # 箭头长度归一化（防止箭头太长）
+        magnitude = np.linalg.norm(np.stack([U, V], axis=-1), axis=-1)
+        max_magnitude = np.max(magnitude)
+
+        # 设置最大箭头长度（单位长度内最多这么长）
+        max_arrow_length = 5.0  # 上限
+        normalized_scale = max_magnitude / max_arrow_length if max_magnitude > 0 else 1
+
+        # 调整箭头的粗细
+        arrow_width = 0.003  # 越小越细
+
+        ax.quiver(X, Y, U, V, color="white", scale=normalized_scale, width=arrow_width, scale_units="xy")
 
     def format_velocity(x, y):
         ix, iy = int(x), int(y)

@@ -79,9 +79,9 @@ def load_smoke_from_image(qf, img_path):
 
 
 @ti.kernel
-def zero_vel_func(vf: ti.template()):
+def constant_vel_func(vf: ti.template(), value: ti.template()):
     for i, j in vf:
-        vf[i, j] = ti.Vector([0.0, 0.0])
+        vf[i, j] = value
 
 
 @ti.kernel

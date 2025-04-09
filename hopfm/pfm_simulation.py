@@ -97,7 +97,10 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_bc.init_constant()
 
             # * set initial grid velocity field
-            init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
+            init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.2, 0.0]))
+
+            # * set initial level set
+            self.pfm_dyn.level_set.init()
         else:
             print("[LOAD] Load the initial state from checkpoint")
             assert False, "Not supported yet"

@@ -12,6 +12,7 @@ from io_utils import *
 from pfm_particle import PfmParticle
 from pfm_grid import PfmGrid
 from intp import GridInterpolator
+from level_set import NeuralLevelSet
 
 
 @ti.data_oriented
@@ -59,13 +60,36 @@ class PfmDynamics:
         # Grid interpolation
         self.grid_intp = GridInterpolator(dim=self.dim, intp_order=3)
 
+        # Level set
+        self.level_set = NeuralLevelSet(
+            dim=self.dim,
+            res=self.res,
+            dx=self.dx,
+            needs_grad=self.use_gradient_descent,
+        )
+
         # Solver setup
         boundary_types = ti.Matrix([[2, 1], [2, 2]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
         if self.dim == 2:
-            self.solver = MGPCG_2(boundary_types=boundary_types, N=self.res, base_level=3)
-            self.grad_solver = MGPCG_2_grad(boundary_types=boundary_types, N=self.res, base_level=3)
+            self.solver = MGPCG_2(
+                boundary_types=boundary_types,
+                cell_types=self.level_set.cell_type,
+                N=self.res,
+                base_level=3,
+            )
+            self.grad_solver = MGPCG_2_grad(
+                boundary_types=boundary_types,
+                cell_types=self.level_set.cell_type,
+                N=self.res,
+                base_level=3,
+            )
         elif self.dim == 3:
-            self.solver = MGPCG_3(boundary_types=boundary_types, N=[self.res[0], self.res[1], self.res_z], base_level=3)
+            self.solver = MGPCG_3(
+                boundary_types=boundary_types,
+                cell_types=self.level_set.cell_type,
+                N=[self.res[0], self.res[1], self.res_z],
+                base_level=3,
+            )
 
         # Velocity storage
         self.grid_init_u = ti.Vector.field(self.dim, float, shape=self.res)  # velocity for initialization
