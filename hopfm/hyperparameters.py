@@ -12,8 +12,8 @@ config = {
     "res": [256, 256],
     # "res": [256, 64],
     "total_steps": 200,
-    "reinit_every": 4,
-    "reinit_every_grad_m": 2,
+    "reinit_every": 10,
+    "reinit_every_grad_m": 4,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,
@@ -32,7 +32,7 @@ config = {
     #
     # Time and Visualization Settings
     "use_visualization": True,
-    "visualize_every": 10,
+    "visualize_every": 5,
     "use_save_particles": False,
     "use_save_grid": True,
     "use_save_vorticity": False,
@@ -47,9 +47,9 @@ config = {
     "total_frames": 5000,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": True,
+    "use_gradient_descent": False,
     "N_iters": 40,
-    "learning_rate": 3e-1,
+    "learning_rate": 1e-1,
     "use_visualize_grad": False,
     "use_visualize_loss": True,
     "use_visualize_grad_debug": False,

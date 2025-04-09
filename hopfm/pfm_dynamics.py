@@ -69,6 +69,7 @@ class PfmDynamics:
 
         # Velocity storage
         self.grid_init_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.use_gradient_descent)
+        self.grid_init_w = ti.field(float, shape=self.res, needs_grad=self.use_gradient_descent)
         self.grid_u = ti.Vector.field(self.dim, float, shape=self.res)  # velocity for visualization
         self.grid_w = ti.field(float, shape=self.res)  # vorticity for visualization
 
@@ -793,37 +794,32 @@ class PfmDynamics:
     ################## BACKWARD VERSION ####################
     ########################################################
 
-    @ti.kernel
     def clear_temporary_grad(self):
-        for I in ti.grouped(self.pfm_grid.mac_psi.data[0].grad):
-            self.pfm_grid.mac_u.data[0].grad[I] = 0.0
-            self.pfm_grid.mac_uafterforce.data[0].grad[I] = 0.0
-            self.pfm_grid.mac_umid.data[0].grad[I] = 0.0
-            self.pfm_grid.mac_uprime.data[0].grad[I] = 0.0
-            self.pfm_grid.mac_umidprime.data[0].grad[I] = 0.0
-            self.pfm_grid.mac_psi.data[0].grad[I] = 0.0
-            self.pfm_grid.mac_psi_full.data[0].grad[I] = 0.0
-            self.pfm_grid.mac_T.data[0].grad[I] = 0.0
+        self.pfm_grid.mac_u.data[0].grad.fill(0)
+        self.pfm_grid.mac_uafterforce.data[0].grad.fill(0)
+        self.pfm_grid.mac_umid.data[0].grad.fill(0)
+        self.pfm_grid.mac_uprime.data[0].grad.fill(0)
+        self.pfm_grid.mac_umidprime.data[0].grad.fill(0)
+        self.pfm_grid.mac_psi.data[0].grad.fill(0)
+        self.pfm_grid.mac_psi_full.data[0].grad.fill(0)
+        self.pfm_grid.mac_T.data[0].grad.fill(0)
 
-        for I in ti.grouped(self.pfm_grid.mac_psi.data[1].grad):
-            self.pfm_grid.mac_u.data[1].grad[I] = 0.0
-            self.pfm_grid.mac_uafterforce.data[1].grad[I] = 0.0
-            self.pfm_grid.mac_umid.data[1].grad[I] = 0.0
-            self.pfm_grid.mac_uprime.data[1].grad[I] = 0.0
-            self.pfm_grid.mac_umidprime.data[1].grad[I] = 0.0
-            self.pfm_grid.mac_psi.data[1].grad[I] = 0.0
-            self.pfm_grid.mac_psi_full.data[1].grad[I] = 0.0
-            self.pfm_grid.mac_T.data[1].grad[I] = 0.0
+        self.pfm_grid.mac_u.data[1].grad.fill(0)
+        self.pfm_grid.mac_uafterforce.data[1].grad.fill(0)
+        self.pfm_grid.mac_umid.data[1].grad.fill(0)
+        self.pfm_grid.mac_uprime.data[1].grad.fill(0)
+        self.pfm_grid.mac_umidprime.data[1].grad.fill(0)
+        self.pfm_grid.mac_psi.data[1].grad.fill(0)
+        self.pfm_grid.mac_psi_full.data[1].grad.fill(0)
+        self.pfm_grid.mac_T.data[1].grad.fill(0)
 
-        for i in self.pfm_particle.m:
-            self.pfm_particle.m.grad[i] = ti.Vector.zero(float, self.dim)
-            self.pfm_particle.grad_m.grad[i] = ti.Matrix.zero(float, self.dim, self.dim)
-            self.pfm_particle.T_ac.grad[i] = ti.Matrix.zero(float, self.dim, self.dim)
+        self.pfm_particle.m.grad.fill(0)
+        self.pfm_particle.grad_m.grad.fill(0)
+        self.pfm_particle.T_ac.grad.fill(0)
 
-    @ti.kernel
     def clear_constant_grad(self):
-        for I in ti.grouped(self.grid_init_u.grad):
-            self.grid_init_u.grad[I] = ti.Vector.zero(float, self.dim)
+        self.grid_init_u.grad.fill(0)
+        self.grid_init_w.grad.fill(0)
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map_grad(self, t: int, tS: int):

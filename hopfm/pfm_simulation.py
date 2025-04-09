@@ -100,13 +100,19 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_bc.init_constant()
 
             # * set initial grid velocity field
-            init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
+            # init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
 
             # * set the initial wind velocity field
-            self.pfm_dyn.pfm_wind.init_control_params()
-            # self.pfm_dyn.pfm_wind.init_control_params("logs/wind-256x256-param/checkpoints/control_params_39.npz")
+            # self.pfm_dyn.pfm_wind.init_control_params()
+            self.pfm_dyn.pfm_wind.init_control_params("logs/wind-256x256-2sphere-move-4vort/checkpoints/control_params_15.npz")
+            # get_central_vector(
+            #     self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
+            #     self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
+            #     self.pfm_dyn.grid_init_u,
+            # )
+            # curl(self.pfm_dyn.grid_init_u, self.pfm_dyn.grid_init_w, self.pfm_dyn.dx)
 
-            # * initialize smoke
+            # * initialize smokeo
             self.pfm_dyn.pfm_smoke.init(self.pfm_dyn.pfm_grid.ctr_X)
 
         else:
@@ -122,6 +128,23 @@ class Simulator:
         #     self.pfm_dyn.pfm_grid.ctr_X,
         #     self.pfm_dyn.pfm_grid.mac_bc,
         # )
+        # get_central_vector(
+        #     self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
+        #     self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
+        #     self.pfm_dyn.grid_init_u,
+        # )
+        # curl(self.pfm_dyn.grid_init_u, self.pfm_dyn.grid_init_w, self.pfm_dyn.dx)
+        init_func.zero_vel_func(self.pfm_dyn.grid_init_u)
+        init_func.leapfrog_vel_func(
+            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.pfm_grid.ctr_X,
+            self.pfm_dyn.pfm_wind.vorticity_control,
+        )
+        split_central_vector(
+            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
+            self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
+        )
 
         # * Initialize the grid phase
         copy_to(self.pfm_dyn.pfm_wind.mac_ugoal.data[0], self.pfm_dyn.pfm_grid.mac_u.data[0])
@@ -231,12 +254,40 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_u.data[1],
             u_bc=self.pfm_dyn.pfm_grid.mac_bc,
         )
+
         # mac_u.grad -> mac_ugoal.grad
         copy_to.grad(self.pfm_dyn.pfm_wind.mac_ugoal.data[0], self.pfm_dyn.pfm_grid.mac_u.data[0])
         copy_to.grad(self.pfm_dyn.pfm_wind.mac_ugoal.data[1], self.pfm_dyn.pfm_grid.mac_u.data[1])
+
+        # mac_ugoal.grad -> grid_init_u.grad
+        split_central_vector.grad(
+            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
+            self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
+        )
+
+        # grid_init_u.grad -> vorticity_control.grad
+        init_func.leapfrog_vel_func.grad(
+            self.pfm_dyn.grid_init_u,
+            self.pfm_dyn.pfm_grid.ctr_X,
+            self.pfm_dyn.pfm_wind.vorticity_control,
+        )
         # mac_ugoal.grad -> potential_u.grad
         # self.pfm_dyn.pfm_wind.init_goal_wind_grad(
         #     self.pfm_dyn.pfm_grid.mac_bc,
+        # )
+
+        # grid_init_w.grad -> grid_init_u.grad
+        # curl.grad(
+        #     self.pfm_dyn.grid_init_u,
+        #     self.pfm_dyn.grid_init_w,
+        #     self.pfm_dyn.dx,
+        # )
+        # grid_init_u.grad -> mac_ugoal.grad
+        # get_central_vector.grad(
+        #     self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
+        #     self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
+        #     self.pfm_dyn.grid_init_u,
         # )
 
         if self.backward_verbose:
@@ -587,16 +638,24 @@ class Simulator:
         #     self.pfm_dyn.target_smoke,
         #     self.total_steps,
         # )
-        # MSE loss = smoke MSE + smoke mass center penalty + parameter L2 penalty
+        # MSE loss = smoke MSE + smoke mass center penalty + parameter L2 penalty + ugoal penalty
         self.loss_func.compute_loss(
+            # smoke loss
+            self.pfm_dyn.pfm_smoke.init_smoke,
             self.pfm_dyn.pfm_smoke.smoke,
             self.pfm_dyn.pfm_smoke.target_smoke,
+            # smoke mass center penalty
             self.pfm_dyn.pfm_grid.ctr_X,
+            # parameter L2 penalty
             self.pfm_dyn.pfm_wind.get_parameter(),
+            # ugoal penalty
             self.pfm_dyn.pfm_wind.mac_ugoal.data[0],
             self.pfm_dyn.pfm_wind.mac_ugoal.data[1],
+            # ugoal vorticity penalty
+            self.pfm_dyn.grid_init_w,
             self.total_steps,
             verbose=verbose,
+            save_path=self.lossdir,
         )
 
         self.loss_list[iter] = self.loss_func.loss[None]

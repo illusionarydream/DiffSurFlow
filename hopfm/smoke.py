@@ -44,8 +44,8 @@ class Smoke:
         init_func.two_sphere_func(
             self.init_smoke,
             ctr_X,
-            center1=ti.Vector([0.3, 0.3]),
-            center2=ti.Vector([0.3, 0.7]),
+            center1=ti.Vector([0.4, 0.3]),
+            center2=ti.Vector([0.4, 0.7]),
             radius=0.05,
         )  # set as a sphere
         # init_func.ellipse_func(
@@ -81,7 +81,7 @@ class Smoke:
             ctr_X,
             center1=ti.Vector([0.6, 0.3]),
             center2=ti.Vector([0.6, 0.7]),
-            radius=0.05,
+            radius=0.06,
         )
 
     @ti.kernel

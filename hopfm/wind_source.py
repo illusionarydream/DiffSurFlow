@@ -37,6 +37,9 @@ class Wind:
         self.wind_mask = ti.Vector.field(self.dim, float, shape=self.res)
         self.mac_umask = MacField(self.dim, self.res, float, float)
 
+        # vortcity control
+        self.vorticity_control = ti.field(float, shape=(16,), needs_grad=self.needs_grad)
+
         # position code
         self.pos_code = ti.field(float, shape=self.batch_shape + (self.pos_code_len,))
 
@@ -47,20 +50,27 @@ class Wind:
         self.potential_u.grad.fill(0.0)
         self.mac_ugoal.data[0].grad.fill(0.0)
         self.mac_ugoal.data[1].grad.fill(0.0)
+        self.vorticity_control.grad.fill(0.0)
 
     def get_shape(self):
         # if apply controller
         # return self.controller.get_shape()
 
         # if apply mac_ugoal
-        return [self.mac_ugoal.data[0].shape, self.mac_ugoal.data[1].shape]
+        # return [self.mac_ugoal.data[0].shape, self.mac_ugoal.data[1].shape]
+
+        # if apply vorticity control
+        return [self.vorticity_control.shape]
 
     def get_parameter(self):
         # if apply controller
         # return self.controller.get_parameter()
 
         # if apply mac_ugoal
-        return [self.mac_ugoal.data[0], self.mac_ugoal.data[1]]
+        # return [self.mac_ugoal.data[0], self.mac_ugoal.data[1]]
+
+        # if apply vorticity control
+        return [self.vorticity_control]
 
     # * initialize control parameters
     def init_control_params(self, ckpt_path=None):
@@ -71,8 +81,32 @@ class Wind:
         # self.position_embedding()
 
         # if directly apply mac_ugoal
-        self.mac_ugoal.data[0].fill(0.0)
-        self.mac_ugoal.data[1].fill(0.0)
+        # if ckpt_path is not None:
+        #     self.load_ckpts(ckpt_path)
+        # else:
+        #     self.mac_ugoal.data[0].fill(0.0)
+        #     self.mac_ugoal.data[1].fill(0.0)
+
+        # if apply vorticity control
+        if ckpt_path is not None:
+            self.load_ckpts(ckpt_path)
+        else:
+            self.vorticity_control[0] = 0.25  # c1
+            self.vorticity_control[1] = 0.25
+            self.vorticity_control[2] = 0.25  # c2
+            self.vorticity_control[3] = 0.75
+            self.vorticity_control[4] = 0.75  # c3
+            self.vorticity_control[5] = 0.25
+            self.vorticity_control[6] = 0.75  # c4
+            self.vorticity_control[7] = 0.75
+            self.vorticity_control[8] = 0.5  # w1
+            self.vorticity_control[9] = -0.5  # w2
+            self.vorticity_control[10] = 0.5  # w3
+            self.vorticity_control[11] = -0.5  # w4
+            self.vorticity_control[12] = -3.22
+            self.vorticity_control[13] = -3.22
+            self.vorticity_control[14] = -3.22
+            self.vorticity_control[15] = -3.22
 
     @ti.kernel
     def position_embedding(self):
@@ -196,7 +230,34 @@ class Wind:
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
-        self.controller.load_ckpt(ckpt_path)
+        # if apply controller
+        # self.controller.load_ckpt(ckpt_path)
+
+        # if apply mac_ugoal
+        # ckpt = np.load(ckpt_path)
+        # self.mac_ugoal.data[0].from_numpy(ckpt["mac_ugoal_0"])
+        # self.mac_ugoal.data[1].from_numpy(ckpt["mac_ugoal_1"])
+
+        # if apply vorticity control
+        ckpt = np.load(ckpt_path)
+        self.vorticity_control.from_numpy(ckpt["vorticity_control"])
+        print("Wind source loaded from ", ckpt_path)
 
     def save_ckpts(self, ckpt_path):
-        self.controller.save_ckpt(ckpt_path)
+        # if apply controller
+        # self.controller.save_ckpt(ckpt_path)
+
+        # if apply mac_ugoal
+        # ckpt = {
+        #     "mac_ugoal_0": self.mac_ugoal.data[0].to_numpy(),
+        #     "mac_ugoal_1": self.mac_ugoal.data[1].to_numpy(),
+        # }
+        # np.savez(ckpt_path, **ckpt)
+        # print("Wind source saved to ", ckpt_path)
+
+        # if apply vorticity control
+        ckpt = {
+            "vorticity_control": self.vorticity_control.to_numpy(),
+        }
+        np.savez(ckpt_path, **ckpt)
+        print("Wind source saved to ", ckpt_path)

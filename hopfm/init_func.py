@@ -85,37 +85,32 @@ def zero_vel_func(vf: ti.template()):
 
 
 @ti.kernel
-def leapfrog_vel_func(vf: ti.template(), pf: ti.template()):
-    c1 = ti.Vector([0.25, 0.62])
-    c2 = ti.Vector([0.25, 0.38])
-    c3 = ti.Vector([0.25, 0.74])
-    c4 = ti.Vector([0.25, 0.26])
-    cs = [c1, c2, c3, c4]
-    w1 = -0.5
-    w2 = 0.5
-    w3 = -0.5
-    w4 = 0.5
+def leapfrog_vel_func(vf: ti.template(), pf: ti.template(), control: ti.template()):
     for i, j in vf:
-        # c1
-        p = pf[i, j] - c1
-        r = ti.sqrt(p.x * p.x + p.y * p.y)
-        addition = angular_vel_func(r, 0.02, -0.01) * w1 * ti.Vector([-p.y, p.x])
-        vf[i, j] = addition
-        # c2
-        p = pf[i, j] - c2
-        r = ti.sqrt(p.x * p.x + p.y * p.y)
-        addition = angular_vel_func(r, 0.02, -0.01) * w2 * ti.Vector([-p.y, p.x])
-        vf[i, j] += addition
-        # c3
-        p = pf[i, j] - c3
-        r = ti.sqrt(p.x * p.x + p.y * p.y)
-        addition = angular_vel_func(r, 0.02, -0.01) * w3 * ti.Vector([-p.y, p.x])
-        vf[i, j] += addition
-        # c4
-        p = pf[i, j] - c4
-        r = ti.sqrt(p.x * p.x + p.y * p.y)
-        addition = angular_vel_func(r, 0.02, -0.01) * w4 * ti.Vector([-p.y, p.x])
-        vf[i, j] += addition
+        # transform control to vector
+        cs = [
+            ti.Vector([control[0], control[1]]),
+            ti.Vector([control[2], control[3]]),
+            ti.Vector([control[4], control[5]]),
+            ti.Vector([control[6], control[7]]),
+        ]
+        ws = [
+            control[8],
+            control[9],
+            control[10],
+            control[11],
+        ]
+        ds = [
+            ti.exp(control[12]),
+            ti.exp(control[13]),
+            ti.exp(control[14]),
+            ti.exp(control[15]),
+        ]
+        for k in ti.static(range(4)):
+            p = pf[i, j] - cs[k]
+            r = ti.sqrt(p.x * p.x + p.y * p.y)
+            addition = angular_vel_func(r, ds[k], -0.01) * ws[k] * ti.Vector([-p.y, p.x])
+            vf[i, j] += addition
 
 
 @ti.kernel
