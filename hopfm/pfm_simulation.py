@@ -115,6 +115,7 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_u.data[0],
             self.pfm_dyn.pfm_grid.mac_u.data[1],
         )
+        # self.pfm_dyn.pfm_grid.mac_u.load_ckpts("logs/wind-256x256-Karman-3/checkpoints/mac_velocity_200.npy.npz")
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
 
@@ -279,8 +280,11 @@ class Simulator:
 
         # output the checkpoint: mac velocity
         if self.use_save_ckpt:
-            self.pfm_dyn.pfm_grid.mac_bc.save_ckpts(
-                os.path.join(self.ckptdir, "control_params_" + str(frame_idx) + ".npy"),
+            # self.pfm_dyn.pfm_grid.mac_bc.save_ckpts(
+            #     os.path.join(self.ckptdir, "control_params_" + str(frame_idx) + ".npy"),
+            # )
+            self.pfm_dyn.pfm_grid.mac_u.save_ckpts(
+                os.path.join(self.ckptdir, "mac_velocity_" + str(frame_idx) + ".npy"),
             )
 
         if self.use_gradient_descent:

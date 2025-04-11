@@ -197,7 +197,7 @@ class MGPCG:
             if self.cell_types[I] == level_set_utils.FLUID:
                 self.r_mean[None] += r[I] / self.num_entries
         for I in ti.grouped(r):
-            if self.cell_types[I] == level_set_utils.FLUID:
+            if self.cell_types[I] == levMGPCGel_set_utils.FLUID:
                 r[I] -= self.r_mean[None]
 
     def apply_preconditioner(self):

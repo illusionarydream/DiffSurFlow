@@ -11,7 +11,7 @@ config = {
     # "res": [1024, 256],
     "res": [512, 128],
     # "res": [256, 64],
-    "total_steps": 1200,
+    "total_steps": 1000,
     "reinit_every": 10,
     "reinit_every_grad_m": 4,
     "use_midpoint_vel": True,
@@ -19,7 +19,7 @@ config = {
     "use_grad_T": False,
     "use_CFL": False,
     "CFL": 1.0,
-    "fixed_dt": 0.02,
+    "fixed_dt": 0.01,
     "forward_verbose": False,
     #
     # Particle and Grid Initialization Hyperparameters

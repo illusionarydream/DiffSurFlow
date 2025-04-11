@@ -64,7 +64,7 @@ class NeuralLevelSet:
     def init(self):
         # self.init_constant_phi(1)
         self.init_sphere_phi(
-            ti.Vector([0.8, 0.5]),
+            ti.Vector([0.5, 0.5]),
             0.1,
         )
         self.init_cell_type()
