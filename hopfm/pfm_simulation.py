@@ -100,7 +100,7 @@ class Simulator:
             init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.2, 0.0]))
 
             # * set initial level set
-            self.pfm_dyn.level_set.init()
+            self.pfm_dyn.level_set.init(self.pfm_dyn.pfm_grid.mac_bc)
         else:
             print("[LOAD] Load the initial state from checkpoint")
             assert False, "Not supported yet"
@@ -122,7 +122,8 @@ class Simulator:
         self.pfm_dyn.solver.Poisson(
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-            u_bc=self.pfm_dyn.pfm_grid.mac_bc,
+            u_alpha=self.pfm_dyn.level_set.mac_alpha,
+            u_solid=self.pfm_dyn.level_set.mac_usolid,
         )  # get mac_umidprime
         get_central_vector(
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],

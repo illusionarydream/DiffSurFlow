@@ -5,12 +5,12 @@ import numpy as np
 # TODO: only support 2D case now
 @ti.data_oriented
 class MacBC:
-    def __init__(self, dim, res, real, _type, need_grad=False):
+    def __init__(self, dim, res, real, _type, needs_grad=False):
         self.dim = dim
         self.res = res
         self.real = real
         self._type = _type
-        self.needs_grad = need_grad
+        self.needs_grad = needs_grad
         self.reset()
 
         # * control parameters

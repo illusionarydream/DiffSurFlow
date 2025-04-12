@@ -3,12 +3,14 @@ import taichi as ti
 # import taichi_glsl as ts
 
 import level_set_utils
+from mac_field import MacField
 
 # from utils import *
 from priority_queue import PriorityQueue
 
 from functools import reduce
 import numpy as np
+import math
 
 
 @ti.data_oriented
@@ -19,23 +21,74 @@ class NeuralLevelSet:
         dim,
         res,
         dx,
+        boundary_types,
         real=float,
+        base_level=3,
         needs_grad=False,
     ):
+        # ! now only 2D is supported
+        # ! the obstacle should be totally inside the grid
         self.dim = dim
         self.res = res
         self.dx = dx
         self.real = real
+        self.boundary_types = boundary_types
         self.needs_grad = needs_grad
+
+        # Multi-layer Grid support
+        self.n_mg_levels = int(math.log2(min(res))) - base_level + 1
 
         self.reset()
 
-    # base reset
+    # * Reset
     def reset(self):
-        self.phi = ti.field(dtype=self.real, shape=self.res, needs_grad=self.needs_grad)
-        self.cell_type = ti.field(dtype=ti.i32, shape=self.res)
+        """
+        Basic structure:
+        phi(i, j) ----- mac_ay(i, j) ----- phi(i+1, j)
+        |               |                  |
+        mac_ax(i, j) -- cell_type(i, j) -- mac_ax(i+1, j)
+        |               |                  |
+        phi(i, j+1) --- mac_ay(i, j+1) --- phi(i+1, j+1)
+        """
+        self.phi = ti.field(
+            dtype=self.real,
+            shape=tuple(_ + 1 for _ in self.res),
+            needs_grad=self.needs_grad,
+        )  # (res_x+1, res_y+1)
+        self.mac_usolid = MacField(
+            self.dim,
+            self.res,
+            self.real,
+            self.real,
+            needs_grad=self.needs_grad,
+        )
 
-    # initialization
+        # multi-layer grid support
+        self.cell_type = []
+        self.mac_alpha = []
+        self.mac_types = []
+        for i in range(self.n_mg_levels):
+            res = tuple(_ // (2**i) for _ in self.res)
+            self.cell_type.append(ti.field(dtype=ti.i32, shape=res))
+            self.mac_alpha.append(
+                MacField(
+                    self.dim,
+                    res,
+                    self.real,
+                    self.real,
+                    needs_grad=self.needs_grad,
+                )
+            )  # main needs_grad
+            self.mac_types.append(
+                MacField(
+                    self.dim,
+                    res,
+                    ti.i32,
+                    ti.i32,
+                )
+            )
+
+    # * Initialization
     @ti.kernel
     def init_sphere_phi(self, center: ti.template(), radius: ti.template()):
         """
@@ -50,24 +103,206 @@ class NeuralLevelSet:
             self.phi[I] = value
 
     @ti.kernel
+    def init_mac_type(self):
+        """
+        mac_types denotes the type of edge.
+        Fluid - Fluid: FLUID
+        One is Solid: SOLID
+        One is Empty: AIR
+        """
+        for I in ti.grouped(self.mac_types[0].data[0]):
+            x = self.phi[I]
+            y = self.phi[I + ti.Vector.unit(self.dim, 1)]
+            if x > 0 or y > 0:  # any of point is in fluid
+                self.mac_types[0].data[0][I] = level_set_utils.FLUID
+            else:
+                self.mac_types[0].data[0][I] = level_set_utils.SOLID
+
+            # boundary condition
+            if I[0] < 1:
+                self.mac_types[0].data[0][I] = self.boundary_types[0, 0]
+            if I[0] > self.res[0] - 1:
+                self.mac_types[0].data[0][I] = self.boundary_types[0, 1]
+
+        for I in ti.grouped(self.mac_types[0].data[1]):
+            x = self.phi[I]
+            y = self.phi[I + ti.Vector.unit(self.dim, 0)]
+            if x > 0 or y > 0:
+                self.mac_types[0].data[1][I] = level_set_utils.FLUID
+            else:
+                self.mac_types[0].data[1][I] = level_set_utils.SOLID
+
+            # boundary condition
+            if I[1] < 1:
+                self.mac_types[0].data[1][I] = self.boundary_types[1, 0]
+            if I[1] > self.res[1] - 1:
+                self.mac_types[0].data[1][I] = self.boundary_types[1, 1]
+
+        for l in ti.static(range(1, self.n_mg_levels)):
+            for I in ti.grouped(self.mac_types[l].data[0]):
+                son0, son1 = ti.Vector([I[0] * 2, I[1] * 2]), ti.Vector([I[0] * 2, I[1] * 2 + 1])
+                if self.mac_types[l - 1].data[0][son0] == level_set_utils.FLUID or self.mac_types[l - 1].data[0][son1] == level_set_utils.FLUID:
+                    self.mac_types[l].data[0][I] = level_set_utils.FLUID
+                elif self.mac_types[l - 1].data[0][son0] == level_set_utils.SOLID or self.mac_types[l - 1].data[0][son1] == level_set_utils.SOLID:
+                    self.mac_types[l].data[0][I] = level_set_utils.SOLID
+                else:
+                    self.mac_types[l].data[0][I] = level_set_utils.AIR
+
+            for I in ti.grouped(self.mac_types[l].data[1]):
+                son0, son1 = ti.Vector([I[0] * 2, I[1] * 2]), ti.Vector([I[0] * 2 + 1, I[1] * 2])
+                if self.mac_types[l - 1].data[1][son0] == level_set_utils.FLUID or self.mac_types[l - 1].data[1][son1] == level_set_utils.FLUID:
+                    self.mac_types[l].data[1][I] = level_set_utils.FLUID
+                elif self.mac_types[l - 1].data[1][son0] == level_set_utils.SOLID or self.mac_types[l - 1].data[1][son1] == level_set_utils.SOLID:
+                    self.mac_types[l].data[1][I] = level_set_utils.SOLID
+                else:
+                    self.mac_types[l].data[1][I] = level_set_utils.AIR
+
+    @ti.kernel
     def init_cell_type(self):
         """
-        positive phi is fluid
-        negative phi is solid
+        cell_type denotes the type of the cell.
+        cell_type = FLUID: 4/8 mac edges has one fluid
+        cell_type = SOLID: 4/8 mac edges has one solid
         """
-        for I in ti.grouped(self.cell_type):
-            if self.phi[I] > 0:
-                self.cell_type[I] = level_set_utils.FLUID  # outside
-            else:
-                self.cell_type[I] = level_set_utils.SOLID  # inside
+        for I in ti.grouped(self.cell_type[0]):
+            self.cell_type[0][I] = level_set_utils.SOLID  # inside
 
-    def init(self):
+            # outside
+            if (
+                self.mac_types[0].data[0][I] == level_set_utils.FLUID
+                or self.mac_types[0].data[1][I] == level_set_utils.FLUID
+                or self.mac_types[0].data[0][I[0] + 1, I[1]] == level_set_utils.FLUID
+                or self.mac_types[0].data[1][I[0], I[1] + 1] == level_set_utils.FLUID
+            ):
+                self.cell_type[0][I] = level_set_utils.FLUID
+
+        for l in ti.static(range(1, self.n_mg_levels)):
+            for I in ti.grouped(self.cell_type[l]):
+                self.cell_type[l][I] = level_set_utils.SOLID  # inside
+
+                # outside
+                if (
+                    self.mac_types[l].data[0][I] == level_set_utils.FLUID
+                    or self.mac_types[l].data[1][I] == level_set_utils.FLUID
+                    or self.mac_types[l].data[0][I[0] + 1, I[1]] == level_set_utils.FLUID
+                    or self.mac_types[l].data[1][I[0], I[1] + 1] == level_set_utils.FLUID
+                ):
+                    self.cell_type[l][I] = level_set_utils.FLUID
+
+    @ti.kernel
+    def init_mac_alpha(self):
+        """
+        mac_alpha denotes the fluid permeability of the edge.
+        mac_alpha = fluid / (fluid + solid)
+        """
+        for I in ti.grouped(self.mac_alpha[0].data[0]):
+            x = self.phi[I]
+            y = self.phi[I + ti.Vector.unit(self.dim, 1)]
+
+            if self.mac_types[0].data[0][I] == level_set_utils.SOLID:
+                self.mac_alpha[0].data[0][I] = 0
+            elif x > 0 and y > 0:
+                self.mac_alpha[0].data[0][I] = 1
+            elif x > 0 and y < 0:
+                self.mac_alpha[0].data[0][I] = x / (x - y)
+            elif x < 0 and y > 0:
+                self.mac_alpha[0].data[0][I] = y / (y - x)
+            else:
+                self.mac_alpha[0].data[0][I] = 0
+
+        for I in ti.grouped(self.mac_alpha[0].data[1]):
+            x = self.phi[I]
+            y = self.phi[I + ti.Vector.unit(self.dim, 0)]
+
+            if self.mac_types[0].data[1][I] == level_set_utils.SOLID:
+                self.mac_alpha[0].data[1][I] = 0
+            elif x > 0 and y > 0:
+                self.mac_alpha[0].data[1][I] = 1
+            elif x > 0 and y < 0:
+                self.mac_alpha[0].data[1][I] = x / (x - y)
+            elif x < 0 and y > 0:
+                self.mac_alpha[0].data[1][I] = y / (y - x)
+            else:
+                self.mac_alpha[0].data[1][I] = 0
+
+        for l in ti.static(range(1, self.n_mg_levels)):
+            for I in ti.grouped(self.mac_alpha[l].data[0]):
+                son0, son1 = ti.Vector([I[0] * 2, I[1] * 2]), ti.Vector([I[0] * 2, I[1] * 2 + 1])
+                self.mac_alpha[l].data[0][I] = 0.5 * (self.mac_alpha[l - 1].data[0][son0] + self.mac_alpha[l - 1].data[0][son1])
+
+            for I in ti.grouped(self.mac_alpha[l].data[1]):
+                son0, son1 = ti.Vector([I[0] * 2, I[1] * 2]), ti.Vector([I[0] * 2 + 1, I[1] * 2])
+                self.mac_alpha[l].data[1][I] = 0.5 * (self.mac_alpha[l - 1].data[1][son0] + self.mac_alpha[l - 1].data[1][son1])
+
+    @ti.kernel
+    def init_mac_usolid(self, ux_bc: ti.template(), uy_bc: ti.template()):
+        """
+        mac_usolid denotes the velocity of the solid boundary.
+        mac_usolid = 0
+        """
+        for I in ti.grouped(self.mac_usolid.data[0]):
+            if I[0] < 1 and self.boundary_types[0, 0] == level_set_utils.SOLID:
+                self.mac_usolid.data[0][I] = ux_bc[I]
+            if I[0] > self.res[0] - 1 and self.boundary_types[0, 1] == level_set_utils.SOLID:
+                self.mac_usolid.data[0][I] = ux_bc[I]
+
+        for I in ti.grouped(self.mac_usolid.data[1]):
+            if I[1] < 1 and self.boundary_types[1, 0] == level_set_utils.SOLID:
+                self.mac_usolid.data[1][I] = uy_bc[I]
+            if I[1] > self.res[1] - 1 and self.boundary_types[1, 1] == level_set_utils.SOLID:
+                self.mac_usolid.data[1][I] = uy_bc[I]
+
+    def init(self, mac_bc):
+        # phi init
         # self.init_constant_phi(1)
         self.init_sphere_phi(
             ti.Vector([0.5, 0.5]),
             0.1,
         )
+
+        # mac type init
+        self.init_mac_type()
+
+        # mac_alpha init
+        self.init_mac_alpha()
+
+        # cell type init
         self.init_cell_type()
+
+        # mac_usolid init
+        self.init_mac_usolid(mac_bc.data[0], mac_bc.data[1])
+
+        # ?debug
+        if False:
+            np.save(
+                "logs/alpha_0.npy",
+                {
+                    "alpha00": self.mac_alpha[0].data[0].to_numpy(),
+                    "alpha01": self.mac_alpha[0].data[1].to_numpy(),
+                    "alpha10": self.mac_alpha[1].data[0].to_numpy(),
+                    "alpha11": self.mac_alpha[1].data[1].to_numpy(),
+                    "alpha20": self.mac_alpha[2].data[0].to_numpy(),
+                    "alpha21": self.mac_alpha[2].data[1].to_numpy(),
+                    "alpha30": self.mac_alpha[3].data[0].to_numpy(),
+                    "alpha31": self.mac_alpha[3].data[1].to_numpy(),
+                    "type00": self.mac_types[0].data[0].to_numpy(),
+                    "type01": self.mac_types[0].data[1].to_numpy(),
+                    "type10": self.mac_types[1].data[0].to_numpy(),
+                    "type11": self.mac_types[1].data[1].to_numpy(),
+                    "type20": self.mac_types[2].data[0].to_numpy(),
+                    "type21": self.mac_types[2].data[1].to_numpy(),
+                    "type30": self.mac_types[3].data[0].to_numpy(),
+                    "type31": self.mac_types[3].data[1].to_numpy(),
+                    "cell00": self.cell_type[0].to_numpy(),
+                    "cell01": self.cell_type[1].to_numpy(),
+                    "cell10": self.cell_type[2].to_numpy(),
+                    "usolid0": self.mac_usolid.data[0].to_numpy(),
+                    "usolid1": self.mac_usolid.data[1].to_numpy(),
+                },
+            )
+            assert False, "debug"
+
+    # * Gradient
 
 
 @ti.data_oriented

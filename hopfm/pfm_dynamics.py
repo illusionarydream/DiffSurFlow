@@ -8,6 +8,7 @@ from tensor import *
 from taichi_utils import *
 from mgpcg import *
 from io_utils import *
+from level_set_utils import *
 
 from pfm_particle import PfmParticle
 from pfm_grid import PfmGrid
@@ -27,7 +28,7 @@ class PfmDynamics:
         self.pfm_grid = PfmGrid(
             dim=self.dim,
             res=self.res,
-            need_grad=self.use_gradient_descent,
+            needs_grad=self.use_gradient_descent,
         )
         self.dx = self.pfm_grid.dx
 
@@ -53,7 +54,7 @@ class PfmDynamics:
             dim=self.dim,
             num=self.particle_num,
             steps_shape=self.steps_shape,
-            need_grad=self.use_gradient_descent,
+            needs_grad=self.use_gradient_descent,
         )
 
         # * Intialize the auxiliary functions
@@ -61,31 +62,36 @@ class PfmDynamics:
         self.grid_intp = GridInterpolator(dim=self.dim, intp_order=3)
 
         # Level set
+        # AIR = Dirichlet, SOLID = Neumann
+        self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)
         self.level_set = NeuralLevelSet(
             dim=self.dim,
             res=self.res,
             dx=self.dx,
+            boundary_types=self.boundary_types,
+            base_level=3,
             needs_grad=self.use_gradient_descent,
         )
 
         # Solver setup
-        boundary_types = ti.Matrix([[2, 1], [2, 2]], ti.i32)  # 1 = Dirichlet, 2 = Neumann
         if self.dim == 2:
             self.solver = MGPCG_2(
-                boundary_types=boundary_types,
+                boundary_types=self.boundary_types,
+                mac_types=self.level_set.mac_types,
                 cell_types=self.level_set.cell_type,
                 N=self.res,
                 base_level=3,
             )
-            self.grad_solver = MGPCG_2_grad(
-                boundary_types=boundary_types,
-                cell_types=self.level_set.cell_type,
-                N=self.res,
-                base_level=3,
-            )
+            # self.grad_solver = MGPCG_2_grad(
+            # mac_types=self.level_set.mac_types,
+            #     cell_types=self.level_set.cell_type,
+            #     N=self.res,
+            #     base_level=3,
+            # )
         elif self.dim == 3:
             self.solver = MGPCG_3(
-                boundary_types=boundary_types,
+                boundary_types=self.boundary_types,
+                mac_types=self.level_set.mac_types,
                 cell_types=self.level_set.cell_type,
                 N=[self.res[0], self.res[1], self.res_z],
                 base_level=3,
@@ -664,7 +670,8 @@ class PfmDynamics:
             self.solver.Poisson(
                 self.pfm_grid.mac_umidprime.data[0],
                 self.pfm_grid.mac_umidprime.data[1],
-                u_bc=self.pfm_grid.mac_bc,
+                u_alpha=self.level_set.mac_alpha,
+                u_solid=self.level_set.mac_usolid,
             )
         # advect x, T_bc
         if Lflag:  # if long reinit, then use the const T_bc0 and const x0 because they are reset.
@@ -755,7 +762,8 @@ class PfmDynamics:
         self.solver.Poisson(
             self.pfm_grid.mac_uprime.data[0],
             self.pfm_grid.mac_uprime.data[1],
-            u_bc=self.pfm_grid.mac_bc,
+            u_alpha=self.level_set.mac_alpha,
+            u_solid=self.level_set.mac_usolid,
         )
 
     ########################################################

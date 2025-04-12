@@ -16,9 +16,9 @@ ckpt_path_ux = "logs/wind-256x256-tmp0/backward/mac_uprime_gradx_194.npy"
 ckpt_path_uy = "logs/wind-256x256-tmp0/backward/mac_uprime_grady_194.npy"
 
 # parameters
-mac_u = MacField(dim, res, float, float, need_grad=True)
-mac_uprime = MacField(dim, res, float, float, need_grad=True)
-mac_bc = MacBC(dim, res, float, float, need_grad=True)
+mac_u = MacField(dim, res, float, float, needs_grad=True)
+mac_uprime = MacField(dim, res, float, float, needs_grad=True)
+mac_bc = MacBC(dim, res, float, float, needs_grad=True)
 grid_u = ti.Vector.field(dim, dtype=ti.f32, shape=res)
 
 

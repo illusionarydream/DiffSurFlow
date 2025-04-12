@@ -7,11 +7,11 @@ from taichi_utils import *
 # TODO: only support 2D case now
 @ti.data_oriented
 class Smoke:
-    def __init__(self, dim, res, steps_shape, need_grad=False):
+    def __init__(self, dim, res, steps_shape, needs_grad=False):
         self.dim = dim
         self.res = res
         self.steps_shape = steps_shape
-        self.needs_grad = need_grad
+        self.needs_grad = needs_grad
         self.reset()
 
     def reset(self):

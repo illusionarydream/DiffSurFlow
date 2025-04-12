@@ -9,10 +9,10 @@ from controller import MLP, Cosine_Controller
 # TODO: only support 2D case now
 @ti.data_oriented
 class Wind:
-    def __init__(self, dim, res, boundary_types, need_grad=False):
+    def __init__(self, dim, res, boundary_types, needs_grad=False):
         self.dim = dim
         self.res = tuple(res)
-        self.needs_grad = need_grad
+        self.needs_grad = needs_grad
         self.pos_code_len = 16
         self.boundary_types = boundary_types
 
@@ -33,7 +33,7 @@ class Wind:
 
     # * auxiliary functions
     def reset(self):
-        self.mac_ugoal = MacField(self.dim, self.res, float, float, need_grad=self.needs_grad)
+        self.mac_ugoal = MacField(self.dim, self.res, float, float, needs_grad=self.needs_grad)
         self.wind_mask = ti.Vector.field(self.dim, float, shape=self.res)
         self.mac_umask = MacField(self.dim, self.res, float, float)
 
