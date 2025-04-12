@@ -7,7 +7,6 @@ from mac_field import MacField
 
 # from utils import *
 from priority_queue import PriorityQueue
-
 from functools import reduce
 import numpy as np
 import math
