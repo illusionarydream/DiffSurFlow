@@ -41,10 +41,13 @@ class PfmGrid:
 
         # velocity storage
         self.mac_u = MacField(dim, res, float, float, needs_grad=needs_grad)  # velocity
-        self.mac_uafterforce = MacField(dim, res, float, float, needs_grad=needs_grad)  # velocity after force
         self.mac_uprime = MacField(dim, res, float, float, needs_grad=needs_grad)  # velocity after solving Poisson
         self.mac_umid = MacField(dim, res, float, float, needs_grad=needs_grad)  # velocity after midpoint advection
         self.mac_umidprime = MacField(dim, res, float, float, needs_grad=needs_grad)  # velocity after midpoint advection and solving Poisson
+
+        # pressure storage: use for pressure projection gradient computation
+        self.mac_p = MacField(dim, res, float, float)
+        self.mac_pmid = MacField(dim, res, float, float)
 
         # boundary conditions
         self.mac_bc = MacBC(dim, res, float, float, needs_grad=needs_grad)

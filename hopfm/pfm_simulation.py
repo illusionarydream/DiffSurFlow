@@ -65,11 +65,11 @@ class Simulator:
         # backward optimization
         self.loss_list = np.zeros(self.N_iters)
         self.loss_func = LossFunc()
-        # self.optimizer = AdamOptimizer(
-        #     shape_list=self.pfm_dyn.pfm_wind.get_shape(),
-        #     lr=self.learning_rate,
-        #     beta1=0.5,
-        # )
+        self.optimizer = AdamOptimizer(
+            shape_list=self.pfm_dyn.level_set.get_shape(),
+            lr=self.learning_rate,
+            beta1=0.5,
+        )
         self.monitor = None
         if self.use_wandb:
             self.monitor = wandb.init(
@@ -83,13 +83,13 @@ class Simulator:
         self.target_size = [int(self.res[0] * self.target_height_size / self.res[1]), self.target_height_size]
 
         # * Initialize the scene
-        self.load_initial_state()
+        self.load_initial_state(1.0026315450668335)
 
     ############################
     ### Initialization Phase ###
     ############################
 
-    def load_initial_state(self):
+    def load_initial_state(self, k=1.0):
         print("[LOAD] Loading the initial state")
         if self.from_frame <= 0:
             print("[LOAD] Set the initial state")
@@ -100,7 +100,8 @@ class Simulator:
             init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.2, 0.0]))
 
             # * set initial level set
-            self.pfm_dyn.level_set.init(self.pfm_dyn.pfm_grid.mac_bc)
+            self.pfm_dyn.level_set.init_control_params(k=k)
+            # self.pfm_dyn.level_set.load_ckpts("logs/wind-256x256-Karman-0/checkpoints/ckpt_2.npz")
         else:
             print("[LOAD] Load the initial state from checkpoint")
             assert False, "Not supported yet"
@@ -109,21 +110,23 @@ class Simulator:
     @ti.ad.grad_replaced
     def init_scene(self):
         print("[INIT] Start initialization")
+        # * Initialize the levelset variables
+        self.pfm_dyn.level_set.init_levelset(self.pfm_dyn.pfm_grid.mac_bc)
+
         # * Initialize the grid phase
         split_central_vector(
             self.pfm_dyn.grid_init_u,
             self.pfm_dyn.pfm_grid.mac_u.data[0],
             self.pfm_dyn.pfm_grid.mac_u.data[1],
         )
-        # self.pfm_dyn.pfm_grid.mac_u.load_ckpts("logs/wind-256x256-Karman-3/checkpoints/mac_velocity_200.npy.npz")
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0])
         copy_to(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1])
-
         self.pfm_dyn.solver.Poisson(
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
             u_alpha=self.pfm_dyn.level_set.mac_alpha,
             u_solid=self.pfm_dyn.level_set.mac_usolid,
+            pressure=self.pfm_dyn.pfm_grid.mac_p,
         )  # get mac_umidprime
         get_central_vector(
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
@@ -179,7 +182,6 @@ class Simulator:
     def init_scene_grad(self, from_frame=0):
         if self.backward_verbose:
             print("[Backprop] Running initialization")
-        # * Optimize obstacle shape
         # recover temporary variables
         split_central_vector(
             self.pfm_dyn.grid_init_u,
@@ -191,7 +193,9 @@ class Simulator:
         self.pfm_dyn.solver.Poisson(
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-            u_bc=self.pfm_dyn.pfm_grid.mac_bc,
+            u_alpha=self.pfm_dyn.level_set.mac_alpha,
+            u_solid=self.pfm_dyn.level_set.mac_usolid,
+            pressure=self.pfm_dyn.pfm_grid.mac_p,
         )  # get mac_umidprime
 
         # m_a.grad -> mac_umidprime.grad
@@ -203,15 +207,32 @@ class Simulator:
             self.pfm_dyn.dx,
             -1,
         )
-
-        # mac_umidprime.grad -> mac_u.grad, mac_bc.grad
+        # mac_umidprime.grad -> mac_alpha
         self.pfm_dyn.grad_solver.Poisson_grad(
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
             self.pfm_dyn.pfm_grid.mac_u.data[0],
             self.pfm_dyn.pfm_grid.mac_u.data[1],
-            u_bc=self.pfm_dyn.pfm_grid.mac_bc,
+            u_alpha=self.pfm_dyn.level_set.mac_alpha,
+            u_solid=self.pfm_dyn.level_set.mac_usolid,
+            pressure=self.pfm_dyn.pfm_grid.mac_p,
         )
+        # mac_alpha -> phi -> radius
+        self.pfm_dyn.level_set.init_levelset_grad()
+
+        # ?debug
+        # np.save(
+        #     "logs/alpha_0.npy",
+        #     {
+        #         "alpha00": self.pfm_dyn.level_set.mac_alpha[0].data[0].grad.to_numpy(),
+        #         "alpha01": self.pfm_dyn.level_set.mac_alpha[0].data[1].grad.to_numpy(),
+        #         "mac_u0": self.pfm_dyn.pfm_grid.mac_umidprime.data[0].grad.to_numpy(),
+        #         "mac_u1": self.pfm_dyn.pfm_grid.mac_umidprime.data[1].grad.to_numpy(),
+        #         "w": self.pfm_dyn.grid_final_w.grad.to_numpy(),
+        #         "phi": self.pfm_dyn.level_set.phi.grad.to_numpy(),
+        #     },
+        # )
+        # assert False, "Debugging"
 
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
@@ -278,14 +299,20 @@ class Simulator:
                 os.path.join(self.griddir, f"grid_velocity_{frame_idx}.npy"),
                 {"u": u_numpy, "vort": w_numpy},
             )
+            np.save(
+                os.path.join(self.griddir, f"pressure_{frame_idx}.npy"),
+                {
+                    "p0": self.pfm_dyn.pfm_grid.mac_p.data[0].to_numpy(),
+                    "p1": self.pfm_dyn.pfm_grid.mac_p.data[1].to_numpy(),
+                    "pmid0": self.pfm_dyn.pfm_grid.mac_pmid.data[0].to_numpy(),
+                    "pmid1": self.pfm_dyn.pfm_grid.mac_pmid.data[1].to_numpy(),
+                },
+            )
 
         # output the checkpoint: mac velocity
         if self.use_save_ckpt:
-            # self.pfm_dyn.pfm_grid.mac_bc.save_ckpts(
-            #     os.path.join(self.ckptdir, "control_params_" + str(frame_idx) + ".npy"),
-            # )
-            self.pfm_dyn.pfm_grid.mac_u.save_ckpts(
-                os.path.join(self.ckptdir, "mac_velocity_" + str(frame_idx) + ".npy"),
+            self.pfm_dyn.level_set.save_ckpts(
+                os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
             )
 
         if self.use_gradient_descent:
@@ -337,27 +364,6 @@ class Simulator:
     def visualize_debug(self, i, iL, iS):
 
         if i % self.visualize_every == 0:
-            # grid_u <- u_grad_x, u_grad_y
-            get_central_vector(
-                self.pfm_dyn.pfm_grid.mac_uprime.data[0].grad,
-                self.pfm_dyn.pfm_grid.mac_uprime.data[1].grad,
-                self.pfm_dyn.grid_u,
-            )
-            uprime_numpy = self.pfm_dyn.grid_u.to_numpy()
-
-            get_central_vector(
-                self.pfm_dyn.pfm_grid.mac_u.data[0].grad,
-                self.pfm_dyn.pfm_grid.mac_u.data[1].grad,
-                self.pfm_dyn.grid_u,
-            )
-            u_numpy = self.pfm_dyn.grid_u.to_numpy()
-
-            # save grid_u
-            np.save(
-                os.path.join(self.backdir, f"mac_u_grad_{i}.npy"),
-                {"u_prime_grad": uprime_numpy, "u_grad": u_numpy},
-            )
-
             # save mac_uprime.data[0/1].grad
             np.save(
                 os.path.join(self.backdir, f"mac_uprime_gradx_{i}.npy"),
@@ -444,7 +450,7 @@ class Simulator:
         if self.use_visualize_grad_debug:
             self.visualize_debug(i, iL, iS)
 
-        # clear temporary variables grad
+        # clear variables grad
         self.pfm_dyn.clear_temporary_grad()
 
         end_time = time.time()
@@ -505,24 +511,35 @@ class Simulator:
         # clear the gradient of bc
         self.pfm_dyn.pfm_grid.mac_bc.clear_grad()
 
-        # clear the gradient of constant variable in pfm_dynamics
-        self.pfm_dyn.clear_constant_grad()
+        # clear the level set gradient
+        self.pfm_dyn.level_set.clear_grad()
 
-        # clear the gradient of temporary variables
+        # clear the temporary gradient of dynamics
         self.pfm_dyn.clear_temporary_grad()
 
+        # clear the constant gradient of dynamics
+        self.pfm_dyn.clear_constant_grad()
+
         # optimizer
-        # self.optimizer.zero_grad(self.pfm_dyn.pfm_wind.controller.get_parameter())
+        self.optimizer.zero_grad(self.pfm_dyn.level_set.get_parameter())
 
     def compute_loss(self, iter, verbose=False):
-        # * Compute loss
-        self.loss_func.reset()
-        # velocity loss
-        self.loss_func.compute_mac_u_MSE(
+        # * compute final vorticity
+        get_central_vector(
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.grid_final_u,
         )
-        # self.loss_func.compute_loss()
+        curl(self.pfm_dyn.grid_final_u, self.pfm_dyn.grid_final_w, self.pfm_dyn.dx)
+
+        # * Compute loss
+        self.loss_func.reset()
+        self.loss_func.compute_loss(
+            self.pfm_dyn.grid_final_w,
+            self.pfm_dyn.level_set.get_parameter(),
+            verbose=verbose,
+            save_path=self.lossdir,
+        )
 
         self.loss_list[iter] = self.loss_func.loss[None]
         if self.use_visualize_loss and self.use_wandb:
@@ -552,7 +569,7 @@ class Simulator:
                     self.compute_loss(iter, verbose=True)
 
                 # * gradient descent
-                # self.optimizer.step(self.pfm_dyn.pfm_wind.get_parameter())
+                self.optimizer.step(self.pfm_dyn.level_set.get_parameter())
 
                 # * clear the gradient
                 self.clear_grad()
@@ -565,3 +582,15 @@ class Simulator:
             # Visualization
             if self.use_visualize_loss:
                 self.visualize_loss()
+
+    def grid_search(self):
+        k_list = np.linspace(0.95, 1.05, 20)
+
+        for idx, k in enumerate(k_list):
+            print(f"Running with k = {k}")
+            self.load_initial_state(k)
+            self.forward(iter=idx)
+            self.compute_loss(iter=idx, verbose=True)
+            print(f"Loss with k = {k}: {self.loss_func.loss[None]}")
+
+        self.visualize_loss()

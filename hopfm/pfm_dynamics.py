@@ -77,17 +77,18 @@ class PfmDynamics:
         if self.dim == 2:
             self.solver = MGPCG_2(
                 boundary_types=self.boundary_types,
-                mac_types=self.level_set.mac_types,
                 cell_types=self.level_set.cell_type,
+                mac_types=self.level_set.mac_types,
                 N=self.res,
                 base_level=3,
             )
-            # self.grad_solver = MGPCG_2_grad(
-            # mac_types=self.level_set.mac_types,
-            #     cell_types=self.level_set.cell_type,
-            #     N=self.res,
-            #     base_level=3,
-            # )
+            self.grad_solver = MGPCG_2_grad(
+                boundary_types=self.boundary_types,
+                cell_types=self.level_set.cell_type,
+                mac_types=self.level_set.mac_types,
+                N=self.res,
+                base_level=3,
+            )
         elif self.dim == 3:
             self.solver = MGPCG_3(
                 boundary_types=self.boundary_types,
@@ -99,6 +100,8 @@ class PfmDynamics:
 
         # Velocity storage
         self.grid_init_u = ti.Vector.field(self.dim, float, shape=self.res)  # velocity for initialization
+        self.grid_final_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.use_gradient_descent)  # velocity for optimization
+        self.grid_final_w = ti.field(float, shape=self.res, needs_grad=self.use_gradient_descent)  # vorticity for optimization
         self.grid_u = ti.Vector.field(self.dim, float, shape=self.res)  # velocity for visualization
         self.grid_w = ti.field(float, shape=self.res)  # vorticity for visualization
 
@@ -548,24 +551,6 @@ class PfmDynamics:
             if p2g_weight_y[I] > 0:
                 u_y.grad[I] /= p2g_weight_y[I] + eps
 
-    @ti.kernel
-    def add_wind_force(
-        self,
-        u_x: ti.template(),
-        u_y: ti.template(),
-        u_xprime: ti.template(),
-        u_yprime: ti.template(),
-        u_xgoal: ti.template(),
-        u_ygoal: ti.template(),
-        u_xmask: ti.template(),
-        u_ymask: ti.template(),
-    ):
-        for I in ti.grouped(u_x):
-            u_xprime[I] = (u_xgoal[I] - u_x[I]) * u_xmask[I] * self.k_wind + u_x[I]
-
-        for I in ti.grouped(u_y):
-            u_yprime[I] = (u_ygoal[I] - u_y[I]) * u_ymask[I] * self.k_wind + u_y[I]
-
     #######################################################
     ################## FORWARD VERSION ####################
     #######################################################
@@ -672,6 +657,7 @@ class PfmDynamics:
                 self.pfm_grid.mac_umidprime.data[1],
                 u_alpha=self.level_set.mac_alpha,
                 u_solid=self.level_set.mac_usolid,
+                pressure=self.pfm_grid.mac_pmid,
             )
         # advect x, T_bc
         if Lflag:  # if long reinit, then use the const T_bc0 and const x0 because they are reset.
@@ -752,18 +738,15 @@ class PfmDynamics:
             self.pfm_grid.mac_p2g_weight.data[1],
         )
 
-        # without wind force
-        copy_to(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uafterforce.data[0])
-        copy_to(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uafterforce.data[1])
-
         # Poisson
-        copy_to(self.pfm_grid.mac_uafterforce.data[0], self.pfm_grid.mac_uprime.data[0])
-        copy_to(self.pfm_grid.mac_uafterforce.data[1], self.pfm_grid.mac_uprime.data[1])
+        copy_to(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0])
+        copy_to(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1])
         self.solver.Poisson(
             self.pfm_grid.mac_uprime.data[0],
             self.pfm_grid.mac_uprime.data[1],
             u_alpha=self.level_set.mac_alpha,
             u_solid=self.level_set.mac_usolid,
+            pressure=self.pfm_grid.mac_p,
         )
 
     ########################################################
@@ -772,7 +755,6 @@ class PfmDynamics:
 
     def clear_temporary_grad(self):
         self.pfm_grid.mac_u.data[0].grad.fill(0)
-        self.pfm_grid.mac_uafterforce.data[0].grad.fill(0)
         self.pfm_grid.mac_umid.data[0].grad.fill(0)
         self.pfm_grid.mac_uprime.data[0].grad.fill(0)
         self.pfm_grid.mac_umidprime.data[0].grad.fill(0)
@@ -781,7 +763,6 @@ class PfmDynamics:
         self.pfm_grid.mac_T.data[0].grad.fill(0)
 
         self.pfm_grid.mac_u.data[1].grad.fill(0)
-        self.pfm_grid.mac_uafterforce.data[1].grad.fill(0)
         self.pfm_grid.mac_umid.data[1].grad.fill(0)
         self.pfm_grid.mac_uprime.data[1].grad.fill(0)
         self.pfm_grid.mac_umidprime.data[1].grad.fill(0)
@@ -794,8 +775,8 @@ class PfmDynamics:
         self.pfm_particle.T_ac.grad.fill(0)
 
     def clear_constant_grad(self):
-        self.grid_init_u.grad.fill(0)
-        self.grid_init_w.grad.fill(0)
+        self.grid_final_u.grad.fill(0)
+        self.grid_final_w.grad.fill(0)
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map_grad(self, t: int, tS: int):
@@ -882,7 +863,9 @@ class PfmDynamics:
                 self.pfm_grid.mac_umidprime.data[1],
                 self.pfm_grid.mac_umid.data[0],
                 self.pfm_grid.mac_umid.data[1],
-                self.pfm_grid.mac_bc,
+                u_alpha=self.level_set.mac_alpha,
+                u_solid=self.level_set.mac_usolid,
+                pressure=self.pfm_grid.mac_pmid,
             )
 
             self.advect_u.grad(
@@ -918,48 +901,18 @@ class PfmDynamics:
                 self.dx,
             )
 
-    # * MAIN FUNCTION: Advect Smoke
-    def advection_smoke_grad(self, dt: float, t: int):
-        # Advect the smoke density
-        self.advect_smoke.grad(
-            self.pfm_smoke.smoke,
-            self.pfm_grid.mac_psi_full.data[0],
-            self.pfm_grid.mac_psi_full.data[1],
-            self.dx,
-            t,
-        )
-        self.RK4_grid_X.grad(
-            self.pfm_grid.mac_psi_full.data[0],
-            self.pfm_grid.mac_X0.data[0],
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            dt,
-            self.dx,
-        )
-        self.RK4_grid_X.grad(
-            self.pfm_grid.mac_psi_full.data[1],
-            self.pfm_grid.mac_X0.data[1],
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            dt,
-            self.dx,
-        )
-
     # * MAIN FUNCTION: Particle2Grid
     def particle_to_grid_grad(self, t: int, tL: int, tS: int):
         # Poisson
         self.grad_solver.Poisson_grad(
             self.pfm_grid.mac_uprime.data[0],
             self.pfm_grid.mac_uprime.data[1],
-            self.pfm_grid.mac_uafterforce.data[0],
-            self.pfm_grid.mac_uafterforce.data[1],
-            self.pfm_grid.mac_bc,
+            self.pfm_grid.mac_u.data[0],
+            self.pfm_grid.mac_u.data[1],
+            u_alpha=self.level_set.mac_alpha,
+            u_solid=self.level_set.mac_usolid,
+            pressure=self.pfm_grid.mac_p,
         )
-
-        # without wind force
-        copy_to.grad(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uafterforce.data[0])
-        copy_to.grad(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uafterforce.data[1])
-
         self.P2G_normalize_grad(
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],

@@ -35,6 +35,7 @@ def main():
 
     # start simulation
     sim.run()
+    # sim.grid_search()
 
 
 if __name__ == "__main__":
