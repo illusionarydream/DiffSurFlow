@@ -190,6 +190,16 @@ def curl(vf: ti.template(), cf: ti.template(), dx: float):
         cf[i, j] = (vr.y - vl.y - vt.x + vb.x) / (2 * dx)
 
 
+@ti.kernel
+def curl_increment(vf: ti.template(), cf: ti.template(), dx: float):
+    for i, j in vf:
+        vl = sample(vf, i - 1, j)
+        vr = sample(vf, i + 1, j)
+        vb = sample(vf, i, j - 1)
+        vt = sample(vf, i, j + 1)
+        cf[i, j] += (vr.y - vl.y - vt.x + vb.x) / (2 * dx)
+
+
 # # # # ti and torch conversion # # # #
 
 

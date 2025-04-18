@@ -97,14 +97,13 @@ class MGPCG:
         """
         ret = ti.cast(0.0, self.real)
         i, j = I[0], I[1]
-        # No BC first
-        if ux_types[i, j] == level_set_utils.FLUID:
+        if ux_types[i, j] != level_set_utils.AIR:
             ret += ux_alpha[i, j] * sample(x, i - 1, j)
-        if ux_types[i + 1, j] == level_set_utils.FLUID:
+        if ux_types[i + 1, j] != level_set_utils.AIR:
             ret += ux_alpha[i + 1, j] * sample(x, i + 1, j)
-        if uy_types[i, j] == level_set_utils.FLUID:
+        if uy_types[i, j] != level_set_utils.AIR:
             ret += uy_alpha[i, j] * sample(x, i, j - 1)
-        if uy_types[i, j + 1] == level_set_utils.FLUID:
+        if uy_types[i, j + 1] != level_set_utils.AIR:
             ret += uy_alpha[i, j + 1] * sample(x, i, j + 1)
         return ret
 
@@ -384,8 +383,21 @@ class MGPCG_2(MGPCG):
         self.cell_types = cell_types
         self.mac_types = mac_types  # multi-level
 
+    @ti.func
+    def interp_solid_and_fluid(self, u_fluid, u_solid, alpha):
+        """
+        Interpolate the velocity of solid and fluid.
+        """
+        return u_fluid * alpha + u_solid * (1 - alpha)
+
     @ti.kernel
-    def apply_bc(self, u_horizontal: ti.template(), u_vertical: ti.template(), ux_solid: ti.template(), uy_solid: ti.template()):
+    def apply_bc(
+        self,
+        u_horizontal: ti.template(),
+        u_vertical: ti.template(),
+        ux_solid: ti.template(),
+        uy_solid: ti.template(),
+    ):
         """
         Neumann boundary conditions:
         mac_types == SOLID => u = u_bc
@@ -397,13 +409,6 @@ class MGPCG_2(MGPCG):
         for I in ti.grouped(u_vertical):
             if self.mac_types[0].data[1][I] == level_set_utils.SOLID:
                 u_vertical[I] = uy_solid[I]
-
-    @ti.func
-    def interp_solid_and_fluid(self, u_fluid, u_solid, alpha):
-        """
-        Interpolate the velocity of solid and fluid.
-        """
-        return u_fluid * alpha + u_solid * (1 - alpha)
 
     @ti.kernel
     def divergence(
@@ -496,7 +501,7 @@ class MGPCG_2(MGPCG):
             u_alpha=u_alpha,
             max_iters=400,
             verbose=verbose,
-            tol=1.0e-10,
+            tol=1.0e-12,
         )
         self.get_result(self.p)
 
@@ -516,6 +521,17 @@ class MGPCG_2(MGPCG):
         self.solve_pressure_MGPCG(u_alpha, verbose=verbose)
         self.subtract_grad_p(u_horizontal, u_vertical, pressure.data[0], pressure.data[1])
         self.apply_bc(u_horizontal, u_vertical, u_solid.data[0], u_solid.data[1])
+
+        # ? debug
+        # np.save(
+        #     "logs/alpha_0.npy",
+        #     {
+        #         "u_div": self.u_div.to_numpy(),
+        #         "u_horizontal": u_horizontal.to_numpy(),
+        #         "u_vertical": u_vertical.to_numpy(),
+        #     },
+        # )
+        # assert False, "debugging MGPCG_2.py"
 
 
 class MGPCG_2_grad(MGPCG):
@@ -624,7 +640,7 @@ class MGPCG_2_grad(MGPCG):
 
     def solve_pressure_MGPCG_grad(self, u_alpha, verbose):
         self.init(self.p_div, -1)
-        self.solve(u_alpha, max_iters=400, verbose=verbose, tol=1.0e-10)
+        self.solve(u_alpha, max_iters=400, verbose=verbose, tol=1.0e-12)
         self.get_result(self.y)
 
     def Poisson_grad(self, ux_prime, uy_prime, ux, uy, u_alpha, u_solid, pressure, verbose=False):

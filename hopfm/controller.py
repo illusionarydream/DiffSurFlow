@@ -331,7 +331,99 @@ class Cosine_Controller:
         print(f"Checkpoint saved to {ckpt_path}")
 
 
-if __name__ == "__main__":
+@ti.data_oriented
+class Polar_Controller:
+    def __init__(self, DOFs=8, needs_grad=True):
+        self.DOFs = DOFs
+        self.needs_grad = needs_grad
+
+        # set the control params.
+        self.reset()
+
+    def reset(self):
+        """
+        theta: [0, 2pi/DOFs, 4pi/DOFs, ..., 2pi]
+        control_params: [w0, w1, w2, ..., wDOFs]
+        """
+        self.control_params = ti.field(float, shape=(self.DOFs), needs_grad=self.needs_grad)
+
+    # * initialize weights
+    def init_weights(self):
+        self.control_params.fill(0.0)
+
+    def clear_grad(self):
+        self.control_params.grad.fill(0.0)
+
+    # * get phi
+    @ti.func
+    def sigmoid(self, x):
+        """
+        Sigmoid function
+        """
+        return 1.0 / (1.0 + ti.exp(-x))
+
+    @ti.func
+    def RBF(self, x, sigma):
+        """
+        RBF function
+        """
+        return ti.exp(-((x / sigma) ** 2))
+
+    @ti.func
+    def get_phi(self, theta: ti.template(), radius: ti.template()):
+        """
+        theta: interp position
+        Get the phi value at theta, apply RBF
+        """
+        value = radius - 0.1
+        for i in ti.static(range(self.DOFs)):
+            # enforce the w domain as [-0.025, 0.025]
+            w = self.sigmoid(self.control_params[i]) * 0.05 - 0.025
+            value += w * self.RBF(theta - 2 * i * np.pi / self.DOFs, 0.5)
+        return value
+
+    # * auxiliary functions
+    def get_shape(self):
+        """
+        Get the shape list of the MLP model.
+        """
+        shape_list = [
+            (self.DOFs),
+        ]
+
+        return shape_list
+
+    def get_parameter(self):
+        """
+        Get the parameters of the MLP model.
+        """
+        params = [
+            self.control_params,
+        ]
+
+        return params
+
+    # * load ckpt and save ckpt
+    def load_ckpt(self, ckpt_path):
+        """
+        Load the checkpoint from the given path.
+        """
+        ckpt = np.load(ckpt_path)
+        self.control_params.from_numpy(ckpt["control_params"])
+        print(f"Checkpoint loaded from {ckpt_path}")
+
+    def save_ckpt(self, ckpt_path):
+        """
+        Save the checkpoint to the given path.
+        """
+        np.savez(
+            ckpt_path,
+            control_params=self.control_params.to_numpy(),
+        )
+        print(f"Checkpoint saved to {ckpt_path}")
+
+
+def main_MLP():
     ti.init(arch=ti.cpu)
     np.random.seed(0)
     dim_list = [16, 32, 32, 2]
@@ -424,3 +516,7 @@ if __name__ == "__main__":
     # plt.show()
 
     # mlp.save_ckpt("mlp_ckpt.npz")
+
+
+if __name__ == "__main__":
+    main_MLP()

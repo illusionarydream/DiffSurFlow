@@ -91,10 +91,11 @@ class GridInterpolator:
         return result
 
     @ti.func
-    def interp_macu_2_grad(self, vf, p, dx, BL_x=0.5, BL_y=0.5):
+    def interp_macu_2_grad(self, vf, alpha, p, dx, BL_x=0.5, BL_y=0.5):
         u_dim, v_dim = vf.shape
 
-        u, v = p / dx
+        inv_dx = 1.0 / dx
+        u, v = p * inv_dx
         u = u - BL_x
         v = v - BL_y
 
@@ -134,16 +135,22 @@ class GridInterpolator:
         partial_x = 0.0
         partial_y = 0.0
         interped = 0.0
+        weight_sum = 0.0
+        # new_C = ti.Matrix.zero(float, 2, 2)
 
-        new_C = ti.Matrix.zero(float, 2, 2)
+        # get weight sum
+        # for i in ti.static(range(self.shape_min, self.shape_max)):
+        #     for j in ti.static(range(self.shape_min, self.shape_max)):
+        #         weight_sum += sample(alpha, iu + i, iv + j) * w_x[i] * w_y[j]
 
         # loop over 16 indices
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
                 value = sample(vf, iu + i, iv + j)
-                partial_x += 1.0 / dx * (value * dw_x[i] * w_y[j])
-                partial_y += 1.0 / dx * (value * w_x[i] * dw_y[j])
-                interped += value * w_x[i] * w_y[j]
+                partial_x += inv_dx * value * dw_x[i] * w_y[j]
+                partial_y += inv_dx * value * w_x[i] * dw_y[j]
+                interped += value * w_x[i] * w_y[j] * sample(alpha, iu + i, iv + j)
+                # interped += value * w_x[i] * w_y[j]
                 # dpos = ti.Vector([-x_p_x_i, -y_p_y_i])
                 # vector_value = ti.Vector([value, 0.0])
                 # if is_y:
@@ -153,7 +160,7 @@ class GridInterpolator:
         return interped, ti.Vector([partial_x, partial_y])
 
     @ti.func
-    def interp_P2G(self, vf, p, m, grad_m, w, dx, use_APIC, BL_x=0.5, BL_y=0.5, D_idx=0):
+    def interp_P2G(self, vf, alpha, p, m, grad_m, w, dx, use_APIC, BL_x=0.5, BL_y=0.5, D_idx=0):
         """
         vf: velocity field, (u_dim, v_dim)
         p: particle position, (x, y)
@@ -184,6 +191,14 @@ class GridInterpolator:
             1.0 / 6.0 * (dt - 1.0) ** 3,
         ]
 
+        m_alpha = 0.0
+        # get m_alpha, interp the alpha value in the particle position
+        for i in ti.static(range(self.shape_min, self.shape_max)):
+            for j in ti.static(range(self.shape_min, self.shape_max)):
+                ii, jj = int(iu + i + eps), int(iv + j + eps)
+                if 0 <= ii < u_dim and 0 <= jj < v_dim:
+                    m_alpha += alpha[ii, jj] * w_x[i] * w_y[j]
+
         # loop over 16 indices
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
@@ -195,9 +210,15 @@ class GridInterpolator:
 
                     w[ii, jj] += weight
                     if use_APIC:
-                        vf[ii, jj] += (m[D_idx] + delta) * weight
+                        vf[ii, jj] += (m[D_idx] + delta) * weight * m_alpha
                     else:
-                        vf[ii, jj] += (m[D_idx]) * weight
+                        vf[ii, jj] += (m[D_idx]) * weight * m_alpha
+
+                    # w[ii, jj] += weight
+                    # if use_APIC:
+                    #     vf[ii, jj] += (m[D_idx] + delta) * weight
+                    # else:
+                    #     vf[ii, jj] += (m[D_idx]) * weight
 
     @ti.func
     def interp_ctr_with_time(self, ctr_X, p, dx, output_i, output_j, time_step, BL_x=0.5, BL_y=0.5):
@@ -372,9 +393,9 @@ class GridInterpolator:
     #     return interped
 
     @ti.func
-    def interp_u_MAC_grad(self, u_x, u_y, p, dx):
-        u_x_p, grad_u_x_p = self.interp_macu_2_grad(u_x, p, dx, BL_x=0.0, BL_y=0.5)
-        u_y_p, grad_u_y_p = self.interp_macu_2_grad(u_y, p, dx, BL_x=0.5, BL_y=0.0)
+    def interp_u_MAC_grad(self, u_x, u_y, alpha_x, alpha_y, p, dx):
+        u_x_p, grad_u_x_p = self.interp_macu_2_grad(u_x, alpha_x, p, dx, BL_x=0.0, BL_y=0.5)
+        u_y_p, grad_u_y_p = self.interp_macu_2_grad(u_y, alpha_y, p, dx, BL_x=0.5, BL_y=0.0)
         return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p])
 
     # @ti.func

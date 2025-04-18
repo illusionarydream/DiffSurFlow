@@ -140,7 +140,14 @@ class PfmDynamics:
     ):
 
         for i in ti.ndrange(particles_init_imp.shape[1]):
-            particles_init_imp[tL + 1, i], _ = self.grid_intp.interp_u_MAC_grad(u_x, u_y, particles_pos_const[i], dx)
+            particles_init_imp[tL + 1, i], _ = self.grid_intp.interp_u_MAC_grad(
+                u_x,
+                u_y,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                particles_pos_const[i],
+                dx,
+            )
 
     @ti.kernel
     def init_particles_imp_grad_m(
@@ -154,7 +161,14 @@ class PfmDynamics:
         tS: int,
     ):
         for i in ti.ndrange(particles_pos.shape[1]):
-            _, C[tS + 1, i] = self.grid_intp.interp_u_MAC_grad(u_x, u_y, particles_pos[t, i], dx)  # value, gradient
+            _, C[tS + 1, i] = self.grid_intp.interp_u_MAC_grad(
+                u_x,
+                u_y,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                particles_pos[t, i],
+                dx,
+            )  # value, gradient
 
     @ti.kernel
     def init_particles_imp_grad_m_at_long_reinit(
@@ -168,7 +182,14 @@ class PfmDynamics:
         tS: int,
     ):
         for i in particles_pos_const:
-            _, C[tS + 1, i] = self.grid_intp.interp_u_MAC_grad(u_x, u_y, particles_pos_const[i], dx)
+            _, C[tS + 1, i] = self.grid_intp.interp_u_MAC_grad(
+                u_x,
+                u_y,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                particles_pos_const[i],
+                dx,
+            )
 
     @ti.kernel
     def calc_max_speed(self):
@@ -219,28 +240,56 @@ class PfmDynamics:
         for i, j in psi_x_out:
             neg_dt = -1 * dt  # travel back in time
             # first
-            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x_in[i, j], dx)
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x_in[i, j],
+                dx,
+            )
             # u1, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x_in[i, j], dx)
             dT_x_dt1 = grad_u_at_psi @ T_x_in[i, j]  # time derivative of T
             # prepare second
             psi_x1 = psi_x_in[i, j] + 0.5 * neg_dt * u1  # advance 0.5 steps
             T_x1 = T_x_in[i, j] + 0.5 * neg_dt * dT_x_dt1
             # second
-            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x1, dx)
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x1,
+                dx,
+            )
             # u2, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x1, dx)
             dT_x_dt2 = grad_u_at_psi @ T_x1  # time derivative of T
             # prepare third
             psi_x2 = psi_x_in[i, j] + 0.5 * neg_dt * u2  # advance 0.5 again
             T_x2 = T_x_in[i, j] + 0.5 * neg_dt * dT_x_dt2
             # third
-            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x2, dx)
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x2,
+                dx,
+            )
             # u3, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x2, dx)
             dT_x_dt3 = grad_u_at_psi @ T_x2  # time derivative of T
             # prepare fourth
             psi_x3 = psi_x_in[i, j] + 1.0 * neg_dt * u3
             T_x3 = T_x_in[i, j] + 1.0 * neg_dt * dT_x_dt3  # advance 1.0
             # fourth
-            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x3, dx)
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x3,
+                dx,
+            )
             # u4, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x3, dx)
             dT_x_dt4 = grad_u_at_psi @ T_x3  # time derivative of T
             # final advance
@@ -261,22 +310,50 @@ class PfmDynamics:
         for i, j in psi_x_out:
             neg_dt = -1 * dt  # travel back in time
             # first
-            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x_in[i, j], dx)
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x_in[i, j],
+                dx,
+            )
             # u1, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x_in[i, j], dx)
             # prepare second
             psi_x1 = psi_x_in[i, j] + 0.5 * neg_dt * u1  # advance 0.5 steps
             # second
-            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x1, dx)
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x1,
+                dx,
+            )
             # u2, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x1, dx)
             # prepare third
             psi_x2 = psi_x_in[i, j] + 0.5 * neg_dt * u2  # advance 0.5 again
             # third
-            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x2, dx)
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x2,
+                dx,
+            )
             # u3, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x2, dx)
             # prepare fourth
             psi_x3 = psi_x_in[i, j] + 1.0 * neg_dt * u3
             # fourth
-            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x3, dx)
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x3,
+                dx,
+            )
             # u4, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x3, dx)
             # final advance
             psi_x_out[i, j] = psi_x_in[i, j] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
@@ -296,25 +373,53 @@ class PfmDynamics:
         # advance the particles psi and T using RK4 method.
         for i in ti.ndrange(psi.shape[1]):
             # first
-            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi[t, i], dx)
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi[t, i],
+                dx,
+            )
             dTdt1 = T[t, i] @ grad_u_at_psi
             # prepare second
             psi1 = psi[t, i] + 0.5 * dt * u1  # advance 0.5 steps
             T1 = T[t, i] - 0.5 * dt * dTdt1
             # second
-            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi1, dx)
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi1,
+                dx,
+            )
             dTdt2 = T1 @ grad_u_at_psi
             # prepare third
             psi_x2 = psi[t, i] + 0.5 * dt * u2  # advance 0.5 again
             T2 = T[t, i] - 0.5 * dt * dTdt2
             # third
-            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x2, dx)
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x2,
+                dx,
+            )
             dTdt3 = T2 @ grad_u_at_psi
             # prepare fourth
             psi_x3 = psi[t, i] + 1.0 * dt * u3
             T3 = T[t, i] - 1.0 * dt * dTdt3  # advance 1.0
             # fourth
-            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x3, dx)
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x3,
+                dx,
+            )
             dTdt4 = T3 @ grad_u_at_psi
             # final advance
             if advect_psi:
@@ -338,25 +443,53 @@ class PfmDynamics:
         # advance the particles psi and T using RK4 method.
         for i in psi_in:
             # first
-            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_in[i], dx)
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_in[i],
+                dx,
+            )
             dTdt1 = T_in[i] @ grad_u_at_psi
             # prepare second
             psi1 = psi_in[i] + 0.5 * dt * u1  # advance 0.5 steps
             T1 = T_in[i] - 0.5 * dt * dTdt1
             # second
-            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi1, dx)
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi1,
+                dx,
+            )
             dTdt2 = T1 @ grad_u_at_psi
             # prepare third
             psi_x2 = psi_in[i] + 0.5 * dt * u2  # advance 0.5 again
             T2 = T_in[i] - 0.5 * dt * dTdt2
             # third
-            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x2, dx)
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x2,
+                dx,
+            )
             dTdt3 = T2 @ grad_u_at_psi
             # prepare fourth
             psi_x3 = psi_in[i] + 1.0 * dt * u3
             T3 = T_in[i] - 1.0 * dt * dTdt3  # advance 1.0
             # fourth
-            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x3, dx)
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x3,
+                dx,
+            )
             dTdt4 = T3 @ grad_u_at_psi
             # final advance
             if advect_psi:
@@ -379,25 +512,53 @@ class PfmDynamics:
         # advance the particles psi and T using RK4 method.
         for i in ti.ndrange(psi.shape[1]):
             # first
-            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi[t, i], dx)
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi[t, i],
+                dx,
+            )
             dTdt1 = T_in[i] @ grad_u_at_psi
             # prepare second
             psi1 = psi[t, i] + 0.5 * dt * u1  # advance 0.5 steps
             T1 = T_in[i] - 0.5 * dt * dTdt1
             # second
-            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi1, dx)
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi1,
+                dx,
+            )
             dTdt2 = T1 @ grad_u_at_psi
             # prepare third
             psi_x2 = psi[t, i] + 0.5 * dt * u2  # advance 0.5 again
             T2 = T_in[i] - 0.5 * dt * dTdt2
             # third
-            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x2, dx)
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x2,
+                dx,
+            )
             dTdt3 = T2 @ grad_u_at_psi
             # prepare fourth
             psi_x3 = psi[t, i] + 1.0 * dt * u3
             T3 = T_in[i] - 1.0 * dt * dTdt3  # advance 1.0
             # fourth
-            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x3, dx)
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x3,
+                dx,
+            )
             dTdt4 = T3 @ grad_u_at_psi
             # final advance
             if advect_psi:
@@ -408,12 +569,26 @@ class PfmDynamics:
     def update_grid_grad_u(self, grad_u_x: ti.template(), grad_u_y: ti.template(), u_x0: ti.template(), u_y0: ti.template(), dx: float):
         for i, j in grad_u_x:
             x = ti.Vector([i, j + 0.5]) * dx  # same position as u_x
-            u, grad_u = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, x, dx)
+            u, grad_u = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                x,
+                dx,
+            )
             grad_u_x[i, j] = grad_u
 
         for i, j in grad_u_y:
             x = ti.Vector([i + 0.5, j]) * dx  # same position as u_y
-            u, grad_u = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, x, dx)
+            u, grad_u = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                x,
+                dx,
+            )
             grad_u_y[i, j] = grad_u
 
     @ti.kernel
@@ -438,18 +613,27 @@ class PfmDynamics:
         # horizontal velocity
         for i, j in u_x1:
             # u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x[i, j], dx)
-            u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x[i, j], dx)
+            u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_x[i, j],
+                dx,
+            )
             u_x1[i, j] = T_x[i, j].dot(u_at_psi)
         # vertical velocity
         for i, j in u_y1:
             # u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_y[i, j], dx)
-            u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_y[i, j], dx)
+            u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                self.level_set.mac_alpha[0].data[0],
+                self.level_set.mac_alpha[0].data[1],
+                psi_y[i, j],
+                dx,
+            )
             u_y1[i, j] = T_y[i, j].dot(u_at_psi)
-
-            # ?debug
-            # if i == 0 and j <= 5 and ti.abs(u_y1[i, j]) < 0.1:
-            # if i == 0 and j <= 5:
-            # print("u: ", u_y1[i, j], "u_at_psi: ", u_at_psi, "u_y0: ", u_y0[i, j])
 
     @ti.kernel
     def advect_smoke(
@@ -460,6 +644,7 @@ class PfmDynamics:
         dx: float,
         t: int,
     ):
+        # ! temporay no-use.
         # horizontal velocity
         for i, j in ti.ndrange(smoke.shape[1], smoke.shape[2]):
             psi_c = 0.25 * (psi_x[i, j] + psi_x[i + 1, j] + psi_y[i, j] + psi_y[i, j + 1])
@@ -514,9 +699,33 @@ class PfmDynamics:
         """
         for i in m:
             # horizontal impulse
-            self.grid_intp.interp_P2G(u_x, x[t, i], m[i], grad_m[i], p2g_weight_x, dx, self.use_APIC, 0.0, 0.5, 0)
+            self.grid_intp.interp_P2G(
+                u_x,
+                self.level_set.mac_alpha[0].data[0],
+                x[t, i],
+                m[i],
+                grad_m[i],
+                p2g_weight_x,
+                dx,
+                self.use_APIC,
+                0.0,
+                0.5,
+                0,
+            )
             # vertical impulse
-            self.grid_intp.interp_P2G(u_y, x[t, i], m[i], grad_m[i], p2g_weight_y, dx, self.use_APIC, 0.5, 0.0, 1)
+            self.grid_intp.interp_P2G(
+                u_y,
+                self.level_set.mac_alpha[0].data[1],
+                x[t, i],
+                m[i],
+                grad_m[i],
+                p2g_weight_y,
+                dx,
+                self.use_APIC,
+                0.5,
+                0.0,
+                1,
+            )
 
     @ti.kernel
     def P2G_normalize(self, u_x: ti.template(), u_y: ti.template(), p2g_weight_x: ti.template(), p2g_weight_y: ti.template()):
@@ -749,6 +958,25 @@ class PfmDynamics:
             pressure=self.pfm_grid.mac_p,
         )
 
+    # * MAIN FUNCTION: Intermediate Loss
+    def compute_intermediate_loss(self, loss_func: ti.template()):
+        # add to the final vorticity incrementally
+        # get_central_vector(
+        #     self.pfm_grid.mac_umidprime.data[0],
+        #     self.pfm_grid.mac_umidprime.data[1],
+        #     self.grid_final_u,
+        # )
+        # curl(self.grid_final_u, self.grid_final_w, self.dx)
+
+        loss_func.compute_U_MSE(
+            ux=self.pfm_grid.mac_umidprime.data[0],
+            uy=self.pfm_grid.mac_umidprime.data[1],
+            grid_w=self.grid_final_w,
+            ux_alpha=self.level_set.mac_alpha[0].data[0],
+            uy_alpha=self.level_set.mac_alpha[0].data[1],
+            cell_type=self.level_set.cell_type[0],
+        )
+
     ########################################################
     ################## BACKWARD VERSION ####################
     ########################################################
@@ -775,6 +1003,9 @@ class PfmDynamics:
         self.pfm_particle.T_ac.grad.fill(0)
 
     def clear_constant_grad(self):
+        self.grid_final_u.fill(0.0)
+        self.grid_final_w.fill(0.0)
+
         self.grid_final_u.grad.fill(0)
         self.grid_final_w.grad.fill(0)
 
@@ -936,3 +1167,25 @@ class PfmDynamics:
         self.update_particles_imp.grad(self.pfm_particle.m, self.pfm_particle.m_a, self.pfm_particle.T_ac, t, tL)
         # T_ac=T_ab@T_bc
         self.update_T.grad(self.pfm_particle.T_ac, self.pfm_particle.T_ab, self.pfm_particle.T_bc, t, tS)
+
+    # * MAIN FUNCTION: Intermediate Loss
+    def compute_intermediate_loss_grad(self, loss_func: ti.template()):
+        # loss -> grid_final_u.grad
+        loss_func.compute_U_MSE.grad(
+            ux=self.pfm_grid.mac_umidprime.data[0],
+            uy=self.pfm_grid.mac_umidprime.data[1],
+            grid_w=self.grid_final_w,
+            ux_alpha=self.level_set.mac_alpha[0].data[0],
+            uy_alpha=self.level_set.mac_alpha[0].data[1],
+            cell_type=self.level_set.cell_type[0],
+        )
+
+        # grid_final_w.grad -> grid_final_u.grad
+        # curl.grad(self.grid_final_u, self.grid_final_w, self.dx)
+
+        # grid_final_u.grad -> mac_umidprime.grad
+        # get_central_vector.grad(
+        #     self.pfm_grid.mac_umidprime.data[0],
+        #     self.pfm_grid.mac_umidprime.data[1],
+        #     self.grid_final_u,
+        # )

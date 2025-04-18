@@ -8,6 +8,93 @@ AIR = 1
 SOLID = 2
 
 
+@ti.func
+def estimate_cell_coverage(phi00, phi01, phi10, phi11):
+    """
+    input: four corners' SDF of a cell
+    output: the object coverage of the cell (SDF < 0 area)
+    """
+    inside = [phi00 <= 0, phi01 <= 0, phi10 <= 0, phi11 <= 0]
+    num_inside = inside[0] + inside[1] + inside[2] + inside[3]
+    # Case 1: all outside
+    area = 0.0
+
+    # Case 2: all inside
+    if num_inside == 4:
+        area = 1.0
+
+    # Case 3: one point inside
+    if num_inside == 1:
+        if phi00 <= 0:
+            t_x = phi00 / (phi00 - phi10)
+            t_y = phi00 / (phi00 - phi01)
+            area = 0.5 * t_x * t_y
+        elif phi01 <= 0:
+            t_x = phi01 / (phi01 - phi11)
+            t_y = phi01 / (phi01 - phi00)
+            area = 0.5 * t_x * t_y
+        elif phi10 <= 0:
+            t_x = phi10 / (phi10 - phi00)
+            t_y = phi10 / (phi10 - phi11)
+            area = 0.5 * t_x * t_y
+        else:  # phi11 <= 0
+            t_x = phi11 / (phi11 - phi01)
+            t_y = phi11 / (phi11 - phi10)
+            area = 0.5 * t_x * t_y
+
+    # Case 4: two adjacent points inside
+    if num_inside == 2:
+        # diagonal points
+        if (phi00 <= 0 and phi11 <= 0) or (phi01 <= 0 and phi10 <= 0):
+            if phi00 <= 0 and phi11 <= 0:
+                t0 = phi00 / (phi00 - phi01)  # phi00 -> phi01
+                t1 = phi00 / (phi00 - phi10)  # phi00 -> phi10
+                area = 0.5 * (t0 + t1)
+            else:
+                t0 = phi01 / (phi01 - phi00)  # phi01 -> phi00
+                t1 = phi01 / (phi01 - phi11)  # phi01 -> phi11
+                area = 0.5 * (t0 + t1)
+        else:
+            # 相邻两点在内部 (矩形切割)
+            if phi00 <= 0 and phi01 <= 0:
+                t0 = phi00 / (phi00 - phi10)  # phi00 -> phi10
+                t1 = phi01 / (phi01 - phi11)  # phi01 -> phi11
+                area = 0.5 * (t0 + t1)
+            elif phi00 <= 0 and phi10 <= 0:
+                t0 = phi00 / (phi00 - phi01)  # phi00 -> phi01
+                t1 = phi10 / (phi10 - phi11)  # phi10 -> phi11
+                area = 0.5 * (t0 + t1)
+            elif phi01 <= 0 and phi11 <= 0:
+                t0 = phi01 / (phi01 - phi00)  # phi01 -> phi00
+                t1 = phi11 / (phi11 - phi10)  # phi11 -> phi10
+                area = 0.5 * (t0 + t1)
+            else:  # phi10 <= 0 and phi11 <= 0
+                t0 = phi10 / (phi10 - phi00)  # phi10 -> phi00
+                t1 = phi11 / (phi11 - phi01)  # phi11 -> phi01
+                area = 0.5 * (t0 + t1)
+
+    # Case 5: three points inside
+    if num_inside == 3:
+        if phi00 > 0:
+            t_x = phi00 / (phi00 - phi10)
+            t_y = phi00 / (phi00 - phi01)
+            area = 1.0 - 0.5 * t_x * t_y
+        elif phi01 > 0:
+            t_x = phi01 / (phi01 - phi11)
+            t_y = phi01 / (phi01 - phi00)
+            area = 1.0 - 0.5 * t_x * t_y
+        elif phi10 > 0:
+            t_x = phi10 / (phi10 - phi00)
+            t_y = phi10 / (phi10 - phi11)
+            area = 1.0 - 0.5 * t_x * t_y
+        else:  # phi11 > 0
+            t_x = phi11 / (phi11 - phi01)
+            t_y = phi11 / (phi11 - phi10)
+            area = 1.0 - 0.5 * t_x * t_y
+
+    return area
+
+
 @ti.pyfunc
 def clamp(x, a, b):
     return max(a, min(b, x))

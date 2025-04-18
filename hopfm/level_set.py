@@ -4,6 +4,7 @@ import taichi as ti
 
 import level_set_utils
 from mac_field import MacField
+from controller import Polar_Controller
 
 # from utils import *
 from priority_queue import PriorityQueue
@@ -42,6 +43,7 @@ class NeuralLevelSet:
         # * Controll
         self.radius = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
         self.k = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
+        self.polar_controller = Polar_Controller(DOFs=4, needs_grad=needs_grad)
 
     # * Reset
     def reset(self):
@@ -52,6 +54,7 @@ class NeuralLevelSet:
         mac_ax(i, j) -- cell_type(i, j) -- mac_ax(i+1, j)
         |               |                  |
         phi(i, j+1) --- mac_ay(i, j+1) --- phi(i+1, j+1)
+        cell_alpha: the fluid permeability of the cell
         """
         self.phi = ti.field(
             dtype=self.real,
@@ -63,6 +66,11 @@ class NeuralLevelSet:
             self.res,
             self.real,
             self.real,
+            needs_grad=self.needs_grad,
+        )
+        self.cell_alpha = ti.field(
+            dtype=self.real,
+            shape=self.res,
             needs_grad=self.needs_grad,
         )
 
@@ -93,14 +101,6 @@ class NeuralLevelSet:
 
     # * Initialization
     @ti.kernel
-    def init_sphere_phi(self, center: ti.template(), radius: ti.template()):
-        """
-        create a sphere level set, sphere is solid
-        """
-        for I in ti.grouped(self.phi):
-            self.phi[I] = ((I + 0.5) * self.dx - center).norm() - radius[0]
-
-    @ti.kernel
     def init_ellipse_phi(self, center: ti.template(), radius: ti.template(), k: ti.template()):
         """
         create a ellipse level set, ellipse is solid
@@ -108,16 +108,34 @@ class NeuralLevelSet:
         k: y-axis / x-axis
         """
         for I in ti.grouped(self.phi):
-            x = (I[0] + 0.5) * self.dx - center[0]
-            y = (I[1] + 0.5) * self.dx - center[1]
+            x = I[0] * self.dx - center[0]
+            y = I[1] * self.dx - center[1]
             r0 = radius[0] / k[0]
             r1 = radius[0] * k[0]
             self.phi[I] = (x / r0) ** 2 + (y / r1) ** 2 - 1
 
     @ti.kernel
+    def init_amplifier_phi(self, k: ti.template()):
+        for I in ti.grouped(self.phi):
+            x = I[0] * self.dx
+            y = I[1] * self.dx
+            d2b = y - x * k[0]
+            d2t = (1 - x * k[0]) - y
+
+            self.phi[I] = ti.min(d2b, d2t)
+
+    @ti.kernel
     def init_constant_phi(self, value: ti.template()):
         for I in ti.grouped(self.phi):
             self.phi[I] = value
+
+    @ti.kernel
+    def init_phi(self, center: ti.template()):
+        for I in ti.grouped(self.phi):
+            x, y = I[0] * self.dx - center[0], I[1] * self.dx - center[1]
+            theta = ti.atan2(y, x)
+            radius = ti.sqrt(x**2 + y**2)
+            self.phi[I] = self.polar_controller.get_phi(theta, radius)
 
     @ti.kernel
     def init_mac_type(self):
@@ -130,7 +148,7 @@ class NeuralLevelSet:
         for I in ti.grouped(self.mac_types[0].data[0]):
             x = self.phi[I]
             y = self.phi[I + ti.Vector.unit(self.dim, 1)]
-            if x > 0 or y > 0:  # any of point is in fluid
+            if x >= 0 or y >= 0:  # any of point is in fluid
                 self.mac_types[0].data[0][I] = level_set_utils.FLUID
             else:
                 self.mac_types[0].data[0][I] = level_set_utils.SOLID
@@ -144,7 +162,7 @@ class NeuralLevelSet:
         for I in ti.grouped(self.mac_types[0].data[1]):
             x = self.phi[I]
             y = self.phi[I + ti.Vector.unit(self.dim, 0)]
-            if x > 0 or y > 0:
+            if x >= 0 or y >= 0:
                 self.mac_types[0].data[1][I] = level_set_utils.FLUID
             else:
                 self.mac_types[0].data[1][I] = level_set_utils.SOLID
@@ -180,20 +198,9 @@ class NeuralLevelSet:
         cell_type denotes the type of the cell.
         cell_type = FLUID: 4/8 mac edges has one fluid
         cell_type = SOLID: 4/8 mac edges has one solid
+        cell_alpha denotes the fluid permeability of the cell.
         """
-        for I in ti.grouped(self.cell_type[0]):
-            self.cell_type[0][I] = level_set_utils.SOLID  # inside
-
-            # outside
-            if (
-                self.mac_types[0].data[0][I] == level_set_utils.FLUID
-                or self.mac_types[0].data[1][I] == level_set_utils.FLUID
-                or self.mac_types[0].data[0][I[0] + 1, I[1]] == level_set_utils.FLUID
-                or self.mac_types[0].data[1][I[0], I[1] + 1] == level_set_utils.FLUID
-            ):
-                self.cell_type[0][I] = level_set_utils.FLUID
-
-        for l in ti.static(range(1, self.n_mg_levels)):
+        for l in ti.static(range(0, self.n_mg_levels)):
             for I in ti.grouped(self.cell_type[l]):
                 self.cell_type[l][I] = level_set_utils.SOLID  # inside
 
@@ -205,6 +212,23 @@ class NeuralLevelSet:
                     or self.mac_types[l].data[1][I[0], I[1] + 1] == level_set_utils.FLUID
                 ):
                     self.cell_type[l][I] = level_set_utils.FLUID
+
+        # cell alpha
+        for I in ti.grouped(self.cell_alpha):
+            """
+            00 -- 01
+            |     |
+            10 -- 11
+            """
+            if self.cell_type[0][I] == level_set_utils.FLUID:
+                phi00 = self.phi[I]
+                phi01 = self.phi[I[0] + 1, I[1]]
+                phi10 = self.phi[I[0], I[1] + 1]
+                phi11 = self.phi[I[0] + 1, I[1] + 1]
+
+                self.cell_alpha[I] = 1.0 - level_set_utils.estimate_cell_coverage(phi00, phi01, phi10, phi11)
+            else:
+                self.cell_alpha[I] = 0.0
 
     @ti.kernel
     def init_mac_alpha(self):
@@ -218,11 +242,11 @@ class NeuralLevelSet:
 
             if self.mac_types[0].data[0][I] == level_set_utils.SOLID:
                 self.mac_alpha[0].data[0][I] = 0
-            elif x > 0 and y > 0:
+            elif x >= 0 and y >= 0:
                 self.mac_alpha[0].data[0][I] = 1
-            elif x > 0 and y < 0:
+            elif x >= 0 and y < 0:
                 self.mac_alpha[0].data[0][I] = x / (x - y)
-            elif x < 0 and y > 0:
+            elif x < 0 and y >= 0:
                 self.mac_alpha[0].data[0][I] = y / (y - x)
             else:
                 self.mac_alpha[0].data[0][I] = 0
@@ -233,11 +257,11 @@ class NeuralLevelSet:
 
             if self.mac_types[0].data[1][I] == level_set_utils.SOLID:
                 self.mac_alpha[0].data[1][I] = 0
-            elif x > 0 and y > 0:
+            elif x >= 0 and y >= 0:
                 self.mac_alpha[0].data[1][I] = 1
-            elif x > 0 and y < 0:
+            elif x >= 0 and y < 0:
                 self.mac_alpha[0].data[1][I] = x / (x - y)
-            elif x < 0 and y > 0:
+            elif x < 0 and y >= 0:
                 self.mac_alpha[0].data[1][I] = y / (y - x)
             else:
                 self.mac_alpha[0].data[1][I] = 0
@@ -304,21 +328,23 @@ class NeuralLevelSet:
             if I[1] > self.res[1] - 1 and self.boundary_types[1, 1] == level_set_utils.SOLID:
                 self.mac_usolid.data[1][I] = uy_bc[I]
 
+    ############################
+    ############################
+
     def init_control_params(self, radius=0.1, k=1.0):
         self.radius.fill(radius)
         self.k.fill(k)
+        self.polar_controller.init_weights()
 
     def init_levelset(self, mac_bc):
         # phi init
-        # self.init_sphere_phi(
-        #     ti.Vector([0.5, 0.5]),
-        #     self.radius,
+        self.init_phi(ti.Vector([0.5, 0.5]))
+        # self.init_amplifier_phi(self.k)
+        # self.init_ellipse_phi(
+        #     center=ti.Vector([0.5, 0.5]),
+        #     radius=self.radius,
+        #     k=self.k,
         # )
-        self.init_ellipse_phi(
-            ti.Vector([0.5, 0.5]),
-            self.radius,
-            self.k,
-        )
 
         # mac type init: phi -> mac_type
         self.init_mac_type()
@@ -337,6 +363,8 @@ class NeuralLevelSet:
             np.save(
                 "logs/alpha_0.npy",
                 {
+                    "phi": self.phi.to_numpy(),
+                    "cell_alpha": self.cell_alpha.to_numpy(),
                     "alpha00": self.mac_alpha[0].data[0].to_numpy(),
                     "alpha01": self.mac_alpha[0].data[1].to_numpy(),
                     "alpha10": self.mac_alpha[1].data[0].to_numpy(),
@@ -363,19 +391,21 @@ class NeuralLevelSet:
             assert False, "debug"
 
     def init_levelset_grad(self):
+        # cell_alpha.grad -> mac_alpha.grad
+        # ! stop the grad
+        # self.init_cell_type.grad()
+
         # mac_alpha.grad -> phi.grad
         self.init_mac_alpha.grad()
 
         # phi.grad -> radius.grad
-        # self.init_sphere_phi.grad(
-        #     ti.Vector([0.5, 0.5]),
-        #     self.radius,
+        self.init_phi.grad(ti.Vector([0.5, 0.5]))
+        # self.init_amplifier_phi.grad(self.k)
+        # self.init_ellipse_phi.grad(
+        #     center=ti.Vector([0.5, 0.5]),
+        #     radius=self.radius,
+        #     k=self.k,
         # )
-        self.init_ellipse_phi.grad(
-            ti.Vector([0.5, 0.5]),
-            self.radius,
-            self.k,
-        )
 
     # * Gradient
     def clear_grad(self):
@@ -383,30 +413,36 @@ class NeuralLevelSet:
             self.mac_alpha[0].data[i].grad.fill(0)
             self.mac_usolid.data[i].grad.fill(0)
 
+        self.cell_alpha.grad.fill(0)
         self.phi.grad.fill(0)
+        self.polar_controller.clear_grad()
 
     def get_shape(self):
         # return [self.radius.shape]
-        return [self.k.shape]
+        # return [self.k.shape]
+        return self.polar_controller.get_shape()
 
     def get_parameter(self):
         # return [self.radius]
-        return [self.k]
+        # return [self.k]
+        return self.polar_controller.get_parameter()
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
-        ckpt = np.load(ckpt_path)
+        # ckpt = np.load(ckpt_path)
         # self.radius.from_numpy(ckpt["radius"])
-        self.k.from_numpy(ckpt["k"])
-        print("Neural level set loaded from ", ckpt_path)
+        # self.k.from_numpy(ckpt["k"])
+        # print("Neural level set loaded from ", ckpt_path)
+        self.polar_controller.load_ckpt(ckpt_path)
 
     def save_ckpts(self, ckpt_path):
-        ckpt = {
-            # "radius": self.radius.to_numpy(),
-            "k": self.k.to_numpy(),
-        }
-        np.savez(ckpt_path, **ckpt)
-        print("Neural level set saved to ", ckpt_path)
+        # ckpt = {
+        # "radius": self.radius.to_numpy(),
+        # "k": self.k.to_numpy(),
+        # }
+        # np.savez(ckpt_path, **ckpt)
+        # print("Neural level set saved to ", ckpt_path)
+        self.polar_controller.save_ckpt(ckpt_path)
 
 
 @ti.data_oriented
