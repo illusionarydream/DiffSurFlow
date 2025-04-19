@@ -43,7 +43,7 @@ class NeuralLevelSet:
         # * Controll
         self.radius = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
         self.k = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
-        self.polar_controller = Polar_Controller(DOFs=4, needs_grad=needs_grad)
+        self.polar_controller = Polar_Controller(DOFs=16, needs_grad=needs_grad)
 
     # * Reset
     def reset(self):

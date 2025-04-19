@@ -1,6 +1,6 @@
 python visualize_all.py \
-    -d /mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-Karman-R \
+    -d /mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-Karman-tmp \
     -f grid/grid_velocity \
-    -l u \
+    -l vort \
     -s 0 \
-    -e 7
+    -e 41

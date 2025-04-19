@@ -37,8 +37,6 @@ class Simulator:
         )
 
         # Additional computed values
-        self.min_particles_per_cell = int(self.particles_per_cell * self.min_particles_per_cell_ratio)
-        self.max_particles_per_cell = int(self.particles_per_cell * self.max_particles_per_cell_ratio)
         self.particles_per_cell_axis = int(self.particles_per_cell ** (1.0 / self.dim))
 
         # * ================== START INITIALIZATION ================== * #
@@ -51,8 +49,6 @@ class Simulator:
                 "steps_shape": self.total_steps_shape,
                 # Initialization
                 "particles_per_cell": self.particles_per_cell,
-                "total_particles_num_ratio": self.total_particles_num_ratio,
-                "cell_max_particle_num_ratio": self.cell_max_particle_num_ratio,
                 "particles_per_cell_axis": self.particles_per_cell_axis,
                 # Methods
                 "use_gradient_descent": self.use_gradient_descent,
@@ -101,7 +97,7 @@ class Simulator:
 
             # * set initial level set
             self.pfm_dyn.level_set.init_control_params()
-            # self.pfm_dyn.level_set.load_ckpts("logs/wind-256x256-Karman-1/checkpoints/ckpt_10.npz")
+            # self.pfm_dyn.level_set.load_ckpts("logs/wind-256x256-Karman-base/checkpoints/ckpt_3.npz")
         else:
             print("[LOAD] Load the initial state from checkpoint")
             assert False, "Not supported yet"
@@ -138,19 +134,28 @@ class Simulator:
         # init x
         self.pfm_dyn.init_particles_pos_uniform(
             self.pfm_dyn.pfm_particle.x,
-            self.pfm_dyn.pfm_grid.ctr_X,
             self.res[0],
-            self.particles_per_cell,
-            self.pfm_dyn.dx,
             self.particles_per_cell_axis,
             self.pfm_dyn.dist_between_neighbor,
             0,
         )
-        copy_from_with_time(self.pfm_dyn.pfm_particle.x, self.pfm_dyn.pfm_particle.x0, 0)
+        # init resident x
+        self.pfm_dyn.init_particles_pos_uniform(
+            self.pfm_dyn.pfm_particle.x_resident,
+            self.res[0],
+            1,
+            self.pfm_dyn.dx,
+            0,
+        )
+        #
+        copy_from_with_time(self.pfm_dyn.pfm_particle.x, self.pfm_dyn.pfm_particle.x0, 0)  # x0 is constant
+        copy_from_with_time(self.pfm_dyn.pfm_particle.x_resident, self.pfm_dyn.pfm_particle.x0_resident, 0)  # resident x0 is constant
+        #
         # init T_ab, T_bc, T_bc0
         fill_with_time2D(self.pfm_dyn.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), 0)
         fill_with_time2D(self.pfm_dyn.pfm_particle.T_bc, ti.Matrix.diag(self.dim, 1), 0)
         self.pfm_dyn.pfm_particle.T_bc0.fill(ti.Matrix.diag(self.dim, 1))
+        #
         # init grad_m_b
         self.pfm_dyn.init_particles_imp_grad_m_at_long_reinit(
             self.pfm_dyn.pfm_particle.x0,
@@ -161,10 +166,30 @@ class Simulator:
             0,
             -1,
         )
+        # init resident grad_m
+        self.pfm_dyn.init_particles_imp_grad_m_at_long_reinit(
+            self.pfm_dyn.pfm_particle.x0_resident,
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.pfm_particle.grad_m_resident,
+            self.pfm_dyn.dx,
+            0,
+            -1,
+        )
+        #
         # init m_a
         self.pfm_dyn.init_particles_imp(
             self.pfm_dyn.pfm_particle.m_a,
             self.pfm_dyn.pfm_particle.x0,
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.dx,
+            -1,
+        )
+        # init resident m
+        self.pfm_dyn.init_particles_imp(
+            self.pfm_dyn.pfm_particle.m_resident,
+            self.pfm_dyn.pfm_particle.x0_resident,
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
             self.pfm_dyn.dx,
@@ -208,6 +233,16 @@ class Simulator:
             self.pfm_dyn.dx,
             -1,
         )
+        # resident m.grad -> mac_umidprime.grad
+        self.pfm_dyn.init_particles_imp.grad(
+            self.pfm_dyn.pfm_particle.m_resident,
+            self.pfm_dyn.pfm_particle.x0_resident,
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
+            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.dx,
+            -1,
+        )
+        #
         # mac_umidprime.grad -> mac_alpha
         self.pfm_dyn.grad_solver.Poisson_grad(
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
@@ -399,7 +434,7 @@ class Simulator:
             self.pfm_dyn.calc_max_speed()
             curr_dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[None]
 
-        # * Reinitialize long&short flow map
+        # * Reinitialize long&short flow map and resident particles
         # reinitialize long flow map if j == 0:
         if reinit_long_flag:
             if self.forward_verbose:
@@ -412,12 +447,14 @@ class Simulator:
             self.pfm_dyn.reinit_short_map(i, iS)
             if self.forward_verbose:
                 print(f"reinit short-distance mapping at step {i}")
+        # reinitialization resident particles
+        self.pfm_dyn.reinit_resident_particles(i)
 
         # * Main simulation step: Advection => P2G => Poisson => G2P(Reinitialization).
         self.pfm_dyn.advection(curr_dt, i, reinit_long_flag, reinit_short_flag)
 
         # * Main loss step: compute intermediate loss
-        if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > 0:
+        if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > self.intermediate_loss_start:
             self.pfm_dyn.compute_intermediate_loss(self.loss_func)
 
     @ti.ad.grad_for(one_step)
@@ -436,18 +473,20 @@ class Simulator:
             self.pfm_dyn.reinit_long_map(i, iL, iS)
         elif reinit_short_flag:
             self.pfm_dyn.reinit_short_map(i, iS)
+        self.pfm_dyn.reinit_resident_particles(i)
         self.pfm_dyn.advection(curr_dt, i, reinit_long_flag, reinit_short_flag)
-        if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > 0:
+        if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > self.intermediate_loss_start:
             self.pfm_dyn.compute_intermediate_loss(self.loss_func)
         if self.backward_verbose:
             print("[Backprop] Recovered the numerical value of the temporary variables")
 
         # Backpropagate the loss
-        if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > 0:
+        if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > self.intermediate_loss_start:
             self.pfm_dyn.compute_intermediate_loss_grad(self.loss_func)  # add intermediate loss grad to the solver to get better smooth gradient
 
         self.pfm_dyn.advection_grad(curr_dt, i, reinit_long_flag, reinit_short_flag)
 
+        self.pfm_dyn.reinit_resident_particles_grad(i)
         if reinit_long_flag:
             self.pfm_dyn.reinit_long_map_grad(i, iL, iS)
         elif reinit_short_flag:

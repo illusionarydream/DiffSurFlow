@@ -25,16 +25,11 @@ class PfmGrid:
         self.ctr_X = ti.Vector.field(dim, float, shape=res)
         self.mac_X0 = MacField(dim, res, vecr, float)
         self.mac_T0 = MacField(dim, res, vecr, float)
-        # center_coords_func(X, dx)
-        # horizontal_coords_func(mac_X.data[0], dx)
-        # vertical_coords_func(mac_X.data[1], dx)
 
         # grid back flow map
         self.mac_T = MacField(dim, res, vecr, float, needs_grad=needs_grad)  # backward deformation gradient
         self.mac_psi = MacField(dim, res, vecr, float, needs_grad=needs_grad)  # backward deformation map, used for mid-point advection
         self.mac_psi_full = MacField(dim, res, vecr, float, needs_grad=needs_grad)  # backward deformation map, used for full advection
-        # self.mac_T = MacField(dim, res, vecr, float)
-        # self.mac_psi = MacField(dim, res, vecr, float)
 
         # P2G weight storage
         self.mac_p2g_weight = MacField(dim, res, float, float)

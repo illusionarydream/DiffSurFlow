@@ -135,7 +135,6 @@ class GridInterpolator:
         partial_x = 0.0
         partial_y = 0.0
         interped = 0.0
-        weight_sum = 0.0
         # new_C = ti.Matrix.zero(float, 2, 2)
 
         # get weight sum
@@ -146,10 +145,10 @@ class GridInterpolator:
         # loop over 16 indices
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
-                value = sample(vf, iu + i, iv + j)
+                value = sample(vf, iu + i, iv + j) * sample(alpha, iu + i, iv + j)
                 partial_x += inv_dx * value * dw_x[i] * w_y[j]
                 partial_y += inv_dx * value * w_x[i] * dw_y[j]
-                interped += value * w_x[i] * w_y[j] * sample(alpha, iu + i, iv + j)
+                interped += value * w_x[i] * w_y[j]
                 # interped += value * w_x[i] * w_y[j]
                 # dpos = ti.Vector([-x_p_x_i, -y_p_y_i])
                 # vector_value = ti.Vector([value, 0.0])

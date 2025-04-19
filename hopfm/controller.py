@@ -335,6 +335,7 @@ class Cosine_Controller:
 class Polar_Controller:
     def __init__(self, DOFs=8, needs_grad=True):
         self.DOFs = DOFs
+        self.sub_theta = 2 * np.pi / self.DOFs
         self.needs_grad = needs_grad
 
         # set the control params.
@@ -356,11 +357,11 @@ class Polar_Controller:
 
     # * get phi
     @ti.func
-    def sigmoid(self, x):
+    def sigmoid(self, x, coeff=1.0):
         """
         Sigmoid function
         """
-        return 1.0 / (1.0 + ti.exp(-x))
+        return 1.0 / (1.0 + ti.exp(-coeff * x))
 
     @ti.func
     def RBF(self, x, sigma):
@@ -370,16 +371,36 @@ class Polar_Controller:
         return ti.exp(-((x / sigma) ** 2))
 
     @ti.func
+    def B_spline(self, x):
+        """
+        3-rd order B-spline function
+        """
+        result = 0.0
+        abs_x = ti.abs(x)
+        if abs_x < 1.0:
+            result = 0.5 * abs_x**3 - abs_x**2 + 2.0 / 3.0
+        elif abs_x < 2.0:
+            result = 1.0 / 6.0 * (2.0 - abs_x) ** 3
+        return result
+
+    @ti.func
     def get_phi(self, theta: ti.template(), radius: ti.template()):
         """
-        theta: interp position
+        theta: interp position, - pi ~ pi
         Get the phi value at theta, apply RBF
         """
         value = radius - 0.1
-        for i in ti.static(range(self.DOFs)):
-            # enforce the w domain as [-0.025, 0.025]
-            w = self.sigmoid(self.control_params[i]) * 0.05 - 0.025
-            value += w * self.RBF(theta - 2 * i * np.pi / self.DOFs, 0.5)
+        for i in ti.static(range(-3, self.DOFs + 3)):
+            # get the angle: - pi ~ pi
+            angle = i * self.sub_theta - np.pi
+            # get the weight
+            dist = ti.abs(theta - angle) / self.sub_theta
+            w = self.B_spline(dist)
+            # get the control param, here is the sample radius
+            r = self.sigmoid(self.control_params[i % self.DOFs], 10) * 0.2 - 0.1
+            # get the value
+            value += w * r
+
         return value
 
     # * auxiliary functions
