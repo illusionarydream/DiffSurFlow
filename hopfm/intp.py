@@ -190,13 +190,13 @@ class GridInterpolator:
             1.0 / 6.0 * (dt - 1.0) ** 3,
         ]
 
-        m_alpha = 0.0
-        # get m_alpha, interp the alpha value in the particle position
-        for i in ti.static(range(self.shape_min, self.shape_max)):
-            for j in ti.static(range(self.shape_min, self.shape_max)):
-                ii, jj = int(iu + i + eps), int(iv + j + eps)
-                if 0 <= ii < u_dim and 0 <= jj < v_dim:
-                    m_alpha += alpha[ii, jj] * w_x[i] * w_y[j]
+        # m_alpha = 0.0
+        # # get m_alpha, interp the alpha value in the particle position
+        # for i in ti.static(range(self.shape_min, self.shape_max)):
+        #     for j in ti.static(range(self.shape_min, self.shape_max)):
+        #         ii, jj = int(iu + i + eps), int(iv + j + eps)
+        #         if 0 <= ii < u_dim and 0 <= jj < v_dim:
+        #             m_alpha += alpha[ii, jj] * w_x[i] * w_y[j]
 
         # loop over 16 indices
         for i in ti.static(range(self.shape_min, self.shape_max)):
@@ -209,9 +209,9 @@ class GridInterpolator:
 
                     w[ii, jj] += weight
                     if use_APIC:
-                        vf[ii, jj] += (m[D_idx] + delta) * weight * m_alpha
+                        vf[ii, jj] += (m[D_idx] + delta) * weight
                     else:
-                        vf[ii, jj] += (m[D_idx]) * weight * m_alpha
+                        vf[ii, jj] += (m[D_idx]) * weight
 
                     # w[ii, jj] += weight
                     # if use_APIC:

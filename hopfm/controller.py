@@ -389,7 +389,9 @@ class Polar_Controller:
         theta: interp position, - pi ~ pi
         Get the phi value at theta, apply RBF
         """
-        value = radius - 0.1
+        target_radius = 0.08
+        ratio = 0.5
+        value = radius - target_radius
         for i in ti.static(range(-3, self.DOFs + 3)):
             # get the angle: - pi ~ pi
             angle = i * self.sub_theta - np.pi
@@ -397,7 +399,7 @@ class Polar_Controller:
             dist = ti.abs(theta - angle) / self.sub_theta
             w = self.B_spline(dist)
             # get the control param, here is the sample radius
-            r = self.sigmoid(self.control_params[i % self.DOFs], 10) * 0.2 - 0.1
+            r = self.sigmoid(self.control_params[i % self.DOFs], 10) * 2 * target_radius * ratio - target_radius * ratio
             # get the value
             value += w * r
 

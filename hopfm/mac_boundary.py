@@ -19,7 +19,7 @@ class MacBC:
         self.uy_init = ti.field(self.real, shape=(2), needs_grad=self.needs_grad)  # bottom, top
 
         # ! temporary for Karman
-        self.ux_init[0] = 0.4
+        self.ux_init[0] = 0.2
 
         # cosine velocity
         self.control_quantity_per_dim = 15

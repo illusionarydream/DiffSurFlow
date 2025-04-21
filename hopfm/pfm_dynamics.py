@@ -41,6 +41,7 @@ class PfmDynamics:
         # * Initialize the particles
         # Particle storage
         self.resident_particle_num = self.res[0] * self.res[1]
+
         self.particle_num = self.res[0] * self.res[1] * self.particles_per_cell
         self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
 
@@ -115,30 +116,12 @@ class PfmDynamics:
     ):
 
         particles_x_num = particles_per_cell_axis * res_x
-        offset = 1 / (particles_per_cell_axis + 1)
+        offset = dist_between_neighbor / 2.0
 
         for i in ti.ndrange(particles_pos.shape[1]):
             id_x = i % particles_x_num
             id_y = i // particles_x_num
-            particles_pos[t, i] = dist_between_neighbor * (ti.Vector([id_x, id_y]) + ti.Vector([offset, offset]))  # uniform distribution
-
-    @ti.kernel
-    def init_particles_pos_uniform_resident(
-        self,
-        particles_pos: ti.template(),
-        res_x: int,
-        particles_per_cell_axis: int,
-        dist_between_neighbor: float,
-        t: int,
-    ):
-
-        particles_x_num = particles_per_cell_axis * res_x
-        offset = 1 / (particles_per_cell_axis + 1)
-
-        for i in ti.ndrange(particles_pos.shape[1]):
-            id_x = i % particles_x_num
-            id_y = i // particles_x_num
-            particles_pos[t, i] = dist_between_neighbor * (ti.Vector([id_x, id_y]) + ti.Vector([offset, offset]))  # uniform distribution
+            particles_pos[t, i] = dist_between_neighbor * ti.Vector([id_x, id_y]) + ti.Vector([offset, offset])
 
     @ti.kernel
     def init_particles_imp(
@@ -839,16 +822,16 @@ class PfmDynamics:
                 scale = 1.0 / (p2g_weight_x[I] + eps)
                 u_x[I] *= scale
 
-                # if p2g_weight_x[I] < 0.01:
-                # print("I: ", I, "p2g_weight_x[I]: ", p2g_weight_x[I], "u_x[I]: ", u_x[I])
+                if p2g_weight_x[I] < 1e-3:
+                    print("I: ", I, "p2g_weight_x[I]: ", p2g_weight_x[I], "u_x[I]: ", u_x[I])
 
         for I in ti.grouped(p2g_weight_y):
             if p2g_weight_y[I] > 0:
                 scale = 1.0 / (p2g_weight_y[I] + eps)
                 u_y[I] *= scale
 
-                # if p2g_weight_x[I] < 0.01:
-                # print("I: ", I, "p2g_weight_y[I]: ", p2g_weight_y[I], "u_y[I]: ", u_y[I])
+                if p2g_weight_y[I] < 1e-3:
+                    print("I: ", I, "p2g_weight_y[I]: ", p2g_weight_y[I], "u_y[I]: ", u_y[I])
 
     @ti.kernel
     def P2G_normalize_grad(

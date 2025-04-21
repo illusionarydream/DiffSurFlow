@@ -318,15 +318,19 @@ class NeuralLevelSet:
         """
         for I in ti.grouped(self.mac_usolid.data[0]):
             if I[0] < 1 and self.boundary_types[0, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[0][I] = ux_bc[I]
-            if I[0] > self.res[0] - 1 and self.boundary_types[0, 1] == level_set_utils.SOLID:
-                self.mac_usolid.data[0][I] = ux_bc[I]
+                self.mac_usolid.data[0][I] = ux_bc[0, I[1]]
+            elif I[0] > self.res[0] - 1 and self.boundary_types[0, 1] == level_set_utils.SOLID:
+                self.mac_usolid.data[0][I] = ux_bc[1, I[1]]
+            else:
+                self.mac_usolid.data[0][I] = 0
 
         for I in ti.grouped(self.mac_usolid.data[1]):
             if I[1] < 1 and self.boundary_types[1, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[1][I] = uy_bc[I]
-            if I[1] > self.res[1] - 1 and self.boundary_types[1, 1] == level_set_utils.SOLID:
-                self.mac_usolid.data[1][I] = uy_bc[I]
+                self.mac_usolid.data[1][I] = uy_bc[I[0], 0]
+            elif I[1] > self.res[1] - 1 and self.boundary_types[1, 1] == level_set_utils.SOLID:
+                self.mac_usolid.data[1][I] = uy_bc[I[0], 1]
+            else:
+                self.mac_usolid.data[1][I] = 0
 
     ############################
     ############################
@@ -338,7 +342,7 @@ class NeuralLevelSet:
 
     def init_levelset(self, mac_bc):
         # phi init
-        self.init_phi(ti.Vector([0.5, 0.5]))
+        self.init_phi(ti.Vector([0.25, 0.5]))
         # self.init_amplifier_phi(self.k)
         # self.init_ellipse_phi(
         #     center=ti.Vector([0.5, 0.5]),

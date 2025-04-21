@@ -523,12 +523,13 @@ class MGPCG_2(MGPCG):
         self.apply_bc(u_horizontal, u_vertical, u_solid.data[0], u_solid.data[1])
 
         # ? debug
+        # print(u_horizontal[192, 128], u_vertical[192, 128])
         # np.save(
         #     "logs/alpha_0.npy",
         #     {
         #         "u_div": self.u_div.to_numpy(),
-        #         "u_horizontal": u_horizontal.to_numpy(),
-        #         "u_vertical": u_vertical.to_numpy(),
+        #         "u_x": u_horizontal.to_numpy(),
+        #         "u_y": u_vertical.to_numpy(),
         #     },
         # )
         # assert False, "debugging MGPCG_2.py"

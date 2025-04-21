@@ -9,8 +9,8 @@ config = {
     # Simulation Hyperparameters
     "dim": 2,
     # "res": [1024, 256],
-    "res": [256, 128],
-    "total_steps": 101,
+    "res": [128, 128],
+    "total_steps": 3001,
     "reinit_every": 10,
     "reinit_every_grad_m": 4,
     "use_midpoint_vel": True,
@@ -18,7 +18,7 @@ config = {
     "use_grad_T": False,
     "use_CFL": False,
     "CFL": 1.0,
-    "fixed_dt": 0.02,
+    "fixed_dt": 0.006,
     "forward_verbose": False,
     #
     # Particle and Grid Initialization Hyperparameters
@@ -26,7 +26,7 @@ config = {
     #
     # Time and Visualization Settings
     "use_visualization": True,
-    "visualize_every": 1,
+    "visualize_every": 50,
     "use_save_particles": False,
     "use_save_grid": True,
     "use_save_vorticity": False,
@@ -44,8 +44,8 @@ config = {
     "N_iters": 30,
     "learning_rate": 1e-1,
     "use_intermediate_loss": True,
-    "intermediate_loss_start": 349,
-    "intermediate_loss_every": 5,
+    "intermediate_loss_start": 1,
+    "intermediate_loss_every": 100,
     "use_visualize_grad": False,
     "use_visualize_loss": True,
     "use_visualize_grad_debug": False,
