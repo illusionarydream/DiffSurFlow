@@ -140,7 +140,7 @@ class Simulator:
             0,
         )
         # init resident x
-        self.pfm_dyn.init_particles_pos_uniform_resident(
+        self.pfm_dyn.init_particles_pos_uniform(
             self.pfm_dyn.pfm_particle.x_resident,
             self.res[0],
             1,

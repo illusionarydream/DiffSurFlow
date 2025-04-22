@@ -124,23 +124,6 @@ class PfmDynamics:
             particles_pos[t, i] = dist_between_neighbor * ti.Vector([id_x, id_y]) + ti.Vector([offset, offset])
 
     @ti.kernel
-    def init_particles_pos_uniform_resident(
-        self,
-        particles_pos: ti.template(),
-        res_x: int,
-        particles_per_cell_axis: int,
-        dist_between_neighbor: float,
-        t: int,
-    ):
-
-        particles_x_num = particles_per_cell_axis * (res_x + 1)
-
-        for i in ti.ndrange(particles_pos.shape[1]):
-            id_x = i % particles_x_num
-            id_y = i // particles_x_num
-            particles_pos[t, i] = dist_between_neighbor * ti.Vector([id_x, id_y])
-
-    @ti.kernel
     def init_particles_imp(
         self,
         particles_init_imp: ti.template(),
