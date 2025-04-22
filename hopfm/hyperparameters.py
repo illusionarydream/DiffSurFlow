@@ -10,15 +10,17 @@ config = {
     "dim": 2,
     # "res": [1024, 256],
     "res": [128, 128],
-    "total_steps": 3001,
+    "total_steps": 5001,
     "reinit_every": 10,
     "reinit_every_grad_m": 4,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,
+    "fixed_dt": 0.006,
     "use_CFL": False,
     "CFL": 1.0,
-    "fixed_dt": 0.006,
+    "use_dt_list": True,
+    "dt_list": [0.02, 0.006, 0.006, 0.006, 0.006],  # each 1000 steps
     "forward_verbose": False,
     #
     # Particle and Grid Initialization Hyperparameters

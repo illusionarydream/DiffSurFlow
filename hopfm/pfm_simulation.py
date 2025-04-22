@@ -140,13 +140,18 @@ class Simulator:
             0,
         )
         # init resident x
-        self.pfm_dyn.init_particles_pos_uniform(
+        self.pfm_dyn.init_particles_pos_uniform_resident(
             self.pfm_dyn.pfm_particle.x_resident,
             self.res[0],
             1,
             self.pfm_dyn.dx,
             0,
         )
+        # np.save(
+        #     "logs/alpha_0.npy",
+        #     self.pfm_dyn.pfm_particle.x_resident.to_numpy()[0],
+        # )
+        # assert False, "Debugging"
         #
         copy_from_with_time(self.pfm_dyn.pfm_particle.x, self.pfm_dyn.pfm_particle.x0, 0)  # x0 is constant
         copy_from_with_time(self.pfm_dyn.pfm_particle.x_resident, self.pfm_dyn.pfm_particle.x0_resident, 0)  # resident x0 is constant
@@ -433,6 +438,8 @@ class Simulator:
         if self.use_CFL:
             self.pfm_dyn.calc_max_speed()
             curr_dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[None]
+        elif self.use_dt_list:
+            curr_dt = self.dt_list[i // 1000]
 
         # * Reinitialize long&short flow map and resident particles
         # reinitialize long flow map if j == 0:

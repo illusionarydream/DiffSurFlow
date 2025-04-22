@@ -40,7 +40,7 @@ class PfmDynamics:
 
         # * Initialize the particles
         # Particle storage
-        self.resident_particle_num = self.res[0] * self.res[1]
+        self.resident_particle_num = (self.res[0] + 1) * (self.res[1] + 1)
 
         self.particle_num = self.res[0] * self.res[1] * self.particles_per_cell
         self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
@@ -122,6 +122,23 @@ class PfmDynamics:
             id_x = i % particles_x_num
             id_y = i // particles_x_num
             particles_pos[t, i] = dist_between_neighbor * ti.Vector([id_x, id_y]) + ti.Vector([offset, offset])
+
+    @ti.kernel
+    def init_particles_pos_uniform_resident(
+        self,
+        particles_pos: ti.template(),
+        res_x: int,
+        particles_per_cell_axis: int,
+        dist_between_neighbor: float,
+        t: int,
+    ):
+
+        particles_x_num = particles_per_cell_axis * (res_x + 1)
+
+        for i in ti.ndrange(particles_pos.shape[1]):
+            id_x = i % particles_x_num
+            id_y = i // particles_x_num
+            particles_pos[t, i] = dist_between_neighbor * ti.Vector([id_x, id_y])
 
     @ti.kernel
     def init_particles_imp(
