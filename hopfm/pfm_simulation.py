@@ -97,7 +97,7 @@ class Simulator:
 
             # * set initial level set
             self.pfm_dyn.level_set.init_control_params()
-            # self.pfm_dyn.level_set.load_ckpts("logs/wind-256x256-Karman-base/checkpoints/ckpt_3.npz")
+            self.pfm_dyn.level_set.load_ckpts("logs/wind-256x256-Karman-base/checkpoints/ckpt_2.npz")
         else:
             print("[LOAD] Load the initial state from checkpoint")
             assert False, "Not supported yet"
@@ -147,11 +147,6 @@ class Simulator:
             self.pfm_dyn.dx,
             0,
         )
-        # np.save(
-        #     "logs/alpha_0.npy",
-        #     self.pfm_dyn.pfm_particle.x_resident.to_numpy()[0],
-        # )
-        # assert False, "Debugging"
         #
         copy_from_with_time(self.pfm_dyn.pfm_particle.x, self.pfm_dyn.pfm_particle.x0, 0)  # x0 is constant
         copy_from_with_time(self.pfm_dyn.pfm_particle.x_resident, self.pfm_dyn.pfm_particle.x0_resident, 0)  # resident x0 is constant
@@ -258,7 +253,7 @@ class Simulator:
             u_solid=self.pfm_dyn.level_set.mac_usolid,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
         )
-        # mac_alpha or cell_alpha -> phi -> radius
+        # mac_alpha or cell_alpha -> phi -> control params
         self.pfm_dyn.level_set.init_levelset_grad()
 
         # ?debug
@@ -439,7 +434,7 @@ class Simulator:
             self.pfm_dyn.calc_max_speed()
             curr_dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[None]
         elif self.use_dt_list:
-            curr_dt = self.dt_list[i // 1000]
+            curr_dt = self.dt_list[i // self.time_interval]
 
         # * Reinitialize long&short flow map and resident particles
         # reinitialize long flow map if j == 0:
@@ -462,7 +457,7 @@ class Simulator:
 
         # * Main loss step: compute intermediate loss
         if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > self.intermediate_loss_start:
-            self.pfm_dyn.compute_intermediate_loss(self.loss_func)
+            self.pfm_dyn.compute_intermediate_loss(self.loss_func, type=0)
 
     @ti.ad.grad_for(one_step)
     def one_step_grad(self, i: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag: bool):
@@ -476,6 +471,8 @@ class Simulator:
         if self.use_CFL:
             self.pfm_dyn.calc_max_speed()
             curr_dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[None]
+        elif self.use_dt_list:
+            curr_dt = self.dt_list[i // self.time_interval]
         if reinit_long_flag:
             self.pfm_dyn.reinit_long_map(i, iL, iS)
         elif reinit_short_flag:
@@ -483,7 +480,7 @@ class Simulator:
         self.pfm_dyn.reinit_resident_particles(i)
         self.pfm_dyn.advection(curr_dt, i, reinit_long_flag, reinit_short_flag)
         if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > self.intermediate_loss_start:
-            self.pfm_dyn.compute_intermediate_loss(self.loss_func)
+            self.pfm_dyn.compute_intermediate_loss(self.loss_func, type=1)
         if self.backward_verbose:
             print("[Backprop] Recovered the numerical value of the temporary variables")
 

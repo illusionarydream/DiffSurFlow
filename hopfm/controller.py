@@ -390,16 +390,18 @@ class Polar_Controller:
         Get the phi value at theta, apply RBF
         """
         target_radius = 0.08
-        ratio = 0.5
+        ratio = 0.8
         value = radius - target_radius
-        for i in ti.static(range(-3, self.DOFs + 3)):
+        for i in ti.static(range(self.DOFs)):
             # get the angle: - pi ~ pi
             angle = i * self.sub_theta - np.pi
             # get the weight
             dist = ti.abs(theta - angle) / self.sub_theta
+            if dist > self.DOFs / 2:
+                dist = self.DOFs - dist
             w = self.B_spline(dist)
             # get the control param, here is the sample radius
-            r = self.sigmoid(self.control_params[i % self.DOFs], 10) * 2 * target_radius * ratio - target_radius * ratio
+            r = self.sigmoid(self.control_params[i], 10) * 2 * target_radius * ratio - target_radius * ratio
             # get the value
             value += w * r
 

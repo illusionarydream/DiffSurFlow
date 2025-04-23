@@ -40,8 +40,7 @@ class PfmDynamics:
 
         # * Initialize the particles
         # Particle storage
-        self.resident_particle_num = (self.res[0] + 1) * (self.res[1] + 1)
-
+        self.resident_particle_num = self.res[0] * self.res[1]
         self.particle_num = self.res[0] * self.res[1] * self.particles_per_cell
         self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
 
@@ -116,12 +115,11 @@ class PfmDynamics:
     ):
 
         particles_x_num = particles_per_cell_axis * res_x
-        offset = dist_between_neighbor / 2.0
 
         for i in ti.ndrange(particles_pos.shape[1]):
             id_x = i % particles_x_num
             id_y = i // particles_x_num
-            particles_pos[t, i] = dist_between_neighbor * ti.Vector([id_x, id_y]) + ti.Vector([offset, offset])
+            particles_pos[t, i] = (ti.Vector([id_x, id_y]) + 0.5) * dist_between_neighbor
 
     @ti.kernel
     def init_particles_imp(
@@ -822,16 +820,16 @@ class PfmDynamics:
                 scale = 1.0 / (p2g_weight_x[I] + eps)
                 u_x[I] *= scale
 
-                if p2g_weight_x[I] < 1e-3:
-                    print("I: ", I, "p2g_weight_x[I]: ", p2g_weight_x[I], "u_x[I]: ", u_x[I])
+                # if p2g_weight_x[I] < 1e-3:
+                # print("I: ", I, "p2g_weight_x[I]: ", p2g_weight_x[I], "u_x[I]: ", u_x[I])
 
         for I in ti.grouped(p2g_weight_y):
             if p2g_weight_y[I] > 0:
                 scale = 1.0 / (p2g_weight_y[I] + eps)
                 u_y[I] *= scale
 
-                if p2g_weight_y[I] < 1e-3:
-                    print("I: ", I, "p2g_weight_y[I]: ", p2g_weight_y[I], "u_y[I]: ", u_y[I])
+                # if p2g_weight_y[I] < 1e-3:
+                # print("I: ", I, "p2g_weight_y[I]: ", p2g_weight_y[I], "u_y[I]: ", u_y[I])
 
     @ti.kernel
     def P2G_normalize_grad(
@@ -845,7 +843,6 @@ class PfmDynamics:
         u' = s * u
         u.grad = u'.grad / s
         """
-        # TODO: Normalize the gradient, to avoid numerical instability
         for I in ti.grouped(p2g_weight_x):
             if p2g_weight_x[I] > 0:
                 u_x.grad[I] /= p2g_weight_x[I] + eps
@@ -1095,23 +1092,29 @@ class PfmDynamics:
         )
 
     # * MAIN FUNCTION: Intermediate Loss
-    def compute_intermediate_loss(self, loss_func: ti.template()):
+    def compute_intermediate_loss(self, loss_func: ti.template(), type: int):
+        """
+        type=0: forward mode, will incrementally add the loss
+        type=1: backward mode.
+        """
         # add to the final vorticity incrementally
-        # get_central_vector(
-        #     self.pfm_grid.mac_umidprime.data[0],
-        #     self.pfm_grid.mac_umidprime.data[1],
-        #     self.grid_final_u,
-        # )
-        # curl(self.grid_final_u, self.grid_final_w, self.dx)
-
-        loss_func.compute_U_MSE(
-            ux=self.pfm_grid.mac_umidprime.data[0],
-            uy=self.pfm_grid.mac_umidprime.data[1],
-            grid_w=self.grid_final_w,
-            ux_alpha=self.level_set.mac_alpha[0].data[0],
-            uy_alpha=self.level_set.mac_alpha[0].data[1],
-            cell_type=self.level_set.cell_type[0],
+        get_central_vector(
+            self.pfm_grid.mac_umidprime.data[0],
+            self.pfm_grid.mac_umidprime.data[1],
+            self.grid_final_u,
         )
+        curl(self.grid_final_u, self.grid_final_w, self.dx)
+
+        if type == 0:
+            loss_func.compute_U_MSE(
+                ux=self.pfm_grid.mac_umidprime.data[0],
+                uy=self.pfm_grid.mac_umidprime.data[1],
+                grid_w=self.grid_final_w,
+                ux_alpha=self.level_set.mac_alpha[0].data[0],
+                uy_alpha=self.level_set.mac_alpha[0].data[1],
+                cell_alpha=self.level_set.cell_alpha,
+                cell_type=self.level_set.cell_type[0],
+            )
 
     ########################################################
     ################## BACKWARD VERSION ####################
@@ -1208,6 +1211,16 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: Advection -> P2G -> Poisson -> G2P
     def advection_grad(self, dt: float, t: int, Lflag: bool, Sflag: bool):
+        # advect resident particles x
+        self.RK4_grid_X_resident.grad(
+            self.pfm_particle.x_resident,
+            self.pfm_particle.x0_resident,
+            self.pfm_grid.mac_umidprime.data[0],
+            self.pfm_grid.mac_umidprime.data[1],
+            dt,
+            self.dx,
+            t,
+        )
         # advect x, T_bc
         if Lflag:  # if long reinit, then use the const T_bc0 and const x0 because they are reset.
             self.RK4_T_forward_at_long_reinit.grad(
@@ -1338,15 +1351,16 @@ class PfmDynamics:
             grid_w=self.grid_final_w,
             ux_alpha=self.level_set.mac_alpha[0].data[0],
             uy_alpha=self.level_set.mac_alpha[0].data[1],
+            cell_alpha=self.level_set.cell_alpha,
             cell_type=self.level_set.cell_type[0],
         )
 
         # grid_final_w.grad -> grid_final_u.grad
-        # curl.grad(self.grid_final_u, self.grid_final_w, self.dx)
+        curl.grad(self.grid_final_u, self.grid_final_w, self.dx)
 
         # grid_final_u.grad -> mac_umidprime.grad
-        # get_central_vector.grad(
-        #     self.pfm_grid.mac_umidprime.data[0],
-        #     self.pfm_grid.mac_umidprime.data[1],
-        #     self.grid_final_u,
-        # )
+        get_central_vector.grad(
+            self.pfm_grid.mac_umidprime.data[0],
+            self.pfm_grid.mac_umidprime.data[1],
+            self.grid_final_u,
+        )

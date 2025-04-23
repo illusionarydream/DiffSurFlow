@@ -37,20 +37,21 @@ class LossFunc:
         grid_w: ti.template(),
         ux_alpha: ti.template(),
         uy_alpha: ti.template(),
+        cell_alpha: ti.template(),
         cell_type: ti.template(),
     ):
         # vorticity
         # only consider the vorticity after the obstacle
-        # for I in ti.grouped(grid_w):
-        #     self.U_sum[None] += (grid_w[I]) ** 2 * self.k_vort
+        for I in ti.grouped(grid_w):
+            self.U_sum[None] += (grid_w[I] * cell_alpha[I]) ** 2 * self.k_vort
 
         # velocity
-        for I in ti.grouped(ux):
-            # ! ignore cell_alpha
-            # if cell_type[I] == level_set_utils.FLUID:
-            #     self.U_sum[None] += (ux[I] - 0.2) ** 2 * self.k_vel
-            # ! consider cell_alpha
-            self.U_sum[None] += ((ux[I] - 0.2) * ux_alpha[I]) ** 2 * self.k_vel
+        # for I in ti.grouped(ux):
+        #     # ! ignore cell_alpha
+        #     # if cell_type[I] == level_set_utils.FLUID:
+        #     #     self.U_sum[None] += (ux[I] - 0.2) ** 2 * self.k_vel
+        #     # ! consider cell_alpha
+        #     self.U_sum[None] += ((ux[I] - 0.2) * ux_alpha[I]) ** 2 * self.k_vel
 
     @ti.kernel
     def compute_param_L2(

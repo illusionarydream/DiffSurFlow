@@ -41,9 +41,10 @@ class NeuralLevelSet:
         self.reset()
 
         # * Controll
+        self.center = ti.field(dtype=real, shape=(2))
         self.radius = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
         self.k = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
-        self.polar_controller = Polar_Controller(DOFs=16, needs_grad=needs_grad)
+        self.polar_controller = Polar_Controller(DOFs=12, needs_grad=needs_grad)
 
     # * Reset
     def reset(self):
@@ -338,11 +339,12 @@ class NeuralLevelSet:
     def init_control_params(self, radius=0.1, k=1.0):
         self.radius.fill(radius)
         self.k.fill(k)
+        self.center.from_numpy(np.array([0.25, 0.5]).astype(np.float32))
         self.polar_controller.init_weights()
 
     def init_levelset(self, mac_bc):
         # phi init
-        self.init_phi(ti.Vector([0.25, 0.5]))
+        self.init_phi(self.center)
         # self.init_amplifier_phi(self.k)
         # self.init_ellipse_phi(
         #     center=ti.Vector([0.5, 0.5]),
@@ -403,7 +405,7 @@ class NeuralLevelSet:
         self.init_mac_alpha.grad()
 
         # phi.grad -> radius.grad
-        self.init_phi.grad(ti.Vector([0.5, 0.5]))
+        self.init_phi.grad(self.center)
         # self.init_amplifier_phi.grad(self.k)
         # self.init_ellipse_phi.grad(
         #     center=ti.Vector([0.5, 0.5]),
