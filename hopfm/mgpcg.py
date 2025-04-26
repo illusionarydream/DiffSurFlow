@@ -239,11 +239,31 @@ class MGPCG:
         self.z[0].fill(0)
         for l in range(self.n_mg_levels - 1):
             for _ in range(self.pre_and_post_smoothing):
-                self.smooth(l, 0, u_alpha[l].data[0], u_alpha[l].data[1], self.mac_types[l].data[0], self.mac_types[l].data[1])
-                self.smooth(l, 1, u_alpha[l].data[0], u_alpha[l].data[1], self.mac_types[l].data[0], self.mac_types[l].data[1])
+                self.smooth(
+                    l,
+                    0,
+                    u_alpha[l].data[0],
+                    u_alpha[l].data[1],
+                    self.mac_types[l].data[0],
+                    self.mac_types[l].data[1],
+                )
+                self.smooth(
+                    l,
+                    1,
+                    u_alpha[l].data[0],
+                    u_alpha[l].data[1],
+                    self.mac_types[l].data[0],
+                    self.mac_types[l].data[1],
+                )
             self.z[l + 1].fill(0)
             self.r[l + 1].fill(0)
-            self.restrict(l, u_alpha[l].data[0], u_alpha[l].data[1], self.mac_types[l].data[0], self.mac_types[l].data[1])
+            self.restrict(
+                l,
+                u_alpha[l].data[0],
+                u_alpha[l].data[1],
+                self.mac_types[l].data[0],
+                self.mac_types[l].data[1],
+            )
 
         for _ in range(self.bottom_smoothing):
             self.smooth(
@@ -266,8 +286,22 @@ class MGPCG:
         for l in reversed(range(self.n_mg_levels - 1)):
             self.prolongate(l)
             for _ in range(self.pre_and_post_smoothing):
-                self.smooth(l, 1, u_alpha[l].data[0], u_alpha[l].data[1], self.mac_types[l].data[0], self.mac_types[l].data[1])
-                self.smooth(l, 0, u_alpha[l].data[0], u_alpha[l].data[1], self.mac_types[l].data[0], self.mac_types[l].data[1])
+                self.smooth(
+                    l,
+                    0,
+                    u_alpha[l].data[0],
+                    u_alpha[l].data[1],
+                    self.mac_types[l].data[0],
+                    self.mac_types[l].data[1],
+                )
+                self.smooth(
+                    l,
+                    1,
+                    u_alpha[l].data[0],
+                    u_alpha[l].data[1],
+                    self.mac_types[l].data[0],
+                    self.mac_types[l].data[1],
+                )
 
     def solve(self, u_alpha, max_iters=-1, eps=1e-12, tol=1e-12, verbose=False):
         """
@@ -278,7 +312,7 @@ class MGPCG:
         :parameter abs_tol: Specify the absolute tolerance of loss.
         :parameter rel_tol: Specify the tolerance of loss relative to initial loss.
         """
-        all_neumann = self.boundary_types.sum() == 2 * 2 * self.dim
+        all_neumann = self.boundary_types.sum() == level_set_utils.SOLID * 2 * self.dim
 
         # self.r = b - Ax = b    since self.x = 0
         # self.p = self.r = self.r + 0 self.p

@@ -137,11 +137,6 @@ class GridInterpolator:
         interped = 0.0
         # new_C = ti.Matrix.zero(float, 2, 2)
 
-        # get weight sum
-        # for i in ti.static(range(self.shape_min, self.shape_max)):
-        #     for j in ti.static(range(self.shape_min, self.shape_max)):
-        #         weight_sum += sample(alpha, iu + i, iv + j) * w_x[i] * w_y[j]
-
         # loop over 16 indices
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
@@ -192,11 +187,10 @@ class GridInterpolator:
 
         m_alpha = 0.0
         # get m_alpha, interp the alpha value in the particle position
-        # for i in ti.static(range(self.shape_min, self.shape_max)):
-        #     for j in ti.static(range(self.shape_min, self.shape_max)):
-        #         ii, jj = int(iu + i + eps), int(iv + j + eps)
-        #         if 0 <= ii < u_dim and 0 <= jj < v_dim:
-        #             m_alpha += alpha[ii, jj] * w_x[i] * w_y[j]
+        for i in ti.static(range(self.shape_min, self.shape_max)):
+            for j in ti.static(range(self.shape_min, self.shape_max)):
+                ii, jj = int(iu + i + eps), int(iv + j + eps)
+                m_alpha += sample(alpha, ii, jj) * w_x[i] * w_y[j]
 
         # loop over 16 indices
         for i in ti.static(range(self.shape_min, self.shape_max)):
@@ -207,17 +201,11 @@ class GridInterpolator:
                     dpos = ti.Vector([ii - u, jj - v]) * dx
                     delta = grad_m[D_idx, :].dot(dpos)
 
-                    w[ii, jj] += weight
+                    w[ii, jj] += weight * sample(alpha, ii, jj)
                     if use_APIC:
-                        vf[ii, jj] += (m[D_idx] + delta) * weight
+                        vf[ii, jj] += (m[D_idx] + delta) * weight * m_alpha
                     else:
-                        vf[ii, jj] += (m[D_idx]) * weight
-
-                    # w[ii, jj] += weight
-                    # if use_APIC:
-                    #     vf[ii, jj] += (m[D_idx] + delta) * weight
-                    # else:
-                    #     vf[ii, jj] += (m[D_idx]) * weight
+                        vf[ii, jj] += (m[D_idx]) * weight * m_alpha
 
     @ti.func
     def interp_ctr_with_time(self, ctr_X, p, dx, output_i, output_j, time_step, BL_x=0.5, BL_y=0.5):

@@ -6,10 +6,9 @@ from tensor import *
 
 @ti.data_oriented
 class PfmParticle:
-    def __init__(self, dim, num, resident_num, steps_shape, needs_grad=False):
+    def __init__(self, dim, num, steps_shape, needs_grad=False):
         self.dim = dim
         self.num = num
-        self.resident_num = resident_num
         self.steps_shape = steps_shape
 
         self.x0 = ti.Vector.field(self.dim, float, shape=self.num)  # x0, constant
@@ -28,11 +27,3 @@ class PfmParticle:
         self.grad_m_b = ti.Matrix.field(
             self.dim, self.dim, float, shape=(self.steps_shape[1], self.num), needs_grad=needs_grad
         )  # grad_m_b, ts variable
-
-        # resident particles.
-        self.x0_resident = ti.Vector.field(self.dim, float, shape=self.resident_num)  # resident x0, constant
-        self.x_resident = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.resident_num), needs_grad=needs_grad)  # resident x, t
-        self.m_resident = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.resident_num), needs_grad=needs_grad)  # resident m, t
-        self.grad_m_resident = ti.Matrix.field(
-            self.dim, self.dim, float, shape=(self.steps_shape[0], self.resident_num), needs_grad=needs_grad
-        )  # resident grad_m, t

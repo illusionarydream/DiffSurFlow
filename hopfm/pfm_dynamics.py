@@ -40,15 +40,13 @@ class PfmDynamics:
 
         # * Initialize the particles
         # Particle storage
-        self.resident_particle_num = self.res[0] * self.res[1]
-        self.particle_num = self.res[0] * self.res[1] * self.particles_per_cell
+        self.particle_num = (self.res[0] + 2 * self.protected_region) * (self.res[1] + 2 * self.protected_region) * self.particles_per_cell
         self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
 
         # Particle system
         self.pfm_particle = PfmParticle(
             dim=self.dim,
             num=self.particle_num,
-            resident_num=self.resident_particle_num,
             steps_shape=self.steps_shape,
             needs_grad=self.use_gradient_descent,
         )
@@ -110,16 +108,18 @@ class PfmDynamics:
         particles_pos: ti.template(),
         res_x: int,
         particles_per_cell_axis: int,
+        protected_region: int,
         dist_between_neighbor: float,
         t: int,
     ):
 
         particles_x_num = particles_per_cell_axis * res_x
+        offset = ti.Vector([protected_region, protected_region]) * particles_per_cell_axis
 
         for i in ti.ndrange(particles_pos.shape[1]):
             id_x = i % particles_x_num
             id_y = i // particles_x_num
-            particles_pos[t, i] = (ti.Vector([id_x, id_y]) + 0.5) * dist_between_neighbor
+            particles_pos[t, i] = (ti.Vector([id_x, id_y]) - offset + 0.5) * dist_between_neighbor
 
     @ti.kernel
     def init_particles_imp(
@@ -350,64 +350,6 @@ class PfmDynamics:
             # u4, grad_u_at_psi = self.interp_u_MAC_grad(u_x0, u_y0, psi_x3, dx)
             # final advance
             psi_x_out[i, j] = psi_x_in[i, j] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
-
-    @ti.kernel
-    def RK4_grid_X_resident(
-        self,
-        x_out: ti.template(),
-        x_in: ti.template(),
-        u_x0: ti.template(),
-        u_y0: ti.template(),
-        dt: float,
-        dx: float,
-        t: int,
-    ):
-        for i in x_in:
-            neg_dt = -1 * dt  # travel back in time
-            # first
-            u1, _ = self.grid_intp.interp_u_MAC_grad(
-                u_x0,
-                u_y0,
-                self.level_set.mac_alpha[0].data[0],
-                self.level_set.mac_alpha[0].data[1],
-                x_in[i],
-                dx,
-            )
-            # prepare second
-            psi_x1 = x_in[i] + 0.5 * neg_dt * u1  # advance 0.5 steps
-            # second
-            u2, _ = self.grid_intp.interp_u_MAC_grad(
-                u_x0,
-                u_y0,
-                self.level_set.mac_alpha[0].data[0],
-                self.level_set.mac_alpha[0].data[1],
-                psi_x1,
-                dx,
-            )
-            # prepare third
-            psi_x2 = x_in[i] + 0.5 * neg_dt * u2  # advance 0.5 again
-            # third
-            u3, _ = self.grid_intp.interp_u_MAC_grad(
-                u_x0,
-                u_y0,
-                self.level_set.mac_alpha[0].data[0],
-                self.level_set.mac_alpha[0].data[1],
-                psi_x2,
-                dx,
-            )
-            # prepare fourth
-            psi_x3 = x_in[i] + 1.0 * neg_dt * u3
-            # fourth
-            u4, _ = self.grid_intp.interp_u_MAC_grad(
-                u_x0,
-                u_y0,
-                self.level_set.mac_alpha[0].data[0],
-                self.level_set.mac_alpha[0].data[1],
-                psi_x3,
-                dx,
-            )
-            # final advance
-            x_out[t + 1, i] = x_in[i] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
 
     @ti.kernel
     def RK4_T_forward(
@@ -729,9 +671,6 @@ class PfmDynamics:
         m: ti.template(),
         grad_m: ti.template(),
         x: ti.template(),
-        m_resident: ti.template(),
-        grad_m_resident: ti.template(),
-        x_resident: ti.template(),
         u_x: ti.template(),
         u_y: ti.template(),
         p2g_weight_x: ti.template(),
@@ -749,9 +688,6 @@ class PfmDynamics:
 
         Main Process:
         1. mp, grad mp -> ui (actually mi).
-
-        resident particles:
-        3. mp, grad mp -> ui (actually mi).
         """
         for i in m:
             # horizontal impulse
@@ -783,36 +719,6 @@ class PfmDynamics:
                 1,
             )
 
-        for i in ti.ndrange(m_resident.shape[1]):
-            # horizontal impulse
-            self.grid_intp.interp_P2G(
-                u_x,
-                self.level_set.mac_alpha[0].data[0],
-                x_resident[t, i],
-                m_resident[t, i],
-                grad_m_resident[t, i],
-                p2g_weight_x,
-                dx,
-                self.use_APIC,
-                0.0,
-                0.5,
-                0,
-            )
-            # vertical impulse
-            self.grid_intp.interp_P2G(
-                u_y,
-                self.level_set.mac_alpha[0].data[1],
-                x_resident[t, i],
-                m_resident[t, i],
-                grad_m_resident[t, i],
-                p2g_weight_y,
-                dx,
-                self.use_APIC,
-                0.5,
-                0.0,
-                1,
-            )
-
     @ti.kernel
     def P2G_normalize(self, u_x: ti.template(), u_y: ti.template(), p2g_weight_x: ti.template(), p2g_weight_y: ti.template()):
         for I in ti.grouped(p2g_weight_x):
@@ -820,7 +726,7 @@ class PfmDynamics:
                 scale = 1.0 / (p2g_weight_x[I] + eps)
                 u_x[I] *= scale
 
-                # if p2g_weight_x[I] < 1e-3:
+                # if I[0] == 127 and 70 <= I[1] <= 72:
                 # print("I: ", I, "p2g_weight_x[I]: ", p2g_weight_x[I], "u_x[I]: ", u_x[I])
 
         for I in ti.grouped(p2g_weight_y):
@@ -828,7 +734,7 @@ class PfmDynamics:
                 scale = 1.0 / (p2g_weight_y[I] + eps)
                 u_y[I] *= scale
 
-                # if p2g_weight_y[I] < 1e-3:
+                # if I[0] == 127 and 70 <= I[1] <= 72:
                 # print("I: ", I, "p2g_weight_y[I]: ", p2g_weight_y[I], "u_y[I]: ", u_y[I])
 
     @ti.kernel
@@ -854,35 +760,6 @@ class PfmDynamics:
     #######################################################
     ################## FORWARD VERSION ####################
     #######################################################
-
-    # * MAIN FUNCTION: Reinitalization
-    def reinit_resident_particles(self, t: int):
-        """
-        Main Process:
-        1. Reset m_a.
-        2. Reset grad_m_b.
-        Partially reinit every cell particles.
-        For example, when the cell contains 4 particles, I will reinit one of the 4 particles. This step aims to ensure each cell has at least one particles.
-        """
-        # resident m=Interp(resident x0, mac_u)
-        self.init_particles_imp(
-            self.pfm_particle.m_resident,
-            self.pfm_particle.x0_resident,
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            self.dx,
-            t,
-        )
-        # pfm eq19: u -> resident grad_m
-        self.init_particles_imp_grad_m_at_long_reinit(
-            self.pfm_particle.x0_resident,
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            self.pfm_particle.grad_m_resident,
-            self.dx,
-            -1,  # useless param.
-            t,
-        )
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map(self, t: int, tS: int):
@@ -1025,16 +902,6 @@ class PfmDynamics:
                 1,
                 t,
             )  # update T and x.
-        # advect resident particles x
-        self.RK4_grid_X_resident(
-            self.pfm_particle.x_resident,
-            self.pfm_particle.x0_resident,
-            self.pfm_grid.mac_umidprime.data[0],
-            self.pfm_grid.mac_umidprime.data[1],
-            dt,
-            self.dx,
-            t,
-        )
 
     # * MAIN FUNCTION: Particle2Grid
     def particle_to_grid(self, t: int, tL: int, tS: int):
@@ -1063,9 +930,6 @@ class PfmDynamics:
             self.pfm_particle.m,
             self.pfm_particle.grad_m,
             self.pfm_particle.x,
-            self.pfm_particle.m_resident,
-            self.pfm_particle.grad_m_resident,
-            self.pfm_particle.x_resident,
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],
             self.pfm_grid.mac_p2g_weight.data[0],
@@ -1148,28 +1012,6 @@ class PfmDynamics:
         self.grid_final_u.grad.fill(0)
         self.grid_final_w.grad.fill(0)
 
-    # * MAIN FUNCTION: Reinitalization of the resident particles
-    def reinit_resident_particles_grad(self, t: int):
-        # pfm eq19: u -> resident grad_m
-        self.init_particles_imp_grad_m_at_long_reinit.grad(
-            self.pfm_particle.x0_resident,
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            self.pfm_particle.grad_m_resident,
-            self.dx,
-            -1,  # useless param.
-            t,
-        )
-        # resident m=Interp(resident x0, mac_u)
-        self.init_particles_imp.grad(
-            self.pfm_particle.m_resident,
-            self.pfm_particle.x0_resident,
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            self.dx,
-            t,
-        )
-
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map_grad(self, t: int, tS: int):
         # T_ab=T_ac
@@ -1211,16 +1053,6 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: Advection -> P2G -> Poisson -> G2P
     def advection_grad(self, dt: float, t: int, Lflag: bool, Sflag: bool):
-        # advect resident particles x
-        self.RK4_grid_X_resident.grad(
-            self.pfm_particle.x_resident,
-            self.pfm_particle.x0_resident,
-            self.pfm_grid.mac_umidprime.data[0],
-            self.pfm_grid.mac_umidprime.data[1],
-            dt,
-            self.dx,
-            t,
-        )
         # advect x, T_bc
         if Lflag:  # if long reinit, then use the const T_bc0 and const x0 because they are reset.
             self.RK4_T_forward_at_long_reinit.grad(
@@ -1325,9 +1157,6 @@ class PfmDynamics:
             self.pfm_particle.m,
             self.pfm_particle.grad_m,
             self.pfm_particle.x,
-            self.pfm_particle.m_resident,
-            self.pfm_particle.grad_m_resident,
-            self.pfm_particle.x_resident,
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],
             self.pfm_grid.mac_p2g_weight.data[0],

@@ -199,13 +199,11 @@ class NeuralLevelSet:
         cell_type denotes the type of the cell.
         cell_type = FLUID: 4/8 mac edges has one fluid
         cell_type = SOLID: 4/8 mac edges has one solid
+        cell type = AIR: no air cell now
         cell_alpha denotes the fluid permeability of the cell.
         """
         for l in ti.static(range(0, self.n_mg_levels)):
             for I in ti.grouped(self.cell_type[l]):
-                self.cell_type[l][I] = level_set_utils.SOLID  # inside
-
-                # outside
                 if (
                     self.mac_types[l].data[0][I] == level_set_utils.FLUID
                     or self.mac_types[l].data[1][I] == level_set_utils.FLUID
@@ -213,6 +211,8 @@ class NeuralLevelSet:
                     or self.mac_types[l].data[1][I[0], I[1] + 1] == level_set_utils.FLUID
                 ):
                     self.cell_type[l][I] = level_set_utils.FLUID
+                else:
+                    self.cell_type[l][I] = level_set_utils.SOLID
 
         # cell alpha
         for I in ti.grouped(self.cell_alpha):
@@ -387,9 +387,10 @@ class NeuralLevelSet:
                     "type21": self.mac_types[2].data[1].to_numpy(),
                     "type30": self.mac_types[3].data[0].to_numpy(),
                     "type31": self.mac_types[3].data[1].to_numpy(),
-                    "cell00": self.cell_type[0].to_numpy(),
-                    "cell01": self.cell_type[1].to_numpy(),
-                    "cell10": self.cell_type[2].to_numpy(),
+                    "cell0": self.cell_type[0].to_numpy(),
+                    "cell1": self.cell_type[1].to_numpy(),
+                    "cell2": self.cell_type[2].to_numpy(),
+                    "cell3": self.cell_type[3].to_numpy(),
                     "usolid0": self.mac_usolid.data[0].to_numpy(),
                     "usolid1": self.mac_usolid.data[1].to_numpy(),
                 },
