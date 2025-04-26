@@ -10,7 +10,7 @@ def load_velocity_field(file_path, label="u"):
 
     if u.ndim == 3:
         return u.transpose(1, 0, 2)  # shape: (cols, rows, 2)
-        # return u.transpose(1, 0, 2)  # shape: (cols, rows, 2)
+        # return u.transpose(1, 0, 2)[60:80, 100:128]  # shape: (cols, rows, 2)
     elif u.ndim == 2:
         return u.transpose(1, 0)  # shape: (cols, rows)
 
@@ -57,7 +57,7 @@ def plot_velocity_field(velocity_field, show_quiver=True, save_fig=False, file_p
         max_magnitude = np.max(magnitude)
 
         # 设置最大箭头长度（单位长度内最多这么长）
-        max_arrow_length = 2.0  # 上限
+        max_arrow_length = 5.0  # 上限
         normalized_scale = max_magnitude / max_arrow_length if max_magnitude > 0 else 1
 
         # 调整箭头的粗细
