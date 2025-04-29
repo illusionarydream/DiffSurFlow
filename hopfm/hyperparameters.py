@@ -11,8 +11,8 @@ config = {
     # "res": [1024, 256],
     "res": [128, 128],
     "total_steps": 4001,
-    "reinit_every": 10,
-    "reinit_every_grad_m": 4,
+    "reinit_every": 6,
+    "reinit_every_grad_m": 2,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,
@@ -20,19 +20,19 @@ config = {
     #
     # Time Step and CFL Settings
     "fixed_dt": 0.006,
-    "use_CFL": True,
+    "use_CFL": False,
     "CFL": 0.5,
-    "use_dt_list": False,
-    "time_interval": 400,
-    "dt_list": [0.002, 0.002, 0.006, 0.006, 0.006],
+    "use_dt_list": True,
+    "time_interval": 1000,
+    "dt_list": [0.005, 0.005, 0.005, 0.005, 0.005],
     #
     # Particle and Grid Initialization Hyperparameters
     "particles_per_cell": 4,
-    "protected_region": 0,
+    "protected_region": 2,
     #
     # Time and Visualization Settings
     "use_visualization": True,
-    "visualize_every": 5,
+    "visualize_every": 20,
     "use_save_particles": False,
     "use_save_grid": True,
     "use_save_vorticity": False,

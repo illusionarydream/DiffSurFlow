@@ -94,17 +94,17 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_bc.init_constant()
 
             # * set initial grid velocity field
-            # init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.0, 0.0]))
-            self.pfm_dyn.grid_init_u.from_numpy(
-                np.load(
-                    "logs/wind-256x256-Karman-base/grid/grid_velocity_50.npy",
-                    allow_pickle=True,
-                ).item()["u"],
-            )
+            init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.0, 0.0]))
+            # self.pfm_dyn.grid_init_u.from_numpy(
+            #     np.load(
+            #         "logs/wind-256x256-Karman-base/grid/grid_velocity_200.npy",
+            #         allow_pickle=True,
+            #     ).item()["u"],
+            # )
 
             # * set initial level set
             self.pfm_dyn.level_set.init_control_params()
-            self.pfm_dyn.level_set.load_ckpts("logs/wind-256x256-Karman-base/checkpoints/ckpt_2.npz")
+            # self.pfm_dyn.level_set.load_ckpts("logs/wind-256x256-Karman-base/checkpoints/ckpt_2.npz")
         else:
             print("[LOAD] Load the initial state from checkpoint")
             assert False, "Not supported yet"

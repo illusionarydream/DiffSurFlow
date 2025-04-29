@@ -58,15 +58,6 @@ def sample(qf: ti.template(), u: float, v: float):
 
 
 @ti.func
-def sample_with_zero(qf: ti.template(), u: float, v: float):
-    u_dim, v_dim = qf.shape
-    i, j = int(u), int(v)
-    if i < 0 or i >= u_dim or j < 0 or j >= v_dim:
-        return 0.0
-    return qf[i, j]
-
-
-@ti.func
 def sample3D(qf: ti.template(), u: float, v: float, w: float):
     u_dim, v_dim, w_dim = qf.shape
     i = ti.max(0, ti.min(int(u), u_dim - 1))

@@ -720,7 +720,13 @@ class PfmDynamics:
             )
 
     @ti.kernel
-    def P2G_normalize(self, u_x: ti.template(), u_y: ti.template(), p2g_weight_x: ti.template(), p2g_weight_y: ti.template()):
+    def P2G_normalize(
+        self,
+        u_x: ti.template(),
+        u_y: ti.template(),
+        p2g_weight_x: ti.template(),
+        p2g_weight_y: ti.template(),
+    ):
         for I in ti.grouped(p2g_weight_x):
             if p2g_weight_x[I] > 0:
                 scale = 1.0 / (p2g_weight_x[I] + eps)
@@ -736,6 +742,13 @@ class PfmDynamics:
 
                 # if I[0] == 127 and 70 <= I[1] <= 72:
                 # print("I: ", I, "p2g_weight_y[I]: ", p2g_weight_y[I], "u_y[I]: ", u_y[I])
+
+        # ! TRICK: AIR boundary set to zero
+        for i in range(self.res[1] + 1):
+            u_y[self.res[0] - 1, i] = u_y[self.res[0] - 2, i]
+
+        for i in range(self.res[1]):
+            u_x[self.res[0], i] = 0.0
 
     @ti.kernel
     def P2G_normalize_grad(
@@ -823,6 +836,8 @@ class PfmDynamics:
         Step3: Poisson Solver
         """
         if self.use_midpoint_vel:
+
+            # ! =========== Some Fucking Debug ==============
             # mac_psi, mac_T <- mac_X0, mac_T0, mac_u*
             self.RK4_grid(
                 self.pfm_grid.mac_psi.data[0],
@@ -855,6 +870,14 @@ class PfmDynamics:
                 self.pfm_grid.mac_psi.data[1],
                 self.dx,
             )
+            # ! =========== Some Fucking Debug ==============
+
+            # ? debug
+            # self.solver.test_for_divergence(
+            #     self.pfm_grid.mac_umid,
+            #     self.level_set.mac_alpha,
+            #     self.level_set.mac_usolid,
+            # )
             # solve Poisson for the midpoint velocity field
             copy_to(self.pfm_grid.mac_umid.data[0], self.pfm_grid.mac_umidprime.data[0])
             copy_to(self.pfm_grid.mac_umid.data[1], self.pfm_grid.mac_umidprime.data[1])
@@ -943,7 +966,6 @@ class PfmDynamics:
             self.pfm_grid.mac_p2g_weight.data[0],
             self.pfm_grid.mac_p2g_weight.data[1],
         )
-
         # Poisson
         copy_to(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0])
         copy_to(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1])

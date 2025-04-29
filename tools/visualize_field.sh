@@ -1,15 +1,16 @@
 python visualize_field.py \
     -d /mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-Karman-tmp \
-    -f grid/grid_velocity \
+    -f grid/grid_velocity\
     -l vort \
-    -i 26
+    -s True \
+    -i 81
 # python visualize_field.py \
 #     -d /mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/ \
 #     -f alpha \
-#     -l alpha30 \
+#     -l u_div \
 #     -i 0
 # python visualize_field.py \
 #     -d /mnt/data/quanyuhao/ho-particle-flow-maps/hopfm/logs/wind-256x256-Karman-tmp \
-#     -f alpha \
-#     -l type00 \
-#     -i 0
+#     -f grid/pressure\
+#     -l p1 \
+#     -i 3

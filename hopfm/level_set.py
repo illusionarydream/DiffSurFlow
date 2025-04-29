@@ -336,7 +336,7 @@ class NeuralLevelSet:
     ############################
     ############################
 
-    def init_control_params(self, radius=0.1, k=1.0):
+    def init_control_params(self, radius=0.08, k=1.0):
         self.radius.fill(radius)
         self.k.fill(k)
         self.center.from_numpy(np.array([0.25, 0.5]).astype(np.float32))

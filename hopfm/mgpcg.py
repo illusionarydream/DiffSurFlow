@@ -97,13 +97,13 @@ class MGPCG:
         """
         ret = ti.cast(0.0, self.real)
         i, j = I[0], I[1]
-        if ux_types[i, j] != level_set_utils.AIR:
+        if ux_types[i, j] == level_set_utils.FLUID:
             ret += ux_alpha[i, j] * sample(x, i - 1, j)
-        if ux_types[i + 1, j] != level_set_utils.AIR:
+        if ux_types[i + 1, j] == level_set_utils.FLUID:
             ret += ux_alpha[i + 1, j] * sample(x, i + 1, j)
-        if uy_types[i, j] != level_set_utils.AIR:
+        if uy_types[i, j] == level_set_utils.FLUID:
             ret += uy_alpha[i, j] * sample(x, i, j - 1)
-        if uy_types[i, j + 1] != level_set_utils.AIR:
+        if uy_types[i, j + 1] == level_set_utils.FLUID:
             ret += uy_alpha[i, j + 1] * sample(x, i, j + 1)
         return ret
 
@@ -210,20 +210,19 @@ class MGPCG:
     ):
         # phase = red/black Gauss-Seidel phase
         for I in ti.grouped(self.r[l]):
-            if self.cell_types[l][I] == level_set_utils.FLUID:
-                if (I.sum()) & 1 == phase:
-                    multiplier = self.num_fluid_neighbors(self.z[l], I, ux_alpha, uy_alpha)
-                    self.z[l][I] = (
-                        self.r[l][I]
-                        + self.neighbor_sum(
-                            self.z[l],
-                            I,
-                            ux_alpha,
-                            uy_alpha,
-                            ux_types,
-                            uy_types,
-                        )
-                    ) / multiplier
+            if (I.sum()) & 1 == phase and self.cell_types[l][I] == level_set_utils.FLUID:
+                multiplier = self.num_fluid_neighbors(self.z[l], I, ux_alpha, uy_alpha)
+                self.z[l][I] = (
+                    self.r[l][I]
+                    + self.neighbor_sum(
+                        self.z[l],
+                        I,
+                        ux_alpha,
+                        uy_alpha,
+                        ux_types,
+                        uy_types,
+                    )
+                ) / multiplier
 
     @ti.kernel
     def recenter(self, r: ti.template()):  # so that the mean value of r is 0
@@ -265,7 +264,7 @@ class MGPCG:
                 self.mac_types[l].data[1],
             )
 
-        for _ in range(self.bottom_smoothing):
+        for _ in range(self.bottom_smoothing // 2):
             self.smooth(
                 self.n_mg_levels - 1,
                 0,
@@ -282,13 +281,30 @@ class MGPCG:
                 self.mac_types[self.n_mg_levels - 1].data[0],
                 self.mac_types[self.n_mg_levels - 1].data[1],
             )
+        for _ in range(self.bottom_smoothing // 2):
+            self.smooth(
+                self.n_mg_levels - 1,
+                1,
+                u_alpha[self.n_mg_levels - 1].data[0],
+                u_alpha[self.n_mg_levels - 1].data[1],
+                self.mac_types[self.n_mg_levels - 1].data[0],
+                self.mac_types[self.n_mg_levels - 1].data[1],
+            )
+            self.smooth(
+                self.n_mg_levels - 1,
+                0,
+                u_alpha[self.n_mg_levels - 1].data[0],
+                u_alpha[self.n_mg_levels - 1].data[1],
+                self.mac_types[self.n_mg_levels - 1].data[0],
+                self.mac_types[self.n_mg_levels - 1].data[1],
+            )
 
         for l in reversed(range(self.n_mg_levels - 1)):
             self.prolongate(l)
             for _ in range(self.pre_and_post_smoothing):
                 self.smooth(
                     l,
-                    0,
+                    1,
                     u_alpha[l].data[0],
                     u_alpha[l].data[1],
                     self.mac_types[l].data[0],
@@ -296,7 +312,7 @@ class MGPCG:
                 )
                 self.smooth(
                     l,
-                    1,
+                    0,
                     u_alpha[l].data[0],
                     u_alpha[l].data[1],
                     self.mac_types[l].data[0],
@@ -557,7 +573,6 @@ class MGPCG_2(MGPCG):
         self.apply_bc(u_horizontal, u_vertical, u_solid.data[0], u_solid.data[1])
 
         # ? debug
-        # print(u_horizontal[192, 128], u_vertical[192, 128])
         # np.save(
         #     "logs/alpha_0.npy",
         #     {
@@ -566,7 +581,27 @@ class MGPCG_2(MGPCG):
         #         "u_y": u_vertical.to_numpy(),
         #     },
         # )
-        # assert False, "debugging MGPCG_2.py"
+
+    def test_for_divergence(self, u, u_alpha, u_solid):
+        self.divergence(
+            u.data[0],
+            u.data[1],
+            u_alpha[0].data[0],
+            u_alpha[0].data[1],
+            u_solid.data[0],
+            u_solid.data[1],
+        )
+
+        # ? debug
+        np.save(
+            "logs/alpha_0.npy",
+            {
+                "u_div": self.u_div.to_numpy(),
+                "u_x": u.data[0].to_numpy(),
+                "u_y": u.data[1].to_numpy(),
+            },
+        )
+        assert False, "test_for_divergence: debug done."
 
 
 class MGPCG_2_grad(MGPCG):

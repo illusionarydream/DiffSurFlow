@@ -42,6 +42,9 @@ class MGPCGPoissonSolver:
 
     @ti.kernel
     def init_gridtype(self, grid0: ti.template(), grid: ti.template()):
+        """
+        init fine grid type (coarse grid type is already initialized)
+        """
         for I in ti.grouped(grid):
             I2 = I * 2
 
