@@ -185,12 +185,12 @@ class GridInterpolator:
             1.0 / 6.0 * (dt - 1.0) ** 3,
         ]
 
-        m_alpha = 0.0
+        # m_alpha = 0.0
         # get m_alpha, interp the alpha value in the particle position
-        for i in ti.static(range(self.shape_min, self.shape_max)):
-            for j in ti.static(range(self.shape_min, self.shape_max)):
-                ii, jj = int(iu + i + eps), int(iv + j + eps)
-                m_alpha += sample(alpha, ii, jj) * w_x[i] * w_y[j]
+        # for i in ti.static(range(self.shape_min, self.shape_max)):
+        #     for j in ti.static(range(self.shape_min, self.shape_max)):
+        #         ii, jj = int(iu + i + eps), int(iv + j + eps)
+        #         m_alpha += sample(alpha, ii, jj) * w_x[i] * w_y[j]
 
         # loop over 16 indices
         for i in ti.static(range(self.shape_min, self.shape_max)):
@@ -201,11 +201,11 @@ class GridInterpolator:
                     dpos = ti.Vector([ii - u, jj - v]) * dx
                     delta = grad_m[D_idx, :].dot(dpos)
 
-                    w[ii, jj] += weight * sample(alpha, ii, jj)
+                    w[ii, jj] += weight
                     if use_APIC:
-                        vf[ii, jj] += (m[D_idx] + delta) * weight * m_alpha
+                        vf[ii, jj] += (m[D_idx] + delta) * weight
                     else:
-                        vf[ii, jj] += (m[D_idx]) * weight * m_alpha
+                        vf[ii, jj] += (m[D_idx]) * weight
 
     @ti.func
     def interp_ctr_with_time(self, ctr_X, p, dx, output_i, output_j, time_step, BL_x=0.5, BL_y=0.5):

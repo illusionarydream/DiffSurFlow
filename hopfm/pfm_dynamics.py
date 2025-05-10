@@ -727,27 +727,38 @@ class PfmDynamics:
         p2g_weight_x: ti.template(),
         p2g_weight_y: ti.template(),
     ):
+        threshold = 1.0
         for I in ti.grouped(p2g_weight_x):
             if p2g_weight_x[I] > 0:
-                scale = 1.0 / (p2g_weight_x[I] + eps)
-                u_x[I] *= scale
+
+                if p2g_weight_x[I] < threshold:
+                    u_x[I] = (u_x[I] + self.pfm_grid.mac_umidprime.data[0][I] * (threshold - p2g_weight_x[I])) / threshold
+                else:
+                    scale = 1.0 / (p2g_weight_x[I] + eps)
+                    u_x[I] *= scale
 
                 # if I[0] == 127 and 70 <= I[1] <= 72:
                 # print("I: ", I, "p2g_weight_x[I]: ", p2g_weight_x[I], "u_x[I]: ", u_x[I])
 
         for I in ti.grouped(p2g_weight_y):
             if p2g_weight_y[I] > 0:
-                scale = 1.0 / (p2g_weight_y[I] + eps)
-                u_y[I] *= scale
+
+                if p2g_weight_y[I] < threshold:
+                    u_y[I] = (u_y[I] + self.pfm_grid.mac_umidprime.data[1][I] * (threshold - p2g_weight_y[I])) / threshold
+                else:
+                    scale = 1.0 / (p2g_weight_y[I] + eps)
+                    u_y[I] *= scale
 
                 # if I[0] == 127 and 70 <= I[1] <= 72:
                 # print("I: ", I, "p2g_weight_y[I]: ", p2g_weight_y[I], "u_y[I]: ", u_y[I])
 
         # ! TRICK: AIR boundary set to zero
         for i in range(self.res[1] + 1):
+            u_y[self.res[0] - 2, i] = u_y[self.res[0] - 3, i]
             u_y[self.res[0] - 1, i] = u_y[self.res[0] - 2, i]
 
         for i in range(self.res[1]):
+            u_x[self.res[0] - 1, i] = 0.0
             u_x[self.res[0], i] = 0.0
 
     @ti.kernel
@@ -762,13 +773,14 @@ class PfmDynamics:
         u' = s * u
         u.grad = u'.grad / s
         """
+        threshold = 1.0
         for I in ti.grouped(p2g_weight_x):
             if p2g_weight_x[I] > 0:
-                u_x.grad[I] /= p2g_weight_x[I] + eps
+                u_x.grad[I] /= ti.max(p2g_weight_x[I], threshold)
 
         for I in ti.grouped(p2g_weight_y):
             if p2g_weight_y[I] > 0:
-                u_y.grad[I] /= p2g_weight_y[I] + eps
+                u_y.grad[I] /= ti.max(p2g_weight_y[I], threshold)
 
     #######################################################
     ################## FORWARD VERSION ####################
@@ -837,7 +849,6 @@ class PfmDynamics:
         """
         if self.use_midpoint_vel:
 
-            # ! =========== Some Fucking Debug ==============
             # mac_psi, mac_T <- mac_X0, mac_T0, mac_u*
             self.RK4_grid(
                 self.pfm_grid.mac_psi.data[0],
@@ -870,7 +881,6 @@ class PfmDynamics:
                 self.pfm_grid.mac_psi.data[1],
                 self.dx,
             )
-            # ! =========== Some Fucking Debug ==============
 
             # ? debug
             # self.solver.test_for_divergence(
@@ -888,6 +898,40 @@ class PfmDynamics:
                 u_solid=self.level_set.mac_usolid,
                 pressure=self.pfm_grid.mac_pmid,
             )
+
+            # ! Full advection: No use now
+            # self.RK4_grid(
+            #     self.pfm_grid.mac_psi_full.data[0],
+            #     self.pfm_grid.mac_T_full.data[0],
+            #     self.pfm_grid.mac_psi.data[0],
+            #     self.pfm_grid.mac_T.data[0],
+            #     self.pfm_grid.mac_umidprime.data[0],
+            #     self.pfm_grid.mac_umidprime.data[1],
+            #     0.5 * dt,
+            #     self.dx,
+            # )
+            # self.RK4_grid(
+            #     self.pfm_grid.mac_psi_full.data[1],
+            #     self.pfm_grid.mac_T_full.data[1],
+            #     self.pfm_grid.mac_psi.data[1],
+            #     self.pfm_grid.mac_T.data[1],
+            #     self.pfm_grid.mac_umidprime.data[0],
+            #     self.pfm_grid.mac_umidprime.data[1],
+            #     0.5 * dt,
+            #     self.dx,
+            # )
+            # self.advect_u(
+            #     self.pfm_grid.mac_umidprime.data[0],
+            #     self.pfm_grid.mac_umidprime.data[1],
+            #     self.pfm_grid.mac_u_full.data[0],
+            #     self.pfm_grid.mac_u_full.data[1],
+            #     self.pfm_grid.mac_T_full.data[0],
+            #     self.pfm_grid.mac_T_full.data[1],
+            #     self.pfm_grid.mac_psi_full.data[0],
+            #     self.pfm_grid.mac_psi_full.data[1],
+            #     self.dx,
+            # )
+
         # advect x, T_bc
         if Lflag:  # if long reinit, then use the const T_bc0 and const x0 because they are reset.
             self.RK4_T_forward_at_long_reinit(
@@ -1135,7 +1179,6 @@ class PfmDynamics:
                 self.pfm_grid.mac_psi.data[1],
                 self.dx,
             )
-
             self.RK4_grid.grad(
                 self.pfm_grid.mac_psi.data[0],
                 self.pfm_grid.mac_T.data[0],

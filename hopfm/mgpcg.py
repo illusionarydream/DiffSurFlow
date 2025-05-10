@@ -629,6 +629,7 @@ class MGPCG_2_grad(MGPCG):
         mac_types == SOLID =>
         u.grad = 0.0;
         u_solid.grad = u.grad.
+        ! Maybe only useful for Neumann BC.
         """
         for I in ti.grouped(u_horizontal):
             if self.mac_types[0].data[0][I] == level_set_utils.SOLID:
@@ -689,6 +690,7 @@ class MGPCG_2_grad(MGPCG):
                 yr = 0
 
             u_x.grad[i, j] = u_horizontal.grad[i, j] - (yr - yl) * ux_alpha[i, j]
+            ux_solid.grad[i, j] = (yr - yl) * ux_alpha[i, j]
             # if Fluid-Fluid/Empty: ux_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[0][i, j] != level_set_utils.SOLID:
                 ux_alpha.grad[i, j] += (u_x[i, j] - ux_solid[i, j] - pressure_x[i, j]) * (yl - yr)
@@ -704,6 +706,7 @@ class MGPCG_2_grad(MGPCG):
                 yt = 0
 
             u_y.grad[i, j] = u_vertical.grad[i, j] - (yt - yb) * uy_alpha[i, j]
+            uy_solid.grad[i, j] = (yt - yb) * uy_alpha[i, j]
             # if Fluid-Fluid/Empty: uy_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[1][i, j] != level_set_utils.SOLID:
                 uy_alpha.grad[i, j] += (u_y[i, j] - uy_solid[i, j] - pressure_y[i, j]) * (yb - yt)
@@ -720,7 +723,7 @@ class MGPCG_2_grad(MGPCG):
         u_alpha.grad -> u_solid.grad
         """
         # u*.grad -> u_solid.grad
-        self.apply_bc_grad(ux_prime, uy_prime, u_solid.data[0], u_solid.data[1])
+        # self.apply_bc_grad(ux_prime, uy_prime, u_solid.data[0], u_solid.data[1])
         # div_p = div alpha * u*.grad
         self.divergence_grad(ux_prime, uy_prime)
         # laplacian alpha * y = div_p, get scalar field y.
@@ -739,7 +742,7 @@ class MGPCG_2_grad(MGPCG):
             pressure.data[1],
         )
         # u.grad -> u_solid.grad
-        self.apply_bc_grad(ux, uy, u_solid.data[0], u_solid.data[1])
+        # self.apply_bc_grad(ux, uy, u_solid.data[0], u_solid.data[1])
 
 
 class MGPCG_3(MGPCG):

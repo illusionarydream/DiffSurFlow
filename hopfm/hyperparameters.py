@@ -10,7 +10,7 @@ config = {
     "dim": 2,
     # "res": [1024, 256],
     "res": [128, 128],
-    "total_steps": 4001,
+    "total_steps": 101,
     "reinit_every": 6,
     "reinit_every_grad_m": 2,
     "use_midpoint_vel": True,
@@ -19,12 +19,9 @@ config = {
     "forward_verbose": False,
     #
     # Time Step and CFL Settings
-    "fixed_dt": 0.006,
+    "fixed_dt": 0.02,
     "use_CFL": False,
     "CFL": 0.5,
-    "use_dt_list": True,
-    "time_interval": 1000,
-    "dt_list": [0.005, 0.005, 0.005, 0.005, 0.005],
     #
     # Particle and Grid Initialization Hyperparameters
     "particles_per_cell": 4,
@@ -32,11 +29,12 @@ config = {
     #
     # Time and Visualization Settings
     "use_visualization": True,
-    "visualize_every": 20,
+    "visualize_every": 1,
     "use_save_particles": False,
     "use_save_grid": True,
     "use_save_vorticity": False,
     "use_save_ckpt": True,
+    "use_save_phi": True,
     "use_plot_particles": False,  # if plot particles when visualize vorticity
     "use_wandb": False,
     "target_height_size": 256,
@@ -47,14 +45,13 @@ config = {
     #
     # Backpropagation and Optimization Settings
     "use_gradient_descent": False,
-    "N_iters": 20,
-    "learning_rate": 1e-2,
+    "N_iters": 1,
+    "learning_rate": 3e-2,
     "use_intermediate_loss": True,
-    "intermediate_loss_start": 300,
-    "intermediate_loss_every": 10,
-    "use_visualize_grad": False,
+    "intermediate_loss_start": 0,
+    "intermediate_loss_every": 100,  # select a irregular interval
     "use_visualize_loss": True,
-    "use_visualize_grad_debug": False,
+    "use_visualize_grad": True,
     "backward_verbose": False,
     #
     # Directories
@@ -66,5 +63,6 @@ config = {
     "griddir": os.path.join("logs", exp_name, "grid"),
     "backdir": os.path.join("logs", exp_name, "backward"),
     "lossdir": os.path.join("logs", exp_name, "loss"),
+    "phidir": os.path.join("logs", exp_name, "phi"),
     "json_file": os.path.join("logs", exp_name, "config.json"),
 }

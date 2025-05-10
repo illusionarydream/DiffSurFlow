@@ -28,6 +28,7 @@ class PfmGrid:
 
         # grid back flow map
         self.mac_T = MacField(dim, res, vecr, float, needs_grad=needs_grad)  # backward deformation gradient
+        self.mac_T_full = MacField(dim, res, vecr, float, needs_grad=needs_grad)
         self.mac_psi = MacField(dim, res, vecr, float, needs_grad=needs_grad)  # backward deformation map, used for mid-point advection
         self.mac_psi_full = MacField(dim, res, vecr, float, needs_grad=needs_grad)  # backward deformation map, used for full advection
 
@@ -39,6 +40,7 @@ class PfmGrid:
         self.mac_uprime = MacField(dim, res, float, float, needs_grad=needs_grad)  # velocity after solving Poisson
         self.mac_umid = MacField(dim, res, float, float, needs_grad=needs_grad)  # velocity after midpoint advection
         self.mac_umidprime = MacField(dim, res, float, float, needs_grad=needs_grad)  # velocity after midpoint advection and solving Poisson
+        self.mac_u_full = MacField(dim, res, float, float, needs_grad=needs_grad)  # velocity after full advection
 
         # pressure storage: use for pressure projection gradient computation
         self.mac_p = MacField(dim, res, float, float)

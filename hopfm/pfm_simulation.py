@@ -65,7 +65,8 @@ class Simulator:
         self.optimizer = AdamOptimizer(
             shape_list=self.pfm_dyn.level_set.get_shape(),
             lr=self.learning_rate,
-            beta1=0.5,
+            beta1=0.9,
+            beta2=0.999,
         )
         self.monitor = None
         if self.use_wandb:
@@ -94,10 +95,10 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_bc.init_constant()
 
             # * set initial grid velocity field
-            init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.0, 0.0]))
+            init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.2, 0.0]))
             # self.pfm_dyn.grid_init_u.from_numpy(
             #     np.load(
-            #         "logs/wind-256x256-Karman-base/grid/grid_velocity_200.npy",
+            #         "logs/wind-256x256-Karman-base/grid/grid_velocity_38.npy",
             #         allow_pickle=True,
             #     ).item()["u"],
             # )
@@ -182,6 +183,10 @@ class Simulator:
 
     @ti.ad.grad_for(init_scene)
     def init_scene_grad(self, from_frame=0):
+        # mac_alpha or cell_alpha -> phi -> control params
+        # self.pfm_dyn.level_set.init_levelset_grad()
+        # return
+
         if self.backward_verbose:
             print("[Backprop] Running initialization")
         # recover temporary variables
@@ -319,6 +324,12 @@ class Simulator:
                 os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
             )
 
+        # output the phi (SDF) field
+        if self.use_save_phi:
+            self.pfm_dyn.level_set.save_phi(
+                os.path.join(self.phidir, f"phi_{frame_idx}.npy"),
+            )
+
         if self.use_gradient_descent:
             print("[Visualize] Output Iteration: ", frame_idx, "\n", flush=True)
         else:
@@ -338,47 +349,26 @@ class Simulator:
         # plt.show()
         plt.savefig(os.path.join(self.lossdir, "loss.png"))
 
-    def visualize_backward(self, itr):
-        # for visualization
-        # * output the energy of the frame
-        get_central_vector(
-            self.pfm_dyn.pfm_grid.mac_u.data[0],
-            self.pfm_dyn.pfm_grid.mac_u.data[1],
-            self.pfm_dyn.grid_u,
-        )
-
-        # compute vorticity field and particles position
-        curl(self.pfm_dyn.grid_u, self.pfm_dyn.grid_w, self.pfm_dyn.dx)
-        w_numpy = self.pfm_dyn.grid_w.to_numpy()
-        x_numpy = self.pfm_dyn.pfm_particle.x.to_numpy()
-        w_max, w_min = w_numpy.max(), w_numpy.min()
-
-        # output the vorticity field
-        write_field(
-            w_numpy,
-            self.backdir,
-            itr,
-            x_numpy[0] / self.pfm_dyn.dx,
-            vmin=w_min,
-            vmax=w_max,
-            plot_particles=self.use_plot_particles,
-            dpi=self.dpi_vor,
-        )
-
-    def visualize_debug(self, i, iL, iS):
+    def visualize_gradient(self, i, iL, iS):
 
         if i % self.visualize_every == 0:
-            # save mac_uprime.data[0/1].grad
             np.save(
-                os.path.join(self.backdir, f"mac_uprime_gradx_{i}.npy"),
-                self.pfm_dyn.pfm_grid.mac_uprime.data[0].grad.to_numpy(),
-            )
-            np.save(
-                os.path.join(self.backdir, f"mac_uprime_grady_{i}.npy"),
-                self.pfm_dyn.pfm_grid.mac_uprime.data[1].grad.to_numpy(),
+                os.path.join(self.backdir, f"mac_grad_{i}.npy"),
+                {
+                    "mac_umidprime0": self.pfm_dyn.pfm_grid.mac_umidprime.data[0].grad.to_numpy(),
+                    "mac_umidprime1": self.pfm_dyn.pfm_grid.mac_umidprime.data[1].grad.to_numpy(),
+                    "mac_umid0": self.pfm_dyn.pfm_grid.mac_umid.data[0].grad.to_numpy(),
+                    "mac_umid1": self.pfm_dyn.pfm_grid.mac_umid.data[1].grad.to_numpy(),
+                    "mac_uprime0": self.pfm_dyn.pfm_grid.mac_uprime.data[0].grad.to_numpy(),
+                    "mac_uprime1": self.pfm_dyn.pfm_grid.mac_uprime.data[1].grad.to_numpy(),
+                    "mac_u0": self.pfm_dyn.pfm_grid.mac_u.data[0].grad.to_numpy(),
+                    "mac_u1": self.pfm_dyn.pfm_grid.mac_u.data[1].grad.to_numpy(),
+                    "mac_alpha0": self.pfm_dyn.level_set.mac_alpha[0].data[0].grad.to_numpy(),
+                    "mac_alpha1": self.pfm_dyn.level_set.mac_alpha[0].data[1].grad.to_numpy(),
+                },
             )
 
-            print(f"[Debug] Output gradient of frame {i}.\n")
+            print(f"[Grad] Output gradient of frame {i}.\n")
 
     ############################
     ### Simulation Phase ###
@@ -400,8 +390,6 @@ class Simulator:
         if self.use_CFL:
             self.pfm_dyn.calc_max_speed()
             curr_dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[None]
-        elif self.use_dt_list:
-            curr_dt = self.dt_list[i // self.time_interval]
 
         # * Reinitialize long&short flow map
         # reinitialize long flow map if j == 0:
@@ -426,6 +414,9 @@ class Simulator:
 
     @ti.ad.grad_for(one_step)
     def one_step_grad(self, i: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag: bool):
+        # if i < self.intermediate_loss_start:
+        # return
+
         if self.backward_verbose:
             print("[Backprop] Running step: ", i, flush=True)
         start_time = time.time()
@@ -436,8 +427,6 @@ class Simulator:
         if self.use_CFL:
             self.pfm_dyn.calc_max_speed()
             curr_dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[None]
-        elif self.use_dt_list:
-            curr_dt = self.dt_list[i // self.time_interval]
         if reinit_long_flag:
             self.pfm_dyn.reinit_long_map(i, iL, iS)
         elif reinit_short_flag:
@@ -454,6 +443,10 @@ class Simulator:
 
         self.pfm_dyn.advection_grad(curr_dt, i, reinit_long_flag, reinit_short_flag)
 
+        # ? debug
+        # if self.use_visualize_grad:
+        #     self.visualize_gradient(i, iL, iS)
+
         if reinit_long_flag:
             self.pfm_dyn.reinit_long_map_grad(i, iL, iS)
         elif reinit_short_flag:
@@ -463,9 +456,8 @@ class Simulator:
         if self.backward_verbose:
             print("[Backprop] Backpropagated the loss")
 
-        # ? Debug visualization
-        if self.use_visualize_grad_debug:
-            self.visualize_debug(i, iL, iS)
+        if self.use_visualize_grad:
+            self.visualize_gradient(i, iL, iS)
 
         # clear variables grad
         self.pfm_dyn.clear_temporary_grad()
@@ -587,9 +579,6 @@ class Simulator:
 
                 # * clear the gradient
                 self.clear_grad()
-
-                if self.use_visualize_grad:
-                    self.visualize_backward(iter)
 
                 print(f"[Iter] Done with iteration {iter}\n")
 

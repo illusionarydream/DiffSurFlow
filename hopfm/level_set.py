@@ -44,7 +44,7 @@ class NeuralLevelSet:
         self.center = ti.field(dtype=real, shape=(2))
         self.radius = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
         self.k = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
-        self.polar_controller = Polar_Controller(DOFs=12, needs_grad=needs_grad)
+        self.polar_controller = Polar_Controller(DOFs=8, needs_grad=needs_grad)
 
     # * Reset
     def reset(self):
@@ -336,16 +336,19 @@ class NeuralLevelSet:
     ############################
     ############################
 
-    def init_control_params(self, radius=0.08, k=1.0):
+    def init_control_params(self, radius=0.1, k=0.2):
         self.radius.fill(radius)
         self.k.fill(k)
         self.center.from_numpy(np.array([0.25, 0.5]).astype(np.float32))
         self.polar_controller.init_weights()
 
     def init_levelset(self, mac_bc):
+        # calculate the area of obstacle to normalize the area
+        # self.polar_controller.calculate_area()
+
         # phi init
-        self.init_phi(self.center)
-        # self.init_amplifier_phi(self.k)
+        # self.init_phi(self.center)
+        self.init_amplifier_phi(self.k)
         # self.init_ellipse_phi(
         #     center=ti.Vector([0.5, 0.5]),
         #     radius=self.radius,
@@ -406,13 +409,15 @@ class NeuralLevelSet:
         self.init_mac_alpha.grad()
 
         # phi.grad -> radius.grad
-        self.init_phi.grad(self.center)
-        # self.init_amplifier_phi.grad(self.k)
+        # self.init_phi.grad(self.center)
+        self.init_amplifier_phi.grad(self.k)
         # self.init_ellipse_phi.grad(
         #     center=ti.Vector([0.5, 0.5]),
         #     radius=self.radius,
         #     k=self.k,
         # )
+
+        # self.polar_controller.calculate_area.grad()
 
     # * Gradient
     def clear_grad(self):
@@ -426,13 +431,13 @@ class NeuralLevelSet:
 
     def get_shape(self):
         # return [self.radius.shape]
-        # return [self.k.shape]
-        return self.polar_controller.get_shape()
+        return [self.k.shape]
+        # return self.polar_controller.get_shape()
 
     def get_parameter(self):
         # return [self.radius]
-        # return [self.k]
-        return self.polar_controller.get_parameter()
+        return [self.k]
+        # return self.polar_controller.get_parameter()
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
@@ -450,6 +455,22 @@ class NeuralLevelSet:
         # np.savez(ckpt_path, **ckpt)
         # print("Neural level set saved to ", ckpt_path)
         self.polar_controller.save_ckpt(ckpt_path)
+
+    def save_phi(self, phi_path, if_only_save_edge=True):
+        output = self.phi.to_numpy()
+        if if_only_save_edge:
+            # only save the edge.
+            # |phi| < threshold => color = 0
+            # |phi| > threshold => color = 1
+            threshold = 1e-2
+            output = np.where(np.abs(output) < threshold, 0, 1)
+        np.save(
+            phi_path,
+            {
+                "phi": output,
+            },
+        )
+        print(f"Neural level set phi saved to {phi_path}")
 
 
 @ti.data_oriented

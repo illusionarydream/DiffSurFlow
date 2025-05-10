@@ -338,6 +338,10 @@ class Polar_Controller:
         self.sub_theta = 2 * np.pi / self.DOFs
         self.needs_grad = needs_grad
 
+        # geometry hyperparameters
+        self.target_radius = 0.08
+        self.static_area = self.DOFs
+
         # set the control params.
         self.reset()
 
@@ -347,6 +351,7 @@ class Polar_Controller:
         control_params: [w0, w1, w2, ..., wDOFs]
         """
         self.control_params = ti.field(float, shape=(self.DOFs), needs_grad=self.needs_grad)
+        self.area = ti.field(float, shape=(), needs_grad=self.needs_grad)
 
     # * initialize weights
     def init_weights(self):
@@ -354,6 +359,9 @@ class Polar_Controller:
 
     def clear_grad(self):
         self.control_params.grad.fill(0.0)
+
+        self.area.fill(0.0)
+        self.area.grad.fill(0.0)
 
     # * get phi
     @ti.func
@@ -389,9 +397,9 @@ class Polar_Controller:
         theta: interp position, - pi ~ pi
         Get the phi value at theta, apply RBF
         """
-        target_radius = 0.08
-        ratio = 0.8
-        value = radius - target_radius
+        ratio = ti.sqrt(self.static_area / self.area[None]) * self.target_radius
+        weight_sum = 0.0
+        radius_sum = 0.0
         for i in ti.static(range(self.DOFs)):
             # get the angle: - pi ~ pi
             angle = i * self.sub_theta - np.pi
@@ -400,12 +408,13 @@ class Polar_Controller:
             if dist > self.DOFs / 2:
                 dist = self.DOFs - dist
             w = self.B_spline(dist)
+            weight_sum += w
             # get the control param, here is the sample radius
-            r = self.sigmoid(self.control_params[i], 10) * 2 * target_radius * ratio - target_radius * ratio
+            r = self.sigmoid(self.control_params[i], 10) * 2 * ratio
             # get the value
-            value += w * r
+            radius_sum += w * r
 
-        return value
+        return radius - radius_sum / weight_sum
 
     # * auxiliary functions
     def get_shape(self):
@@ -446,6 +455,18 @@ class Polar_Controller:
             control_params=self.control_params.to_numpy(),
         )
         print(f"Checkpoint saved to {ckpt_path}")
+
+    # * other function
+    @ti.kernel
+    def calculate_area(self):
+        """
+        The output is not a strict area, but a value proportional to the area
+        """
+        for i in ti.ndrange(self.DOFs):
+            i_ = (i + 1) % self.DOFs
+            r1 = self.sigmoid(self.control_params[i], 10) * 2
+            r2 = self.sigmoid(self.control_params[i_], 10) * 2
+            self.area[None] += r1 * r2
 
 
 def main_MLP():
@@ -543,5 +564,36 @@ def main_MLP():
     # mlp.save_ckpt("mlp_ckpt.npz")
 
 
+def main_Polar():
+    ti.init(arch=ti.gpu)
+
+    polar_controller = Polar_Controller(DOFs=20, needs_grad=True)
+
+    init_weights = [0 for _ in range(20)]
+    init_weights[0] = -10
+
+    polar_controller.init_weights()
+    polar_controller.control_params.from_numpy(np.array(init_weights))
+
+    segments = 120
+    r_list = ti.field(float, shape=(segments))
+    area = ti.field(float, shape=())
+
+    subtheta = 2 * np.pi / segments
+
+    @ti.kernel
+    def assign_r():
+        for I in r_list:
+            theta = subtheta * I - np.pi
+            r_list[I] = polar_controller.get_phi(theta, 0)
+
+    assign_r()
+    polar_controller.calculate_area(area)
+
+    # print(r_list.to_numpy() + 0.08)
+    print(area[None])
+
+
 if __name__ == "__main__":
-    main_MLP()
+    # main_MLP()
+    main_Polar()
