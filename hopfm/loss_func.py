@@ -52,7 +52,7 @@ class LossFunc:
             # if cell_type[I] == level_set_utils.FLUID:
             #     self.U_sum[None] += (ux[I] - 0.2) ** 2 * self.k_vel
             # ! consider cell_alpha
-            self.U_sum[None] += ((ux[I] - 0.2) * ux_alpha[I]) ** 2 * self.k_vel
+            self.U_sum[None] += ((ux[I] - 0.0) * ux_alpha[I]) ** 2 * self.k_vel
 
     @ti.kernel
     def compute_param_L2(

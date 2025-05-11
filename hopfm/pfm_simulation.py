@@ -95,7 +95,7 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_bc.init_constant()
 
             # * set initial grid velocity field
-            init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.2, 0.0]))
+            init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.0, 0.0]))
             # self.pfm_dyn.grid_init_u.from_numpy(
             #     np.load(
             #         "logs/wind-256x256-Karman-base/grid/grid_velocity_38.npy",
@@ -184,8 +184,8 @@ class Simulator:
     @ti.ad.grad_for(init_scene)
     def init_scene_grad(self, from_frame=0):
         # mac_alpha or cell_alpha -> phi -> control params
-        # self.pfm_dyn.level_set.init_levelset_grad()
-        # return
+        self.pfm_dyn.level_set.init_levelset_grad()
+        return
 
         if self.backward_verbose:
             print("[Backprop] Running initialization")
@@ -414,8 +414,8 @@ class Simulator:
 
     @ti.ad.grad_for(one_step)
     def one_step_grad(self, i: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag: bool):
-        # if i < self.intermediate_loss_start:
-        # return
+        if i < self.intermediate_loss_start:
+            return
 
         if self.backward_verbose:
             print("[Backprop] Running step: ", i, flush=True)
@@ -446,6 +446,7 @@ class Simulator:
         # ? debug
         # if self.use_visualize_grad:
         #     self.visualize_gradient(i, iL, iS)
+        #     assert False, "Debugging"
 
         if reinit_long_flag:
             self.pfm_dyn.reinit_long_map_grad(i, iL, iS)

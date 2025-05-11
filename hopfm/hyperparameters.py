@@ -10,9 +10,9 @@ config = {
     "dim": 2,
     # "res": [1024, 256],
     "res": [128, 128],
-    "total_steps": 101,
+    "total_steps": 2001,
     "reinit_every": 6,
-    "reinit_every_grad_m": 2,
+    "reinit_every_grad_m": 3,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,
@@ -29,7 +29,7 @@ config = {
     #
     # Time and Visualization Settings
     "use_visualization": True,
-    "visualize_every": 1,
+    "visualize_every": 50,
     "use_save_particles": False,
     "use_save_grid": True,
     "use_save_vorticity": False,
@@ -44,14 +44,14 @@ config = {
     "total_frames": 5000,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": False,
-    "N_iters": 1,
-    "learning_rate": 3e-2,
+    "use_gradient_descent": True,
+    "N_iters": 30,
+    "learning_rate": 1e-1,
     "use_intermediate_loss": True,
-    "intermediate_loss_start": 0,
-    "intermediate_loss_every": 100,  # select a irregular interval
+    "intermediate_loss_start": 1500,
+    "intermediate_loss_every": 7,  # select a irregular interval
     "use_visualize_loss": True,
-    "use_visualize_grad": True,
+    "use_visualize_grad": False,
     "backward_verbose": False,
     #
     # Directories

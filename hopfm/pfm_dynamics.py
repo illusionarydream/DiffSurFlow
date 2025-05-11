@@ -605,7 +605,6 @@ class PfmDynamics:
         # this velocity will be taken to solve Poisson equation to force the velocity to be divergence-free
         # horizontal velocity
         for i, j in u_x1:
-            # u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x[i, j], dx)
             u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
@@ -617,7 +616,6 @@ class PfmDynamics:
             u_x1[i, j] = T_x[i, j].dot(u_at_psi)
         # vertical velocity
         for i, j in u_y1:
-            # u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_y[i, j], dx)
             u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,

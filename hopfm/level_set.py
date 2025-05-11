@@ -149,7 +149,7 @@ class NeuralLevelSet:
         for I in ti.grouped(self.mac_types[0].data[0]):
             x = self.phi[I]
             y = self.phi[I + ti.Vector.unit(self.dim, 1)]
-            if x >= 0 or y >= 0:  # any of point is in fluid
+            if x > 0 or y > 0:  # any of point is in fluid
                 self.mac_types[0].data[0][I] = level_set_utils.FLUID
             else:
                 self.mac_types[0].data[0][I] = level_set_utils.SOLID
@@ -163,7 +163,7 @@ class NeuralLevelSet:
         for I in ti.grouped(self.mac_types[0].data[1]):
             x = self.phi[I]
             y = self.phi[I + ti.Vector.unit(self.dim, 0)]
-            if x >= 0 or y >= 0:
+            if x > 0 or y > 0:
                 self.mac_types[0].data[1][I] = level_set_utils.FLUID
             else:
                 self.mac_types[0].data[1][I] = level_set_utils.SOLID
@@ -336,7 +336,7 @@ class NeuralLevelSet:
     ############################
     ############################
 
-    def init_control_params(self, radius=0.1, k=0.2):
+    def init_control_params(self, radius=0.1, k=0.0):
         self.radius.fill(radius)
         self.k.fill(k)
         self.center.from_numpy(np.array([0.25, 0.5]).astype(np.float32))
@@ -344,11 +344,11 @@ class NeuralLevelSet:
 
     def init_levelset(self, mac_bc):
         # calculate the area of obstacle to normalize the area
-        # self.polar_controller.calculate_area()
+        self.polar_controller.calculate_area()
 
         # phi init
-        # self.init_phi(self.center)
-        self.init_amplifier_phi(self.k)
+        self.init_phi(self.center)
+        # self.init_amplifier_phi(self.k)
         # self.init_ellipse_phi(
         #     center=ti.Vector([0.5, 0.5]),
         #     radius=self.radius,
@@ -409,15 +409,15 @@ class NeuralLevelSet:
         self.init_mac_alpha.grad()
 
         # phi.grad -> radius.grad
-        # self.init_phi.grad(self.center)
-        self.init_amplifier_phi.grad(self.k)
+        self.init_phi.grad(self.center)
+        # self.init_amplifier_phi.grad(self.k)
         # self.init_ellipse_phi.grad(
         #     center=ti.Vector([0.5, 0.5]),
         #     radius=self.radius,
         #     k=self.k,
         # )
 
-        # self.polar_controller.calculate_area.grad()
+        self.polar_controller.calculate_area.grad()
 
     # * Gradient
     def clear_grad(self):
@@ -431,13 +431,13 @@ class NeuralLevelSet:
 
     def get_shape(self):
         # return [self.radius.shape]
-        return [self.k.shape]
-        # return self.polar_controller.get_shape()
+        # return [self.k.shape]
+        return self.polar_controller.get_shape()
 
     def get_parameter(self):
         # return [self.radius]
-        return [self.k]
-        # return self.polar_controller.get_parameter()
+        # return [self.k]
+        return self.polar_controller.get_parameter()
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
