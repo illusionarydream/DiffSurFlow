@@ -4,16 +4,102 @@ import numpy as np
 
 @ti.data_oriented
 class MacField:
-    def __init__(self, dim, res, _type=float, real=float, needs_grad=False):
+    def __init__(self, dim, res, steps=None, _type=float, real=float, needs_grad=False):
         self.dim = dim
-        self.real = real
         self.res = res
+        self.steps = steps
         self.type = _type
+        self.real = real
         self.needs_grad = needs_grad
         self.reset()
 
     def reset(self):
-        print(self.type)
+        if self.steps is not None:
+            assert self.steps > 0  # must be positive
+            if self.dim == 2:
+                if self.type == ti.i32:
+                    self.data = [
+                        ti.field(self.real, shape=(self.steps, self.res[0] + 1, self.res[1]), needs_grad=self.needs_grad),
+                        ti.field(self.real, shape=(self.steps, self.res[0], self.res[1] + 1), needs_grad=self.needs_grad),
+                    ]
+                elif self.type == float:
+                    self.data = [
+                        ti.field(self.real, shape=(self.steps, self.res[0] + 1, self.res[1]), needs_grad=self.needs_grad),
+                        ti.field(self.real, shape=(self.steps, self.res[0], self.res[1] + 1), needs_grad=self.needs_grad),
+                    ]
+                elif self.type == ti.math.vec2:
+                    self.data = [
+                        ti.Vector.field(self.dim, dtype=self.real, shape=(self.steps, self.res[0] + 1, self.res[1]), needs_grad=self.needs_grad),
+                        ti.Vector.field(self.dim, dtype=self.real, shape=(self.steps, self.res[0], self.res[1] + 1), needs_grad=self.needs_grad),
+                    ]
+                elif self.type == ti.math.mat2:
+                    self.data = [
+                        ti.Matrix.field(
+                            self.dim, self.dim, dtype=self.real, shape=(self.steps, self.res[0] + 1, self.res[1]), needs_grad=self.needs_grad
+                        ),
+                        ti.Matrix.field(
+                            self.dim, self.dim, dtype=self.real, shape=(self.steps, self.res[0], self.res[1] + 1), needs_grad=self.needs_grad
+                        ),
+                    ]
+            elif self.dim == 3:
+                if self.type == ti.i32:
+                    self.data = [
+                        ti.field(self.real, shape=(self.steps, self.res[0] + 1, self.res[1], self.res[2]), needs_grad=self.needs_grad),
+                        ti.field(self.real, shape=(self.steps, self.res[0], self.res[1] + 1, self.res[2]), needs_grad=self.needs_grad),
+                        ti.field(self.real, shape=(self.steps, self.res[0], self.res[1], self.res[2] + 1), needs_grad=self.needs_grad),
+                    ]
+                elif self.type == float:
+                    self.data = [
+                        ti.field(self.real, shape=(self.steps, self.res[0] + 1, self.res[1], self.res[2]), needs_grad=self.needs_grad),
+                        ti.field(self.real, shape=(self.steps, self.res[0], self.res[1] + 1, self.res[2]), needs_grad=self.needs_grad),
+                        ti.field(self.real, shape=(self.steps, self.res[0], self.res[1], self.res[2] + 1), needs_grad=self.needs_grad),
+                    ]
+                elif self.type == ti.math.vec3:
+                    self.data = [
+                        ti.Vector.field(
+                            self.dim,
+                            dtype=self.real,
+                            shape=(self.steps, self.res[0] + 1, self.res[1], self.res[2]),
+                            needs_grad=self.needs_grad,
+                        ),
+                        ti.Vector.field(
+                            self.dim,
+                            dtype=self.real,
+                            shape=(self.steps, self.res[0], self.res[1] + 1, self.res[2]),
+                            needs_grad=self.needs_grad,
+                        ),
+                        ti.Vector.field(
+                            self.dim,
+                            dtype=self.real,
+                            shape=(self.steps, self.res[0], self.res[1], self.res[2] + 1),
+                            needs_grad=self.needs_grad,
+                        ),
+                    ]
+                elif self.type == ti.math.mat3:
+                    self.data = [
+                        ti.Matrix.field(
+                            self.dim,
+                            self.dim,
+                            dtype=self.real,
+                            shape=(self.steps, self.res[0] + 1, self.res[1], self.res[2]),
+                            needs_grad=self.needs_grad,
+                        ),
+                        ti.Matrix.field(
+                            self.dim,
+                            self.dim,
+                            dtype=self.real,
+                            shape=(self.steps, self.res[0], self.res[1] + 1, self.res[2]),
+                            needs_grad=self.needs_grad,
+                        ),
+                        ti.Matrix.field(
+                            self.dim,
+                            self.dim,
+                            dtype=self.real,
+                            shape=(self.steps, self.res[0], self.res[1], self.res[2] + 1),
+                            needs_grad=self.needs_grad,
+                        ),
+                    ]
+            return
         if self.dim == 2:
             if self.type == ti.i32:
                 self.data = [

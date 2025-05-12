@@ -65,6 +65,7 @@ class NeuralLevelSet:
         self.mac_usolid = MacField(
             self.dim,
             self.res,
+            None,
             self.real,
             self.real,
             needs_grad=self.needs_grad,
@@ -86,6 +87,7 @@ class NeuralLevelSet:
                 MacField(
                     self.dim,
                     res,
+                    None,
                     self.real,
                     self.real,
                     needs_grad=self.needs_grad if i == 0 else False,
@@ -95,6 +97,7 @@ class NeuralLevelSet:
                 MacField(
                     self.dim,
                     res,
+                    None,
                     ti.i32,
                     ti.i32,
                 )
@@ -342,6 +345,7 @@ class NeuralLevelSet:
         self.center.from_numpy(np.array([0.25, 0.5]).astype(np.float32))
         self.polar_controller.init_weights()
 
+    # * Main function
     def init_levelset(self, mac_bc):
         # calculate the area of obstacle to normalize the area
         self.polar_controller.calculate_area()
@@ -367,44 +371,7 @@ class NeuralLevelSet:
         # mac_usolid init
         self.init_mac_usolid(mac_bc.data[0], mac_bc.data[1])
 
-        # ?debug
-        if False:
-            np.save(
-                "logs/alpha_0.npy",
-                {
-                    "phi": self.phi.to_numpy(),
-                    "cell_alpha": self.cell_alpha.to_numpy(),
-                    "alpha00": self.mac_alpha[0].data[0].to_numpy(),
-                    "alpha01": self.mac_alpha[0].data[1].to_numpy(),
-                    "alpha10": self.mac_alpha[1].data[0].to_numpy(),
-                    "alpha11": self.mac_alpha[1].data[1].to_numpy(),
-                    "alpha20": self.mac_alpha[2].data[0].to_numpy(),
-                    "alpha21": self.mac_alpha[2].data[1].to_numpy(),
-                    "alpha30": self.mac_alpha[3].data[0].to_numpy(),
-                    "alpha31": self.mac_alpha[3].data[1].to_numpy(),
-                    "type00": self.mac_types[0].data[0].to_numpy(),
-                    "type01": self.mac_types[0].data[1].to_numpy(),
-                    "type10": self.mac_types[1].data[0].to_numpy(),
-                    "type11": self.mac_types[1].data[1].to_numpy(),
-                    "type20": self.mac_types[2].data[0].to_numpy(),
-                    "type21": self.mac_types[2].data[1].to_numpy(),
-                    "type30": self.mac_types[3].data[0].to_numpy(),
-                    "type31": self.mac_types[3].data[1].to_numpy(),
-                    "cell0": self.cell_type[0].to_numpy(),
-                    "cell1": self.cell_type[1].to_numpy(),
-                    "cell2": self.cell_type[2].to_numpy(),
-                    "cell3": self.cell_type[3].to_numpy(),
-                    "usolid0": self.mac_usolid.data[0].to_numpy(),
-                    "usolid1": self.mac_usolid.data[1].to_numpy(),
-                },
-            )
-            assert False, "debug"
-
     def init_levelset_grad(self):
-        # cell_alpha.grad -> mac_alpha.grad
-        # ! stop the grad
-        # self.init_cell_type.grad()
-
         # mac_alpha.grad -> phi.grad
         self.init_mac_alpha.grad()
 

@@ -8,7 +8,6 @@ config = {
     #
     # Simulation Hyperparameters
     "dim": 2,
-    # "res": [1024, 256],
     "res": [128, 128],
     "total_steps": 2001,
     "reinit_every": 6,
@@ -21,7 +20,7 @@ config = {
     # Time Step and CFL Settings
     "fixed_dt": 0.02,
     "use_CFL": False,
-    "CFL": 0.5,
+    "CFL": 1.0,
     #
     # Particle and Grid Initialization Hyperparameters
     "particles_per_cell": 4,
@@ -40,16 +39,14 @@ config = {
     "target_height_size": 256,
     "dpi_vor": 512 if False else 512 // 8,
     # "visualize_dt": 0.1,
-    "from_frame": 0,
-    "total_frames": 5000,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": True,
+    "use_gradient_descent": False,
     "N_iters": 30,
     "learning_rate": 1e-1,
     "use_intermediate_loss": True,
-    "intermediate_loss_start": 1500,
-    "intermediate_loss_every": 7,  # select a irregular interval
+    "intermediate_loss_start": 0,
+    "intermediate_loss_every": 100,  # select a irregular interval
     "use_visualize_loss": True,
     "use_visualize_grad": False,
     "backward_verbose": False,

@@ -49,6 +49,18 @@ def copy2D_from_with_time(source: ti.template(), dest: ti.template(), time_step:
         dest[i, j] = source[time_step, i, j]
 
 
+@ti.kernel
+def copy1D_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i in ti.ndrange(source.shape[1]):
+        dest[dst_step, i] = source[src_step, i]
+
+
+@ti.kernel
+def copy2D_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i, j in ti.ndrange(source.shape[1], source.shape[2]):
+        dest[dst_step, i, j] = source[src_step, i, j]
+
+
 @ti.func
 def sample(qf: ti.template(), u: float, v: float):
     u_dim, v_dim = qf.shape
@@ -123,10 +135,29 @@ def vertical_coords_func(pf: ti.template(), dx: float):
 
 
 @ti.kernel
+def horizontal_coords_func_with_time(pf: ti.template(), dx: float, t: int):
+    for i, j in ti.ndrange(pf.shape[1], pf.shape[2]):
+        pf[t, i, j] = ti.Vector([i, j + 0.5]) * dx
+
+
+@ti.kernel
+def vertical_coords_func_with_time(pf: ti.template(), dx: float, t: int):
+    for i, j in ti.ndrange(pf.shape[1], pf.shape[2]):
+        pf[t, i, j] = ti.Vector([i + 0.5, j]) * dx
+
+
+@ti.kernel
 def get_central_vector(horizontal: ti.template(), vertical: ti.template(), central: ti.template()):
     for i, j in central:
         central[i, j].x = 0.5 * (horizontal[i + 1, j] + horizontal[i, j])
         central[i, j].y = 0.5 * (vertical[i, j + 1] + vertical[i, j])
+
+
+@ti.kernel
+def get_central_vector_with_time(horizontal: ti.template(), vertical: ti.template(), central: ti.template(), t: int):
+    for i, j in central:
+        central[i, j].x = 0.5 * (horizontal[t, i + 1, j] + horizontal[t, i, j])
+        central[i, j].y = 0.5 * (vertical[t, i, j + 1] + vertical[t, i, j])
 
 
 @ti.kernel
@@ -139,6 +170,18 @@ def split_central_vector(central: ti.template(), horizontal: ti.template(), vert
         t = sample(central, i, j)
         b = sample(central, i, j - 1)
         vertical[i, j] = 0.5 * (t.y + b.y)
+
+
+@ti.kernel
+def split_central_vector_with_time(central: ti.template(), horizontal: ti.template(), vertical: ti.template(), t: int):
+    for i, j in ti.ndrange(horizontal.shape[1], horizontal.shape[2]):
+        _r = sample(central, i, j)
+        _l = sample(central, i - 1, j)
+        horizontal[t, i, j] = 0.5 * (_r.x + _l.x)
+    for i, j in ti.ndrange(vertical.shape[1], vertical.shape[2]):
+        _t = sample(central, i, j)
+        _b = sample(central, i, j - 1)
+        vertical[t, i, j] = 0.5 * (_t.y + _b.y)
 
 
 @ti.kernel

@@ -12,8 +12,7 @@ ti.init(arch=ti.gpu, device_memory_GB=20, debug=False)
 def build_directory(config):
     # Create necessary directories
     os.makedirs(config["logsdir"], exist_ok=True)
-    if config["from_frame"] <= 0:
-        remove_everything_in(config["logsdir"])
+    remove_everything_in(config["logsdir"])
     for key, path in config.items():
         if key.endswith("dir") and key != "logsdir":
             os.makedirs(path, exist_ok=True)
