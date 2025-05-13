@@ -264,5 +264,3 @@ class GridInterpolator:
             self.shape_N = self.N_3
             self.shape_dN = self.dN_3
             self.shape_d2N = self.d2N_3
-
-        print("intp", self.shape_min)

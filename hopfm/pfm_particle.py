@@ -11,6 +11,8 @@ class PfmParticle:
         self.num = num
         self.steps_shape = steps_shape
 
+        print("PfmParticle:", self.dim, self.num, self.steps_shape)
+
         # particle position and velocity
         self.x0 = ti.Vector.field(self.dim, float, shape=(1, self.num))
         self.x_c = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num), needs_grad=needs_grad)

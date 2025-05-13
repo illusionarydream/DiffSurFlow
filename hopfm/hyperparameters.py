@@ -8,8 +8,8 @@ config = {
     #
     # Simulation Hyperparameters
     "dim": 2,
-    "res": [128, 128],
-    "total_steps": 2001,
+    "res": [256, 256],
+    "total_steps": 101,
     "reinit_every": 6,
     "reinit_every_grad_m": 3,
     "use_midpoint_vel": True,
@@ -18,7 +18,7 @@ config = {
     "forward_verbose": False,
     #
     # Time Step and CFL Settings
-    "fixed_dt": 0.02,
+    "fixed_dt": 0.01,
     "use_CFL": False,
     "CFL": 1.0,
     #

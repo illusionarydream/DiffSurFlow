@@ -174,6 +174,10 @@ class Simulator:
 
     @ti.ad.grad_for(init_scene)
     def init_scene_grad(self):
+        # ! Only backpropagate the step after intermediate_loss_start
+        self.pfm_dyn.level_set.init_levelset_grad()
+        return
+
         if self.backward_verbose:
             print("[Backprop] Running initialization")
         # recover temporary variables
@@ -477,6 +481,10 @@ class Simulator:
 
     @ti.ad.grad_for(several_steps)
     def several_steps_grad(self, i: int, iC: int, frame_idx: list, iter: int):
+        # ! Only backpropagate the step after intermediate_loss_start
+        if i + self.uniform_steps < self.intermediate_loss_start:
+            return
+
         # * Recover the variables
         iU, iL, iS = 0, 0, 0
         self.pfm_dyn.load_checkpoint(iC, iU, iL, iS)

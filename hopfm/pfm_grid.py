@@ -16,6 +16,8 @@ class PfmGrid:
         self.mac_res = [[res[0] + 1, res[1]], [res[0], res[1] + 1]]
         self.dx = 1.0 / res[1]
 
+        print("PfmGrid:", self.dim, self.res, self.steps_shape, self.mac_res)
+
         vecr = ti.math.vec2
         matr = ti.math.mat2
         if self.dim == 3:

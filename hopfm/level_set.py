@@ -37,6 +37,7 @@ class NeuralLevelSet:
 
         # Multi-layer Grid support
         self.n_mg_levels = int(math.log2(min(res))) - base_level + 1
+        print("LevelSet: ", self.dim, self.res, self.boundary_types, self.n_mg_levels)
 
         self.reset()
 
