@@ -13,8 +13,12 @@ class PfmGrid:
         self.res = res
         self.steps_shape = steps_shape
         self.needs_grad = needs_grad
-        self.mac_res = [[res[0] + 1, res[1]], [res[0], res[1] + 1]]
-        self.dx = 1.0 / res[1]
+        self.mac_res = (
+            [[res[0] + 1, res[1]], [res[0], res[1] + 1]]
+            if dim == 2
+            else [[res[0] + 1, res[1], res[2]], [res[0], res[1] + 1, res[2]], [res[0], res[1], res[2] + 1]]
+        )
+        self.dx = 1.0 / res[0]
 
         print("PfmGrid:", self.dim, self.res, self.steps_shape, self.mac_res)
 
@@ -30,7 +34,6 @@ class PfmGrid:
         self.mac_T0 = MacField(dim, res, 1, vecr, float)
 
         # grid back flow map: backward deformation gradient && backward deformation map
-        #
         self.mac_T = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
         self.mac_psi = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
 

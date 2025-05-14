@@ -6,7 +6,7 @@ import json
 
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
-ti.init(arch=ti.gpu, device_memory_GB=20, debug=False)
+ti.init(arch=ti.gpu, device_memory_GB=22, debug=False)
 
 
 def build_directory(config):

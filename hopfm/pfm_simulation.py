@@ -28,8 +28,7 @@ class Simulator:
             setattr(self, key, value)
 
         # Interval steps between two checkpoints
-        self.long_steps = int(np.ceil(np.sqrt(self.total_steps) / (6 * self.reinit_every)) + eps)
-        # self.long_steps = 2
+        self.long_steps = int(np.sqrt(self.total_steps) / (3 * self.reinit_every)) + 1
         self.short_steps = self.long_steps * ((self.reinit_every - 1) // self.reinit_every_grad_m + 1)
         self.uniform_steps = self.long_steps * self.reinit_every
         self.checkpoint_steps = self.total_steps // self.uniform_steps + 1
@@ -39,9 +38,7 @@ class Simulator:
             self.long_steps + 1,
             self.checkpoint_steps + 1,
         )
-
-        # Particle per cell for each axis
-        self.particles_per_cell_axis = int(self.particles_per_cell ** (1.0 / self.dim))
+        print(f"nL: {self.long_steps}, nS: {self.short_steps}, nU: {self.uniform_steps}, nC: {self.checkpoint_steps}")
 
         # * ================== START INITIALIZATION ================== * #
 
@@ -52,7 +49,6 @@ class Simulator:
                 "res": self.res,
                 "steps_shape": self.steps_shape,
                 # Initialization
-                "particles_per_cell": self.particles_per_cell,
                 "particles_per_cell_axis": self.particles_per_cell_axis,
                 "protected_region": self.protected_region,
                 # Methods
@@ -94,7 +90,7 @@ class Simulator:
     def load_initial_state(self):
         print("[LOAD] Loading the initial state")
         # * set the initial boundary condition
-        self.pfm_dyn.pfm_grid.mac_bc.init_constant()
+        self.pfm_dyn.pfm_grid.mac_bc.init_boundary()
 
         # * set initial grid velocity field
         init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.0, 0.0]))
@@ -121,8 +117,6 @@ class Simulator:
         self.pfm_dyn.solver.Poisson(
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-            u_alpha=self.pfm_dyn.level_set.mac_alpha,
-            u_solid=self.pfm_dyn.level_set.mac_usolid,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
             t=0,
         )  # get mac_umidprime
@@ -192,8 +186,6 @@ class Simulator:
         self.pfm_dyn.solver.Poisson(
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-            u_alpha=self.pfm_dyn.level_set.mac_alpha,
-            u_solid=self.pfm_dyn.level_set.mac_usolid,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
             t=0,
         )  # get mac_umidprime
@@ -216,8 +208,6 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
             self.pfm_dyn.pfm_grid.mac_u.data[0],
             self.pfm_dyn.pfm_grid.mac_u.data[1],
-            u_alpha=self.pfm_dyn.level_set.mac_alpha,
-            u_solid=self.pfm_dyn.level_set.mac_usolid,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
             t=0,
         )
@@ -288,7 +278,7 @@ class Simulator:
         if self.use_save_particles:
             write_particle_vtk(
                 x_numpy,
-                {"num": self.pfm_dyn.pfm_particle.num, "m": self.pfm_dyn.pfm_particle.m},
+                {"num": self.pfm_dyn.pfm_particle.num, "m": self.pfm_dyn.pfm_particle.m_c},
                 self.particlesdir + "/pfm_particle." + str(frame_idx),
             )
 
@@ -326,7 +316,8 @@ class Simulator:
         # output the phi (SDF) field
         if self.use_save_phi:
             self.pfm_dyn.level_set.save_phi(
-                os.path.join(self.phidir, f"phi_{frame_idx}.npy"),
+                os.path.join(self.levelsetdir, f"levelset_grid_{frame_idx}.npy"),
+                os.path.join(self.levelsetdir, f"levelset_mac_{frame_idx}.npy"),
             )
 
         if self.use_gradient_descent:

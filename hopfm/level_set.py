@@ -7,6 +7,7 @@ from mac_field import MacField
 from controller import Polar_Controller
 
 # from utils import *
+from write_vtk import write_grid_vtk, write_mac_grid_vtk
 from priority_queue import PriorityQueue
 from functools import reduce
 import numpy as np
@@ -14,19 +15,9 @@ import math
 
 
 @ti.data_oriented
-class NeuralLevelSet:
+class NeuralLevelSet2D:
     # TODO: Now is a very simple one. It should be more appropriate to optimization geometry.
-    def __init__(
-        self,
-        dim,
-        res,
-        dx,
-        boundary_types,
-        real=float,
-        base_level=3,
-        needs_grad=False,
-    ):
-        # ! now only 2D is supported
+    def __init__(self, dim, res, dx, boundary_types, real=float, base_level=3, needs_grad=False):
         # ! the obstacle should be totally inside the grid
         self.dim = dim
         self.res = res
@@ -439,6 +430,462 @@ class NeuralLevelSet:
             },
         )
         print(f"Neural level set phi saved to {phi_path}")
+
+
+@ti.data_oriented
+class NeuralLevelSet3D:
+    # TODO: Now is a very simple one. It should be more appropriate to optimization geometry.
+    def __init__(self, dim, res, dx, boundary_types, real=float, base_level=3, needs_grad=False):
+        # ! the obstacle should be totally inside the grid
+        self.dim = dim
+        self.res = res
+        self.dx = dx
+        self.real = real
+        self.boundary_types = boundary_types
+        self.needs_grad = needs_grad
+
+        # Multi-layer Grid support
+        self.n_mg_levels = int(math.log2(min(res))) - base_level + 1
+        print("LevelSet: ", self.dim, self.res, self.boundary_types, self.n_mg_levels)
+
+        self.reset()
+
+    # * Reset
+    def reset(self):
+        # Controll
+        self.center = ti.field(dtype=self.real, shape=(3))
+        self.radius = ti.field(dtype=self.real, shape=(1), needs_grad=self.needs_grad)
+
+        # Geometry related fields
+        self.phi = ti.field(
+            dtype=self.real,
+            shape=tuple(_ + 1 for _ in self.res),
+            needs_grad=self.needs_grad,
+        )  # (res_x+1, res_y+1, res_z+1)
+        self.mac_usolid = MacField(
+            self.dim,
+            self.res,
+            None,
+            self.real,
+            self.real,
+            needs_grad=self.needs_grad,
+        )  # (res_x + 1, res_y, res_z), (res_x, res_y + 1, res_z), (res_x, res_y, res_z + 1)
+
+        # multi-layer grid support
+        self.cell_type = []
+        self.mac_alpha = []
+        self.mac_types = []
+        for i in range(self.n_mg_levels):
+            res = tuple(_ // (2**i) for _ in self.res)
+            self.cell_type.append(ti.field(dtype=ti.i32, shape=res))
+            self.mac_alpha.append(
+                MacField(
+                    self.dim,
+                    res,
+                    None,
+                    self.real,
+                    self.real,
+                    needs_grad=self.needs_grad if i == 0 else False,
+                )
+            )  # only level 0 needs grad
+            self.mac_types.append(
+                MacField(
+                    self.dim,
+                    res,
+                    None,
+                    ti.i32,
+                    ti.i32,
+                )
+            )
+
+    # * Initialization
+    @ti.kernel
+    def init_phi(self, center: ti.template(), radius: ti.template()):
+        for I in ti.grouped(self.phi):
+            dr = ti.Vector(
+                [
+                    I[0] * self.dx - center[0],
+                    I[1] * self.dx - center[1],
+                    I[2] * self.dx - center[2],
+                ]
+            )
+            self.phi[I] = dr.norm() - radius[0]
+
+    @ti.kernel
+    def init_mac_type(self):
+        """
+        mac_types denotes the type of face.
+        1. FLUID: 4 points of the face has one fluid
+        2. SOLID: 4 points of the face has one solid
+        3. Apply boundary condition
+        """
+
+        # horizontal face
+        for I in ti.grouped(self.mac_types[0].data[0]):
+            phi00, phi01, phi10, phi11 = (
+                self.phi[I[0], I[1], I[2]],
+                self.phi[I[0], I[1], I[2] + 1],
+                self.phi[I[0], I[1] + 1, I[2]],
+                self.phi[I[0], I[1] + 1, I[2] + 1],
+            )
+            if phi00 > 0 or phi01 > 0 or phi10 > 0 or phi11 > 0:  # any of point is in fluid
+                self.mac_types[0].data[0][I] = level_set_utils.FLUID
+            else:
+                self.mac_types[0].data[0][I] = level_set_utils.SOLID
+
+            # boundary condition
+            if I[0] < 1:
+                self.mac_types[0].data[0][I] = self.boundary_types[0, 0]
+            if I[0] > self.res[0] - 1:
+                self.mac_types[0].data[0][I] = self.boundary_types[0, 1]
+
+        # vertical face
+        for I in ti.grouped(self.mac_types[0].data[1]):
+            phi00, phi01, phi10, phi11 = (
+                self.phi[I[0], I[1], I[2]],
+                self.phi[I[0] + 1, I[1], I[2]],
+                self.phi[I[0], I[1], I[2] + 1],
+                self.phi[I[0] + 1, I[1], I[2] + 1],
+            )
+            if phi00 > 0 or phi01 > 0 or phi10 > 0 or phi11 > 0:
+                self.mac_types[0].data[1][I] = level_set_utils.FLUID
+            else:
+                self.mac_types[0].data[1][I] = level_set_utils.SOLID
+            # boundary condition
+            if I[1] < 1:
+                self.mac_types[0].data[1][I] = self.boundary_types[1, 0]
+            if I[1] > self.res[1] - 1:
+                self.mac_types[0].data[1][I] = self.boundary_types[1, 1]
+
+        # depth face
+        for I in ti.grouped(self.mac_types[0].data[2]):
+            phi00, phi01, phi10, phi11 = (
+                self.phi[I[0], I[1], I[2]],
+                self.phi[I[0] + 1, I[1], I[2]],
+                self.phi[I[0], I[1] + 1, I[2]],
+                self.phi[I[0] + 1, I[1] + 1, I[2]],
+            )
+            if phi00 > 0 or phi01 > 0 or phi10 > 0 or phi11 > 0:
+                self.mac_types[0].data[2][I] = level_set_utils.FLUID
+            else:
+                self.mac_types[0].data[2][I] = level_set_utils.SOLID
+            # boundary condition
+            if I[2] < 1:
+                self.mac_types[0].data[2][I] = self.boundary_types[2, 0]
+            if I[2] > self.res[2] - 1:
+                self.mac_types[0].data[2][I] = self.boundary_types[2, 1]
+
+        for l in ti.static(range(1, self.n_mg_levels)):
+            for I in ti.grouped(self.mac_types[l].data[0]):
+                type00, type01, type10, type11 = (
+                    self.mac_types[l - 1].data[0][I[0] * 2, I[1] * 2, I[2] * 2],
+                    self.mac_types[l - 1].data[0][I[0] * 2, I[1] * 2, I[2] * 2 + 1],
+                    self.mac_types[l - 1].data[0][I[0] * 2, I[1] * 2 + 1, I[2] * 2],
+                    self.mac_types[l - 1].data[0][I[0] * 2, I[1] * 2 + 1, I[2] * 2 + 1],
+                )
+                if (
+                    type00 == level_set_utils.FLUID
+                    or type01 == level_set_utils.FLUID
+                    or type10 == level_set_utils.FLUID
+                    or type11 == level_set_utils.FLUID
+                ):
+                    self.mac_types[l].data[0][I] = level_set_utils.FLUID
+                elif (
+                    type00 == level_set_utils.SOLID
+                    or type01 == level_set_utils.SOLID
+                    or type10 == level_set_utils.SOLID
+                    or type11 == level_set_utils.SOLID
+                ):
+                    self.mac_types[l].data[0][I] = level_set_utils.SOLID
+                else:
+                    self.mac_types[l].data[0][I] = level_set_utils.AIR
+
+            for I in ti.grouped(self.mac_types[l].data[1]):
+                type00, type01, type10, type11 = (
+                    self.mac_types[l - 1].data[1][I[0] * 2, I[1] * 2, I[2] * 2],
+                    self.mac_types[l - 1].data[1][I[0] * 2 + 1, I[1] * 2, I[2] * 2],
+                    self.mac_types[l - 1].data[1][I[0] * 2, I[1] * 2, I[2] * 2 + 1],
+                    self.mac_types[l - 1].data[1][I[0] * 2 + 1, I[1] * 2, I[2] * 2 + 1],
+                )
+                if (
+                    type00 == level_set_utils.FLUID
+                    or type01 == level_set_utils.FLUID
+                    or type10 == level_set_utils.FLUID
+                    or type11 == level_set_utils.FLUID
+                ):
+                    self.mac_types[l].data[1][I] = level_set_utils.FLUID
+                elif (
+                    type00 == level_set_utils.SOLID
+                    or type01 == level_set_utils.SOLID
+                    or type10 == level_set_utils.SOLID
+                    or type11 == level_set_utils.SOLID
+                ):
+                    self.mac_types[l].data[1][I] = level_set_utils.SOLID
+                else:
+                    self.mac_types[l].data[1][I] = level_set_utils.AIR
+
+            for I in ti.grouped(self.mac_types[l].data[2]):
+                type00, type01, type10, type11 = (
+                    self.mac_types[l - 1].data[2][I[0] * 2, I[1] * 2, I[2] * 2],
+                    self.mac_types[l - 1].data[2][I[0] * 2 + 1, I[1] * 2, I[2] * 2],
+                    self.mac_types[l - 1].data[2][I[0] * 2, I[1] * 2 + 1, I[2] * 2],
+                    self.mac_types[l - 1].data[2][I[0] * 2 + 1, I[1] * 2 + 1, I[2] * 2],
+                )
+                if (
+                    type00 == level_set_utils.FLUID
+                    or type01 == level_set_utils.FLUID
+                    or type10 == level_set_utils.FLUID
+                    or type11 == level_set_utils.FLUID
+                ):
+                    self.mac_types[l].data[2][I] = level_set_utils.FLUID
+                elif (
+                    type00 == level_set_utils.SOLID
+                    or type01 == level_set_utils.SOLID
+                    or type10 == level_set_utils.SOLID
+                    or type11 == level_set_utils.SOLID
+                ):
+                    self.mac_types[l].data[2][I] = level_set_utils.SOLID
+                else:
+                    self.mac_types[l].data[2][I] = level_set_utils.AIR
+
+    @ti.kernel
+    def init_cell_type(self):
+        """
+        cell_type denotes the type of the cell.
+        1. FLUID: 6 mac faces has one fluid
+        2. SOLID: 6 mac faces has one solid
+        3. AIR: no air cell now
+        """
+        for l in ti.static(range(0, self.n_mg_levels)):
+            for i, j, k in self.cell_type[l]:
+                if (
+                    self.mac_types[l].data[0][i, j, k] == level_set_utils.FLUID
+                    or self.mac_types[l].data[0][i + 1, j, k] == level_set_utils.FLUID
+                    or self.mac_types[l].data[1][i, j, k] == level_set_utils.FLUID
+                    or self.mac_types[l].data[1][i, j + 1, k] == level_set_utils.FLUID
+                    or self.mac_types[l].data[2][i, j, k] == level_set_utils.FLUID
+                    or self.mac_types[l].data[2][i, j, k + 1] == level_set_utils.FLUID
+                ):
+                    self.cell_type[l][i, j, k] = level_set_utils.FLUID
+                else:
+                    self.cell_type[l][i, j, k] = level_set_utils.SOLID
+
+    @ti.kernel
+    def init_mac_alpha(self):
+        """
+        mac_alpha denotes the fluid permeability of the edge.
+        mac_alpha = 1 - solid coverage
+        """
+        for I in ti.grouped(self.mac_alpha[0].data[0]):
+            phi00, phi01, phi10, phi11 = (
+                self.phi[I[0], I[1], I[2]],
+                self.phi[I[0], I[1], I[2] + 1],
+                self.phi[I[0], I[1] + 1, I[2]],
+                self.phi[I[0], I[1] + 1, I[2] + 1],
+            )
+
+            if self.mac_types[0].data[0][I] == level_set_utils.SOLID:
+                self.mac_alpha[0].data[0][I] = 0
+            else:
+                self.mac_alpha[0].data[0][I] = 1.0 - level_set_utils.estimate_cell_coverage(phi00, phi01, phi10, phi11)
+
+        for I in ti.grouped(self.mac_alpha[0].data[1]):
+            phi00, phi01, phi10, phi11 = (
+                self.phi[I[0], I[1], I[2]],
+                self.phi[I[0] + 1, I[1], I[2]],
+                self.phi[I[0], I[1], I[2] + 1],
+                self.phi[I[0] + 1, I[1], I[2] + 1],
+            )
+
+            if self.mac_types[0].data[1][I] == level_set_utils.SOLID:
+                self.mac_alpha[0].data[1][I] = 0
+            else:
+                self.mac_alpha[0].data[1][I] = 1.0 - level_set_utils.estimate_cell_coverage(phi00, phi01, phi10, phi11)
+
+        for I in ti.grouped(self.mac_alpha[0].data[2]):
+            phi00, phi01, phi10, phi11 = (
+                self.phi[I[0], I[1], I[2]],
+                self.phi[I[0] + 1, I[1], I[2]],
+                self.phi[I[0], I[1] + 1, I[2]],
+                self.phi[I[0] + 1, I[1] + 1, I[2]],
+            )
+
+            if self.mac_types[0].data[2][I] == level_set_utils.SOLID:
+                self.mac_alpha[0].data[2][I] = 0
+            else:
+                self.mac_alpha[0].data[2][I] = 1.0 - level_set_utils.estimate_cell_coverage(phi00, phi01, phi10, phi11)
+
+        for l in ti.static(range(1, self.n_mg_levels)):
+            for I in ti.grouped(self.mac_alpha[l].data[0]):
+                alpha00, alpha01, alpha10, alpha11 = (
+                    self.mac_alpha[l - 1].data[0][I[0] * 2, I[1] * 2, I[2] * 2],
+                    self.mac_alpha[l - 1].data[0][I[0] * 2, I[1] * 2, I[2] * 2 + 1],
+                    self.mac_alpha[l - 1].data[0][I[0] * 2, I[1] * 2 + 1, I[2] * 2],
+                    self.mac_alpha[l - 1].data[0][I[0] * 2, I[1] * 2 + 1, I[2] * 2 + 1],
+                )
+                self.mac_alpha[l].data[0][I] = 0.25 * (alpha00 + alpha01 + alpha10 + alpha11)
+
+            for I in ti.grouped(self.mac_alpha[l].data[1]):
+                alpha00, alpha01, alpha10, alpha11 = (
+                    self.mac_alpha[l - 1].data[1][I[0] * 2, I[1] * 2, I[2] * 2],
+                    self.mac_alpha[l - 1].data[1][I[0] * 2 + 1, I[1] * 2, I[2] * 2],
+                    self.mac_alpha[l - 1].data[1][I[0] * 2, I[1] * 2, I[2] * 2 + 1],
+                    self.mac_alpha[l - 1].data[1][I[0] * 2 + 1, I[1] * 2, I[2] * 2 + 1],
+                )
+                self.mac_alpha[l].data[1][I] = 0.25 * (alpha00 + alpha01 + alpha10 + alpha11)
+
+            for I in ti.grouped(self.mac_alpha[l].data[2]):
+                alpha00, alpha01, alpha10, alpha11 = (
+                    self.mac_alpha[l - 1].data[2][I[0] * 2, I[1] * 2, I[2] * 2],
+                    self.mac_alpha[l - 1].data[2][I[0] * 2 + 1, I[1] * 2, I[2] * 2],
+                    self.mac_alpha[l - 1].data[2][I[0] * 2, I[1] * 2 + 1, I[2] * 2],
+                    self.mac_alpha[l - 1].data[2][I[0] * 2 + 1, I[1] * 2 + 1, I[2] * 2],
+                )
+                self.mac_alpha[l].data[2][I] = 0.25 * (alpha00 + alpha01 + alpha10 + alpha11)
+
+    @ti.kernel
+    def init_mac_usolid(self, ux_bc: ti.template(), uy_bc: ti.template(), uz_bc: ti.template()):
+        """
+        mac_usolid denotes the velocity of the solid boundary.
+        mac_usolid = 0
+        """
+        for I in ti.grouped(self.mac_usolid.data[0]):
+            if I[0] < 1 and self.boundary_types[0, 0] == level_set_utils.SOLID:
+                self.mac_usolid.data[0][I] = ux_bc[0, I[1], I[2]]
+            elif I[0] > self.res[0] - 1 and self.boundary_types[0, 1] == level_set_utils.SOLID:
+                self.mac_usolid.data[0][I] = ux_bc[1, I[1], I[2]]
+            else:
+                self.mac_usolid.data[0][I] = 0
+
+        for I in ti.grouped(self.mac_usolid.data[1]):
+            if I[1] < 1 and self.boundary_types[1, 0] == level_set_utils.SOLID:
+                self.mac_usolid.data[1][I] = uy_bc[I[0], 0, I[2]]
+            elif I[1] > self.res[1] - 1 and self.boundary_types[1, 1] == level_set_utils.SOLID:
+                self.mac_usolid.data[1][I] = uy_bc[I[0], 1, I[2]]
+            else:
+                self.mac_usolid.data[1][I] = 0
+
+        for I in ti.grouped(self.mac_usolid.data[2]):
+            if I[2] < 1 and self.boundary_types[2, 0] == level_set_utils.SOLID:
+                self.mac_usolid.data[2][I] = uz_bc[I[0], I[1], 0]
+            elif I[2] > self.res[2] - 1 and self.boundary_types[2, 1] == level_set_utils.SOLID:
+                self.mac_usolid.data[2][I] = uz_bc[I[0], I[1], 1]
+            else:
+                self.mac_usolid.data[2][I] = 0
+
+    ############################
+    ############################
+
+    def init_control_params(self):
+        self.radius.from_numpy(np.array([0.25]).astype(np.float32))
+        self.center.from_numpy(np.array([0.5, 0.5, 0.5]).astype(np.float32))
+
+    # * Main function
+    def init_levelset(self, mac_bc):
+        # phi init
+        self.init_phi(
+            center=self.center,
+            radius=self.radius,
+        )
+
+        # mac type init: phi -> mac_type
+        self.init_mac_type()
+
+        # mac_alpha init: phi -> mac_alpha
+        self.init_mac_alpha()
+
+        # cell type init: mac_type -> cell_type
+        self.init_cell_type()
+
+        # mac_usolid init
+        self.init_mac_usolid(mac_bc.data[0], mac_bc.data[1], mac_bc.data[2])
+
+    def init_levelset_grad(self):
+        # mac_alpha.grad -> phi.grad
+        self.init_mac_alpha.grad()
+
+        # phi.grad -> radius.grad
+        self.init_phi.grad(
+            center=self.center,
+            radius=self.radius,
+        )
+
+    # * Gradient
+    def clear_grad(self):
+        for i in ti.static(range(2)):
+            self.mac_alpha[0].data[i].grad.fill(0)
+            self.mac_usolid.data[i].grad.fill(0)
+
+        self.phi.grad.fill(0)
+        self.radius.grad.fill(0)
+
+    def get_shape(self):
+        return [self.radius.shape]
+
+    def get_parameter(self):
+        return [self.radius]
+
+    # * load and save control parameters
+    def load_ckpts(self, ckpt_path):
+        ckpt = np.load(ckpt_path)
+        self.radius.from_numpy(ckpt["radius"])
+        print("Neural level set loaded from ", ckpt_path)
+
+    def save_ckpts(self, ckpt_path):
+        ckpt = {
+            "radius": self.radius.to_numpy(),
+        }
+        np.savez(ckpt_path, **ckpt)
+        print("Neural level set saved to ", ckpt_path)
+
+    def save_levelset(self, base_path, idx=0):
+        # write phi
+        write_grid_vtk(
+            [self.res[0] + 1, self.res[1] + 1, self.res[2] + 1],
+            self.dx,
+            {
+                "phi": self.phi,
+            },
+            base_path + "_phi_" + str(idx),
+        )
+
+        # write cell_type
+        write_grid_vtk(
+            self.res,
+            self.dx,
+            {
+                "cell_type0": self.cell_type[0],
+            },
+            base_path + "_cell_" + str(idx),
+        )
+
+        # write mac_type, mac_alpha, mac_usolid
+        write_mac_grid_vtk(
+            self.res,
+            self.dx,
+            [
+                {
+                    "mac_alpha": self.mac_alpha[0].data[0],
+                    "mac_type": self.mac_types[0].data[0],
+                    "mac_usolid": self.mac_usolid.data[0],
+                },
+                {
+                    "mac_alpha": self.mac_alpha[0].data[1],
+                    "mac_type": self.mac_types[0].data[1],
+                    "mac_usolid": self.mac_usolid.data[1],
+                },
+                {
+                    "mac_alpha": self.mac_alpha[0].data[2],
+                    "mac_type": self.mac_types[0].data[2],
+                    "mac_usolid": self.mac_usolid.data[2],
+                },
+            ],
+            [
+                base_path + "_macx_" + str(idx),
+                base_path + "_macy_" + str(idx),
+                base_path + "_macz_" + str(idx),
+            ],
+        )
 
 
 @ti.data_oriented

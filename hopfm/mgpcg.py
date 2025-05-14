@@ -17,10 +17,11 @@ class MGPCG:
         ``pointer`` SNode.
     """
 
-    def __init__(self, boundary_types, mac_types, cell_types, N, dim=2, base_level=3, real=float):
+    def __init__(self, boundary_types, mac_types, mac_alpha, cell_types, N, dim=2, base_level=3, real=float):
         """
         :parameter boundary_types: Boundary types of the grid.
         :parameter mac_types: mac edge type, including FLUID, SOLID, AIR.
+        :parameter mac_alpha: mac edge fluid permeability, range [0, 1].
         :parameter cell_types: Cell types of the grid.
         :parameter dim: Dimensionality of the fields.
         :parameter N: Grid resolutions.
@@ -59,8 +60,9 @@ class MGPCG:
 
         # field will be updated online automatically
         self.boundary_types = boundary_types
-        self.cell_types = cell_types
-        self.mac_types = mac_types  # multi-level
+        self.cell_types = cell_types  # no gradient
+        self.mac_types = mac_types  # multi-level, no gradient
+        self.mac_alpha = mac_alpha  # multi-level, has gradient
 
     @ti.func
     def init_r(self, I, r_I):
@@ -91,63 +93,80 @@ class MGPCG:
             x[I] = self.x[I]
 
     @ti.func
-    def neighbor_sum(self, x, I, ux_alpha, uy_alpha, ux_types, uy_types):
+    def neighbor_sum2D(self, x, I, l):
         """
         mac_type[i', j'] == Fluid => Ap[i', j'] += alpha * p[i', j']
+        # TODO: Really dummy realization, need to be optimized
         """
         ret = ti.cast(0.0, self.real)
-        i, j = I[0], I[1]
-        if ux_types[i, j] == level_set_utils.FLUID:
-            ret += ux_alpha[i, j] * sample(x, i - 1, j)
-        if ux_types[i + 1, j] == level_set_utils.FLUID:
-            ret += ux_alpha[i + 1, j] * sample(x, i + 1, j)
-        if uy_types[i, j] == level_set_utils.FLUID:
-            ret += uy_alpha[i, j] * sample(x, i, j - 1)
-        if uy_types[i, j + 1] == level_set_utils.FLUID:
-            ret += uy_alpha[i, j + 1] * sample(x, i, j + 1)
+        if ti.static(self.dim == 2):
+            i, j = I[0], I[1]
+            if self.mac_types[l].data[0][i, j] == level_set_utils.FLUID:
+                ret += self.mac_alpha[l].data[0][i, j] * sample(x, i - 1, j)
+            if self.mac_types[l].data[0][i + 1, j] == level_set_utils.FLUID:
+                ret += self.mac_alpha[l].data[0][i + 1, j] * sample(x, i + 1, j)
+            if self.mac_types[l].data[1][i, j] == level_set_utils.FLUID:
+                ret += self.mac_alpha[l].data[1][i, j] * sample(x, i, j - 1)
+            if self.mac_types[l].data[1][i, j + 1] == level_set_utils.FLUID:
+                ret += self.mac_alpha[l].data[1][i, j + 1] * sample(x, i, j + 1)
+        elif ti.static(self.dim == 3):
+            i, j, k = I[0], I[1], I[2]
+            if self.mac_types[l].data[0][i, j, k] == level_set_utils.FLUID:
+                ret += self.mac_alpha[l].data[0][i, j, k] * sample3D(x, i - 1, j, k)
+            if self.mac_types[l].data[0][i + 1, j, k] == level_set_utils.FLUID:
+                ret += self.mac_alpha[l].data[0][i + 1, j, k] * sample3D(x, i + 1, j, k)
+            if self.mac_types[l].data[1][i, j, k] == level_set_utils.FLUID:
+                ret += self.mac_alpha[l].data[1][i, j, k] * sample3D(x, i, j - 1, k)
+            if self.mac_types[l].data[1][i, j + 1, k] == level_set_utils.FLUID:
+                ret += self.mac_alpha[l].data[1][i, j + 1, k] * sample3D(x, i, j + 1, k)
+            if self.mac_types[l].data[2][i, j, k] == level_set_utils.FLUID:
+                ret += self.mac_alpha[l].data[2][i, j, k] * sample3D(x, i, j, k - 1)
+            if self.mac_types[l].data[2][i, j, k + 1] == level_set_utils.FLUID:
+                ret += self.mac_alpha[l].data[2][i, j, k + 1] * sample3D(x, i, j, k + 1)
         return ret
 
     @ti.func
-    def num_fluid_neighbors(self, x, I, ux_alpha, uy_alpha):
+    def num_fluid_neighbors2D(self, x, I, l):
         """
         Adiag(i, j) += alpha
         Fluid-Fluid: (0, 1]
         Fluid-Solid: {0}
         Fluid-Air: {1}
+        # TODO: Really dummy realization, need to be optimized
         """
-        num = ux_alpha[I[0], I[1]] + uy_alpha[I[0], I[1]] + ux_alpha[I[0] + 1, I[1]] + uy_alpha[I[0], I[1] + 1]
+        if ti.static(self.dim == 2):
+            num = (
+                self.mac_alpha.data[0][I[0], I[1]]
+                + self.mac_alpha.data[1][I[0], I[1]]
+                + self.mac_alpha.data[0][I[0] + 1, I[1]]
+                + self.mac_alpha.data[1][I[0], I[1] + 1]
+            )
+        elif ti.static(self.dim == 3):
+            num = (
+                self.mac_alpha.data[0][I[0], I[1], I[2]]
+                + self.mac_alpha.data[1][I[0], I[1], I[2]]
+                + self.mac_alpha.data[2][I[0], I[1], I[2]]
+                + self.mac_alpha.data[0][I[0] + 1, I[1], I[2]]
+                + self.mac_alpha.data[1][I[0], I[1] + 1, I[2]]
+                + self.mac_alpha.data[2][I[0], I[1], I[2] + 1]
+            )
         return num
 
     @ti.kernel
-    def compute_Ap(self, ux_alpha: ti.template(), uy_alpha: ti.template()):
-        # ! only support 2D for now
+    def compute_Ap(self, l: ti.template()):
         for I in ti.grouped(self.Ap):
             # only compute Ap for fluid cells
             if self.cell_types[0][I] == level_set_utils.FLUID:
-                multiplier = self.num_fluid_neighbors(self.p, I, ux_alpha, uy_alpha)
-                self.Ap[I] = multiplier * self.p[I] - self.neighbor_sum(
-                    self.p,
-                    I,
-                    ux_alpha,
-                    uy_alpha,
-                    self.mac_types[0].data[0],
-                    self.mac_types[0].data[1],
-                )
+                multiplier = self.num_fluid_neighbors(self.p, I, l)
+                self.Ap[I] = multiplier * self.p[I] - self.neighbor_sum(self.p, I, l)
 
     @ti.kernel
-    def get_Ap(self, p: ti.template(), Ap: ti.template(), ux_alpha: ti.template(), uy_alpha: ti.template()):
+    def get_Ap(self, p: ti.template(), Ap: ti.template(), l: ti.template()):
         for I in ti.grouped(Ap):
             # only compute Ap for fluid cells
             if self.cell_types[0][I] == level_set_utils.FLUID:
-                multiplier = self.num_fluid_neighbors(p, I, ux_alpha, uy_alpha)
-                Ap[I] = multiplier * p[I] - self.neighbor_sum(
-                    p,
-                    I,
-                    ux_alpha,
-                    uy_alpha,
-                    self.mac_types[0].data[0],
-                    self.mac_types[0].data[1],
-                )
+                multiplier = self.num_fluid_neighbors(p, I, l)
+                Ap[I] = multiplier * p[I] - self.neighbor_sum(p, I, l)
 
     @ti.kernel
     def reduce(self, p: ti.template(), q: ti.template()):
@@ -175,21 +194,11 @@ class MGPCG:
                 self.p[I] = self.z[0][I] + self.beta[None] * self.p[I]
 
     @ti.kernel
-    def restrict(self, l: ti.template(), ux_alpha: ti.template(), uy_alpha: ti.template(), ux_types: ti.template(), uy_types: ti.template()):
+    def restrict(self, l: ti.template()):
         for I in ti.grouped(self.r[l]):
             if self.cell_types[l][I] == level_set_utils.FLUID:
-                multiplier = self.num_fluid_neighbors(self.z[l], I, ux_alpha, uy_alpha)
-                res = self.r[l][I] - (
-                    multiplier * self.z[l][I]
-                    - self.neighbor_sum(
-                        self.z[l],
-                        I,
-                        ux_alpha,
-                        uy_alpha,
-                        ux_types,
-                        uy_types,
-                    )
-                )
+                multiplier = self.num_fluid_neighbors(self.z[l], I, l)
+                res = self.r[l][I] - (multiplier * self.z[l][I] - self.neighbor_sum(self.z[l], I, l))
                 self.r[l + 1][I // 2] += res * 1.0 / (self.dim - 1.0)
 
     @ti.kernel
@@ -199,30 +208,12 @@ class MGPCG:
                 self.z[l][I] += self.z[l + 1][I // 2]
 
     @ti.kernel
-    def smooth(
-        self,
-        l: ti.template(),
-        phase: ti.template(),
-        ux_alpha: ti.template(),
-        uy_alpha: ti.template(),
-        ux_types: ti.template(),
-        uy_types: ti.template(),
-    ):
+    def smooth(self, l: ti.template(), phase: ti.template()):
         # phase = red/black Gauss-Seidel phase
         for I in ti.grouped(self.r[l]):
             if (I.sum()) & 1 == phase and self.cell_types[l][I] == level_set_utils.FLUID:
-                multiplier = self.num_fluid_neighbors(self.z[l], I, ux_alpha, uy_alpha)
-                self.z[l][I] = (
-                    self.r[l][I]
-                    + self.neighbor_sum(
-                        self.z[l],
-                        I,
-                        ux_alpha,
-                        uy_alpha,
-                        ux_types,
-                        uy_types,
-                    )
-                ) / multiplier
+                multiplier = self.num_fluid_neighbors(self.z[l], I, l)
+                self.z[l][I] = (self.r[l][I] + self.neighbor_sum(self.z[l], I, l)) / multiplier
 
     @ti.kernel
     def recenter(self, r: ti.template()):  # so that the mean value of r is 0
@@ -234,92 +225,30 @@ class MGPCG:
             if self.cell_types[0][I] == level_set_utils.FLUID:
                 r[I] -= self.r_mean[None]
 
-    def apply_preconditioner(self, u_alpha):
+    def apply_preconditioner(self):
         self.z[0].fill(0)
         for l in range(self.n_mg_levels - 1):
             for _ in range(self.pre_and_post_smoothing):
-                self.smooth(
-                    l,
-                    0,
-                    u_alpha[l].data[0],
-                    u_alpha[l].data[1],
-                    self.mac_types[l].data[0],
-                    self.mac_types[l].data[1],
-                )
-                self.smooth(
-                    l,
-                    1,
-                    u_alpha[l].data[0],
-                    u_alpha[l].data[1],
-                    self.mac_types[l].data[0],
-                    self.mac_types[l].data[1],
-                )
+                self.smooth(l, 0)
+                self.smooth(l, 1)
             self.z[l + 1].fill(0)
             self.r[l + 1].fill(0)
-            self.restrict(
-                l,
-                u_alpha[l].data[0],
-                u_alpha[l].data[1],
-                self.mac_types[l].data[0],
-                self.mac_types[l].data[1],
-            )
+            self.restrict(l)
 
         for _ in range(self.bottom_smoothing // 2):
-            self.smooth(
-                self.n_mg_levels - 1,
-                0,
-                u_alpha[self.n_mg_levels - 1].data[0],
-                u_alpha[self.n_mg_levels - 1].data[1],
-                self.mac_types[self.n_mg_levels - 1].data[0],
-                self.mac_types[self.n_mg_levels - 1].data[1],
-            )
-            self.smooth(
-                self.n_mg_levels - 1,
-                1,
-                u_alpha[self.n_mg_levels - 1].data[0],
-                u_alpha[self.n_mg_levels - 1].data[1],
-                self.mac_types[self.n_mg_levels - 1].data[0],
-                self.mac_types[self.n_mg_levels - 1].data[1],
-            )
+            self.smooth(self.n_mg_levels - 1, 0)
+            self.smooth(self.n_mg_levels - 1, 1)
         for _ in range(self.bottom_smoothing // 2):
-            self.smooth(
-                self.n_mg_levels - 1,
-                1,
-                u_alpha[self.n_mg_levels - 1].data[0],
-                u_alpha[self.n_mg_levels - 1].data[1],
-                self.mac_types[self.n_mg_levels - 1].data[0],
-                self.mac_types[self.n_mg_levels - 1].data[1],
-            )
-            self.smooth(
-                self.n_mg_levels - 1,
-                0,
-                u_alpha[self.n_mg_levels - 1].data[0],
-                u_alpha[self.n_mg_levels - 1].data[1],
-                self.mac_types[self.n_mg_levels - 1].data[0],
-                self.mac_types[self.n_mg_levels - 1].data[1],
-            )
+            self.smooth(self.n_mg_levels - 1, 1)
+            self.smooth(self.n_mg_levels - 1, 0)
 
         for l in reversed(range(self.n_mg_levels - 1)):
             self.prolongate(l)
             for _ in range(self.pre_and_post_smoothing):
-                self.smooth(
-                    l,
-                    1,
-                    u_alpha[l].data[0],
-                    u_alpha[l].data[1],
-                    self.mac_types[l].data[0],
-                    self.mac_types[l].data[1],
-                )
-                self.smooth(
-                    l,
-                    0,
-                    u_alpha[l].data[0],
-                    u_alpha[l].data[1],
-                    self.mac_types[l].data[0],
-                    self.mac_types[l].data[1],
-                )
+                self.smooth(l, 1)
+                self.smooth(l, 0)
 
-    def solve(self, u_alpha, max_iters=-1, eps=1e-12, tol=1e-12, verbose=False):
+    def solve(self, max_iters=-1, eps=1e-12, tol=1e-12, verbose=False):
         """
         Solve a Poisson problem.
 
@@ -336,7 +265,7 @@ class MGPCG:
         if all_neumann:
             self.recenter(self.r[0])
         if self.use_multigrid:
-            self.apply_preconditioner(u_alpha)
+            self.apply_preconditioner()
         else:
             self.z[0].copy_from(self.r[0])
 
@@ -350,7 +279,7 @@ class MGPCG:
         start_t = time.time()
         while max_iters == -1 or it < max_iters:
             # self.alpha = rTr / pTAp
-            self.compute_Ap(u_alpha[0].data[0], u_alpha[0].data[1])
+            self.compute_Ap(l=0)
             self.reduce(self.p, self.Ap)
             pAp = self.sum[None]
             self.alpha[None] = old_zTr / (pAp + eps)
@@ -385,7 +314,7 @@ class MGPCG:
                 self.recenter(self.r[0])
             # self.z = M^-1 self.r
             if self.use_multigrid:
-                self.apply_preconditioner(u_alpha)
+                self.apply_preconditioner()
             else:
                 self.z[0].copy_from(self.r[0])
 
@@ -413,10 +342,12 @@ class MGPCG:
 
 
 class MGPCG_2(MGPCG):
-    def __init__(self, boundary_types, cell_types, mac_types, N, base_level=3, real=float):
+
+    def __init__(self, boundary_types, mac_types, mac_alpha, cell_types, mac_usolid, N, base_level=3, real=float):
         super().__init__(
             boundary_types,
             mac_types,
+            mac_alpha,
             cell_types,
             N,
             dim=2,
@@ -430,8 +361,7 @@ class MGPCG_2(MGPCG):
 
         self.u_div = ti.field(float, shape=N)
         self.p = ti.field(float, shape=N)
-        self.cell_types = cell_types
-        self.mac_types = mac_types  # multi-level
+        self.mac_usolid = mac_usolid  # single level
 
     @ti.func
     def interp_solid_and_fluid(self, u_fluid, u_solid, alpha):
@@ -445,31 +375,25 @@ class MGPCG_2(MGPCG):
         self,
         u_horizontal: ti.template(),
         u_vertical: ti.template(),
-        ux_solid: ti.template(),
-        uy_solid: ti.template(),
         t: int,
     ):
         """
         Neumann boundary conditions:
         mac_types == SOLID => u = u_bc
         """
-        for i, j in ux_solid:
+        for i, j in self.mac_usolid.data[0]:
             if self.mac_types[0].data[0][i, j] == level_set_utils.SOLID:
-                u_horizontal[t, i, j] = ux_solid[i, j]
+                u_horizontal[t, i, j] = self.mac_usolid.data[0][i, j]
 
-        for i, j in uy_solid:
+        for i, j in self.mac_usolid.data[1]:
             if self.mac_types[0].data[1][i, j] == level_set_utils.SOLID:
-                u_vertical[t, i, j] = uy_solid[i, j]
+                u_vertical[t, i, j] = self.mac_usolid.data[1][i, j]
 
     @ti.kernel
     def divergence(
         self,
         u_horizontal: ti.template(),
         u_vertical: ti.template(),
-        ux_alpha: ti.template(),
-        uy_alpha: ti.template(),
-        ux_solid: ti.template(),
-        uy_solid: ti.template(),
         t: int,
     ):
         """
@@ -480,23 +404,23 @@ class MGPCG_2(MGPCG):
             if self.cell_types[0][i, j] == level_set_utils.FLUID:
                 vl = self.interp_solid_and_fluid(
                     u_horizontal[t, i, j],
-                    ux_solid[i, j],
-                    ux_alpha[i, j],
+                    self.mac_usolid.data[0][i, j],
+                    self.mac_alpha[0].data[0][i, j],
                 )
                 vr = self.interp_solid_and_fluid(
                     u_horizontal[t, i + 1, j],
-                    ux_solid[i + 1, j],
-                    ux_alpha[i + 1, j],
+                    self.mac_usolid.data[0][i + 1, j],
+                    self.mac_alpha[0].data[0][i + 1, j],
                 )
                 vb = self.interp_solid_and_fluid(
                     u_vertical[t, i, j],
-                    uy_solid[i, j],
-                    uy_alpha[i, j],
+                    self.mac_usolid.data[1][i, j],
+                    self.mac_alpha[0].data[1][i, j],
                 )
                 vt = self.interp_solid_and_fluid(
                     u_vertical[t, i, j + 1],
-                    uy_solid[i, j + 1],
-                    uy_alpha[i, j + 1],
+                    self.mac_usolid.data[1][i, j + 1],
+                    self.mac_alpha[0].data[1][i, j + 1],
                 )
                 self.u_div[i, j] = vr - vl + vt - vb
 
@@ -548,17 +472,16 @@ class MGPCG_2(MGPCG):
                 u_vertical[t, i, j] -= pt - pb
                 pressure_y[t, i, j] = pt - pb
 
-    def solve_pressure_MGPCG(self, u_alpha, verbose):
+    def solve_pressure_MGPCG(self, verbose):
         self.init(self.u_div, -1)
         self.solve(
-            u_alpha=u_alpha,
             max_iters=400,
             verbose=verbose,
             tol=1.0e-12,
         )
         self.get_result(self.p)
 
-    def Poisson(self, u_horizontal, u_vertical, u_alpha, u_solid, pressure, t, verbose=False):
+    def Poisson(self, u_horizontal, u_vertical, pressure, t, verbose=False):
         """
         u_alpha:
         - data[0]: (res_x + 1, res_y).
@@ -569,19 +492,21 @@ class MGPCG_2(MGPCG):
         - data[1]: (res_x, res_y + 1).
         - Denotes the velocity of the solid edge (2D) or face (3D).
         """
-        self.apply_bc(u_horizontal, u_vertical, u_solid.data[0], u_solid.data[1], t)
-        self.divergence(u_horizontal, u_vertical, u_alpha[0].data[0], u_alpha[0].data[1], u_solid.data[0], u_solid.data[1], t)
-        self.solve_pressure_MGPCG(u_alpha, verbose=verbose)
+        self.apply_bc(u_horizontal, u_vertical, t)
+        self.divergence(u_horizontal, u_vertical, t)
+        self.solve_pressure_MGPCG(verbose=verbose)
         self.subtract_grad_p(u_horizontal, u_vertical, pressure.data[0], pressure.data[1], t)
-        self.apply_bc(u_horizontal, u_vertical, u_solid.data[0], u_solid.data[1], t)
+        self.apply_bc(u_horizontal, u_vertical, t)
 
 
 class MGPCG_2_grad(MGPCG):
-    def __init__(self, boundary_types, cell_types, mac_types, N, base_level=3, real=float):
+
+    def __init__(self, boundary_types, mac_types, mac_alpha, cell_types, mac_usolid, N, base_level=3, real=float):
         super().__init__(
             boundary_types,
-            cell_types,
             mac_types,
+            mac_alpha,
+            cell_types,
             N,
             dim=2,
             base_level=base_level,
@@ -590,17 +515,13 @@ class MGPCG_2_grad(MGPCG):
 
         self.p_div = ti.field(float, shape=N)
         self.y = ti.field(float, shape=N)
-        self.boundary_types = boundary_types
-        self.cell_types = cell_types
-        self.mac_types = mac_types  # multi-level
+        self.mac_usolid = mac_usolid  # single level
 
     @ti.kernel
     def apply_bc_grad(
         self,
         u_horizontal: ti.template(),
         u_vertical: ti.template(),
-        ux_solid: ti.template(),
-        uy_solid: ti.template(),
         t: int,
     ):
         """
@@ -612,12 +533,12 @@ class MGPCG_2_grad(MGPCG):
         """
         for i, j in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2]):
             if self.mac_types[0].data[0][i, j] == level_set_utils.SOLID:
-                ux_solid.grad[i, j] += u_horizontal.grad[t, i, j]
+                self.mac_usolid.data[0].grad[i, j] += u_horizontal.grad[t, i, j]
                 u_horizontal.grad[t, i, j] = 0.0
 
         for i, j in ti.ndrange(u_vertical.shape[1], u_vertical.shape[2]):
             if self.mac_types[0].data[1][i, j] == level_set_utils.SOLID:
-                uy_solid.grad[i, j] += u_vertical.grad[t, i, j]
+                self.mac_usolid.data[1].grad[i, j] += u_vertical.grad[t, i, j]
                 u_vertical.grad[t, i, j] = 0.0
 
     @ti.kernel
@@ -646,10 +567,6 @@ class MGPCG_2_grad(MGPCG):
         u_vertical: ti.template(),
         u_x: ti.template(),
         u_y: ti.template(),
-        ux_alpha: ti.template(),
-        uy_alpha: ti.template(),
-        ux_solid: ti.template(),
-        uy_solid: ti.template(),
         pressure_x: ti.template(),
         pressure_y: ti.template(),
         t: int,
@@ -669,11 +586,11 @@ class MGPCG_2_grad(MGPCG):
             if i >= u_dim and self.mac_types[0].data[0][i, j] == level_set_utils.AIR:
                 yr = 0
 
-            u_x.grad[t, i, j] = u_horizontal.grad[t, i, j] - (yr - yl) * ux_alpha[i, j]
-            ux_solid.grad[i, j] += (yr - yl) * (1 - ux_alpha[i, j])
+            u_x.grad[t, i, j] = u_horizontal.grad[t, i, j] - (yr - yl) * self.mac_alpha[0].data[0][i, j]
+            self.mac_usolid.data[0].grad[i, j] += (yr - yl) * (1 - self.mac_alpha[0].data[0][i, j])
             # if Fluid-Fluid/Empty: ux_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[0][i, j] != level_set_utils.SOLID:
-                ux_alpha.grad[i, j] += (u_x[t, i, j] - ux_solid[i, j] - pressure_x[t, i, j]) * (yl - yr)
+                self.mac_alpha[0].data[0].grad[i, j] += (u_x[t, i, j] - self.mac_usolid.data[0][i, j] - pressure_x[t, i, j]) * (yl - yr)
 
         for i, j in ti.ndrange(u_vertical.shape[1], u_vertical.shape[2]):
             yt = sample(self.y, i, j)
@@ -685,45 +602,41 @@ class MGPCG_2_grad(MGPCG):
             if j >= v_dim and self.mac_types[0].data[1][i, j] == level_set_utils.AIR:
                 yt = 0
 
-            u_y.grad[t, i, j] = u_vertical.grad[t, i, j] - (yt - yb) * uy_alpha[i, j]
-            uy_solid.grad[i, j] += (yt - yb) * (1 - uy_alpha[i, j])
+            u_y.grad[t, i, j] = u_vertical.grad[t, i, j] - (yt - yb) * self.mac_alpha[0].data[1][i, j]
+            self.mac_usolid.data[1].grad[i, j] += (yt - yb) * (1 - self.mac_alpha[0].data[1][i, j])
             # if Fluid-Fluid/Empty: uy_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[1][i, j] != level_set_utils.SOLID:
-                uy_alpha.grad[i, j] += (u_y[t, i, j] - uy_solid[i, j] - pressure_y[t, i, j]) * (yb - yt)
+                self.mac_alpha[0].data[1].grad[i, j] += (u_y[t, i, j] - self.mac_usolid.data[1][i, j] - pressure_y[t, i, j]) * (yb - yt)
 
-    def solve_pressure_MGPCG_grad(self, u_alpha, verbose):
+    def solve_pressure_MGPCG_grad(self, verbose):
         self.init(self.p_div, -1)
-        self.solve(u_alpha, max_iters=400, verbose=verbose, tol=1.0e-12)
+        self.solve(max_iters=400, verbose=verbose, tol=1.0e-12)
         self.get_result(self.y)
 
-    def Poisson_grad(self, ux_prime, uy_prime, ux, uy, u_alpha, u_solid, pressure, t, verbose=False):
+    def Poisson_grad(self, ux_prime, uy_prime, ux, uy, pressure, t, verbose=False):
         """
         u_prime.grad -> u.grad
         u_prime.grad -> u_alpha.grad
         u_alpha.grad -> u_solid.grad
         """
         # u*.grad -> u_solid.grad
-        self.apply_bc_grad(ux_prime, uy_prime, u_solid.data[0], u_solid.data[1], t)
+        self.apply_bc_grad(ux_prime, uy_prime, t)
         # div_p = div alpha * u*.grad
         self.divergence_grad(ux_prime, uy_prime, t)
         # laplacian alpha * y = div_p, get scalar field y.
-        self.solve_pressure_MGPCG_grad(u_alpha, verbose=verbose)
+        self.solve_pressure_MGPCG_grad(verbose=verbose)
         # u*.grad -> u.grad, alpha.grad, u_solid.grad
         self.subtract_y_grad(
             ux_prime,
             uy_prime,
             ux,
             uy,
-            u_alpha[0].data[0],
-            u_alpha[0].data[1],
-            u_solid.data[0],
-            u_solid.data[1],
             pressure.data[0],
             pressure.data[1],
             t,
         )
         # u.grad -> u_solid.grad
-        self.apply_bc_grad(ux, uy, u_solid.data[0], u_solid.data[1], t)
+        self.apply_bc_grad(ux, uy, t)
 
 
 class MGPCG_3(MGPCG):

@@ -1,6 +1,6 @@
 import os
 
-exp_name = "wind-256x256-Karman-tmp"
+exp_name = "diffpfm_3d"
 
 config = {
     # Basic Settings
@@ -9,9 +9,9 @@ config = {
     # Simulation Hyperparameters
     "dim": 2,
     "res": [256, 256],
-    "total_steps": 101,
+    "total_steps": 2001,
     "reinit_every": 6,
-    "reinit_every_grad_m": 3,
+    "reinit_every_grad_m": 2,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,
@@ -23,7 +23,7 @@ config = {
     "CFL": 1.0,
     #
     # Particle and Grid Initialization Hyperparameters
-    "particles_per_cell": 4,
+    "particles_per_cell_axis": 2,
     "protected_region": 2,
     #
     # Time and Visualization Settings
@@ -41,7 +41,7 @@ config = {
     # "visualize_dt": 0.1,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": False,
+    "use_gradient_descent": True,
     "N_iters": 30,
     "learning_rate": 1e-1,
     "use_intermediate_loss": True,
@@ -60,6 +60,6 @@ config = {
     "griddir": os.path.join("logs", exp_name, "grid"),
     "backdir": os.path.join("logs", exp_name, "backward"),
     "lossdir": os.path.join("logs", exp_name, "loss"),
-    "phidir": os.path.join("logs", exp_name, "phi"),
+    "levelsetdir": os.path.join("logs", exp_name, "levelset"),
     "json_file": os.path.join("logs", exp_name, "config.json"),
 }

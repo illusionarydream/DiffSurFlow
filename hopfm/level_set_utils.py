@@ -15,7 +15,8 @@ def estimate_cell_coverage(phi00, phi01, phi10, phi11):
     output: the object coverage of the cell (SDF < 0 area)
     """
     inside = [phi00 <= 0, phi01 <= 0, phi10 <= 0, phi11 <= 0]
-    num_inside = inside[0] + inside[1] + inside[2] + inside[3]
+    num_inside = int(inside[0]) + int(inside[1]) + int(inside[2]) + int(inside[3])
+
     # Case 1: all outside
     area = 0.0
 

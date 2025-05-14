@@ -91,7 +91,7 @@ class GridInterpolator:
         return result
 
     @ti.func
-    def interp_macu_2_grad(self, vf, alpha, p, dx, time_step, BL_x=0.5, BL_y=0.5):
+    def interp_macu_2_grad2D(self, vf, alpha, p, dx, time_step, BL_x=0.5, BL_y=0.5):
         """
         vf: velocity field, (time_step, u_dim, v_dim)
         p: particle position, (x, y)
@@ -153,7 +153,86 @@ class GridInterpolator:
         return interped, ti.Vector([partial_x, partial_y])
 
     @ti.func
-    def interp_P2G(self, vf, p, m, grad_m, w, dx, time_step, use_APIC, BL_x=0.5, BL_y=0.5, D_idx=0):
+    def interp_macu_2_grad3D(self, vf, alpha, p, dx, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5):
+        """
+        vf: velocity field, (time_step, u_dim, v_dim, w_dim)
+        p: particle position, (x, y, z)
+        alpha: fluid permeability, (u_dim, v_dim, w_dim)
+        return Interpolated value and gradient
+        """
+        u_dim, v_dim, w_dim = vf.shape[1], vf.shape[2], vf.shape[3]  # since the zero-th dimension is time
+
+        inv_dx = 1.0 / dx
+        u, v, w = p * inv_dx
+        u = u - BL_x
+        v = v - BL_y
+        w = w - BL_z
+
+        s = ti.max(eps, ti.min(u, u_dim - self.intp_order + 1 - eps))
+        t = ti.max(eps, ti.min(v, v_dim - self.intp_order + 1 - eps))
+        r = ti.max(eps, ti.min(w, w_dim - self.intp_order + 1 - eps))
+
+        # floor
+        iu, iv, iw = ti.floor(s - 1.0), ti.floor(t - 1.0), ti.floor(r - 1.0)
+        ds, dt, dr = s - iu, t - iv, r - iw
+
+        # 3rd order spline(default)
+        w_x = [
+            1.0 / 6.0 * (2.0 - ds) ** 3,
+            2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+            2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+            1.0 / 6.0 * (ds - 1.0) ** 3,
+        ]
+        w_y = [
+            1.0 / 6.0 * (2.0 - dt) ** 3,
+            2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+            2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+            1.0 / 6.0 * (dt - 1.0) ** 3,
+        ]
+        w_z = [
+            1.0 / 6.0 * (2.0 - dr) ** 3,
+            2.0 / 3.0 - (dr - 1.0) ** 2 + 0.5 * (dr - 1.0) ** 3,
+            2.0 / 3.0 - (dr - 2.0) ** 2 - 0.5 * (dr - 2.0) ** 3,
+            1.0 / 6.0 * (dr - 1.0) ** 3,
+        ]
+        dw_x = [
+            -0.5 * (2.0 - ds) ** 2,
+            1.5 * (ds - 1.0) ** 2 - 2.0 * (ds - 1.0),
+            -1.5 * (ds - 2.0) ** 2 - 2.0 * (ds - 2.0),
+            0.5 * (ds - 1.0) ** 2,
+        ]
+        dw_y = [
+            -0.5 * (2.0 - dt) ** 2,
+            1.5 * (dt - 1.0) ** 2 - 2.0 * (dt - 1.0),
+            -1.5 * (dt - 2.0) ** 2 - 2.0 * (dt - 2.0),
+            0.5 * (dt - 1.0) ** 2,
+        ]
+        dw_z = [
+            -0.5 * (2.0 - dr) ** 2,
+            1.5 * (dr - 1.0) ** 2 - 2.0 * (dr - 1.0),
+            -1.5 * (dr - 2.0) ** 2 - 2.0 * (dr - 2.0),
+            0.5 * (dr - 1.0) ** 2,
+        ]
+
+        partial_x = 0.0
+        partial_y = 0.0
+        partial_z = 0.0
+        interped = 0.0
+
+        # loop over 16 indices
+        for i in ti.static(range(self.shape_min, self.shape_max)):
+            for j in ti.static(range(self.shape_min, self.shape_max)):
+                for k in ti.static(range(self.shape_min, self.shape_max)):
+                    value = sample3D_with_time(vf, iu + i, iv + j, iw + k, time_step) * sample3D(alpha, iu + i, iv + j, iw + k)
+                    partial_x += inv_dx * value * dw_x[i] * w_y[j] * w_z[k]
+                    partial_y += inv_dx * value * w_x[i] * dw_y[j] * w_z[k]
+                    partial_z += inv_dx * value * w_x[i] * w_y[j] * dw_z[k]
+                    interped += value * w_x[i] * w_y[j] * w_z[k]
+
+        return interped, ti.Vector([partial_x, partial_y, partial_z])
+
+    @ti.func
+    def interp_P2G2D(self, vf, p, m, grad_m, w, dx, time_step, use_APIC, BL_x=0.5, BL_y=0.5, D_idx=0):
         """
         vf: velocity field, (time_step, u_dim, v_dim)
         p: particle position, (x, y)
@@ -200,67 +279,76 @@ class GridInterpolator:
                         vf[time_step, ii, jj] += (m[D_idx]) * weight
 
     @ti.func
-    def interp_ctr_with_time(self, ctr_X, p, dx, output_i, output_j, time_step, BL_x=0.5, BL_y=0.5):
-        u_dim, v_dim = ctr_X.shape[1], ctr_X.shape[2]
+    def interp_P2G3D(self, vf, p, m, grad_m, p2g_w, dx, time_step, use_APIC, BL_x=0.5, BL_y=0.5, BL_z=0.5, D_idx=0):
+        """
+        vf: velocity field, (time_step, u_dim, v_dim, w_dim)
+        p: particle position, (x, y, z)
+        m: particle momentum, scalar
+        grad_m: gradient of particle momentum, scalar
+        w: P2G weight, (time_step, u_dim, v_dim, w_dim)
+        """
+        u_dim, v_dim, w_dim = vf.shape[1], vf.shape[2], vf.shape[3]  # since the zero-th dimension is time
 
-        u, v = p / dx
+        u, v, w = p / dx
         u = u - BL_x
         v = v - BL_y
+        w = w - BL_z
 
-        iu, iv = ti.floor(u - 1.0), ti.floor(v - 1.0)
-        du, dv = u - iu, v - iv
+        # floor
+        iu, iv, iw = ti.floor(u - 1.0), ti.floor(v - 1.0), ti.floor(w - 1.0)
+        ds, dt, dr = u - iu, v - iv, w - iw
 
         w_x = [
-            1.0 / 6.0 * (2.0 - du) ** 3,
-            2.0 / 3.0 - (du - 1.0) ** 2 + 0.5 * (du - 1.0) ** 3,
-            2.0 / 3.0 - (du - 2.0) ** 2 - 0.5 * (du - 2.0) ** 3,
-            1.0 / 6.0 * (du - 1.0) ** 3,
+            1.0 / 6.0 * (2.0 - ds) ** 3,
+            2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+            2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+            1.0 / 6.0 * (ds - 1.0) ** 3,
         ]
         w_y = [
-            1.0 / 6.0 * (2.0 - dv) ** 3,
-            2.0 / 3.0 - (dv - 1.0) ** 2 + 0.5 * (dv - 1.0) ** 3,
-            2.0 / 3.0 - (dv - 2.0) ** 2 - 0.5 * (dv - 2.0) ** 3,
-            1.0 / 6.0 * (dv - 1.0) ** 3,
+            1.0 / 6.0 * (2.0 - dt) ** 3,
+            2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+            2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+            1.0 / 6.0 * (dt - 1.0) ** 3,
+        ]
+        w_z = [
+            1.0 / 6.0 * (2.0 - dr) ** 3,
+            2.0 / 3.0 - (dr - 1.0) ** 2 + 0.5 * (dr - 1.0) ** 3,
+            2.0 / 3.0 - (dr - 2.0) ** 2 - 0.5 * (dr - 2.0) ** 3,
+            1.0 / 6.0 * (dr - 1.0) ** 3,
         ]
 
-        interp_res = ti.Vector([0.0, 0.0, 0.0])
-        for i in ti.static(range(4)):
-            for j in ti.static(range(4)):
-                ii, jj = int(iu + i + eps), int(iv + j + eps)
-                if 0 <= ii < u_dim and 0 <= jj < v_dim:
-                    weight = w_x[i] * w_y[j]
-                    interp_res += ctr_X[time_step, ii, jj] * weight
+        # loop over 16 indices
+        for i in ti.static(range(self.shape_min, self.shape_max)):
+            for j in ti.static(range(self.shape_min, self.shape_max)):
+                for k in ti.static(range(self.shape_min, self.shape_max)):
+                    ii, jj, kk = int(iu + i + eps), int(iv + j + eps), int(iw + k + eps)
+                    if 0 <= ii < u_dim and 0 <= jj < v_dim and 0 <= kk < w_dim:
+                        weight = w_x[i] * w_y[j] * w_z[k]
+                        dpos = ti.Vector([ii - u, jj - v, kk - w]) * dx
+                        delta = grad_m[D_idx, :].dot(dpos)
 
-        ctr_X[time_step + 1, output_i, output_j] = interp_res
+                        p2g_w[time_step, ii, jj, kk] += weight
+                        if use_APIC:
+                            vf[time_step, ii, jj, kk] += (m[D_idx] + delta) * weight
+                        else:
+                            vf[time_step, ii, jj, kk] += (m[D_idx]) * weight
 
     @ti.func
-    def interp_u_MAC_grad(self, u_x, u_y, alpha_x, alpha_y, p, dx, time_step):
-        u_x_p, grad_u_x_p = self.interp_macu_2_grad(u_x, alpha_x, p, dx, time_step, BL_x=0.0, BL_y=0.5)
-        u_y_p, grad_u_y_p = self.interp_macu_2_grad(u_y, alpha_y, p, dx, time_step, BL_x=0.5, BL_y=0.0)
+    def interp_u_MAC_grad2D(self, u_x, u_y, alpha_x, alpha_y, p, dx, time_step):
+        u_x_p, grad_u_x_p = self.interp_macu_2_grad2D(u_x, alpha_x, p, dx, time_step, BL_x=0.0, BL_y=0.5)
+        u_y_p, grad_u_y_p = self.interp_macu_2_grad2D(u_y, alpha_y, p, dx, time_step, BL_x=0.5, BL_y=0.0)
         return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p])
 
-    def __init__(self, dim=2, intp_order=3):
+    @ti.func
+    def interp_u_MAC_grad3D(self, u_x, u_y, u_z, alpha_x, alpha_y, alpha_z, p, dx, time_step):
+        u_x_p, grad_u_x_p = self.interp_macu_2_grad(u_x, alpha_x, p, dx, time_step, BL_x=0.0, BL_y=0.5, BL_z=0.5)
+        u_y_p, grad_u_y_p = self.interp_macu_2_grad(u_y, alpha_y, p, dx, time_step, BL_x=0.5, BL_y=0.0, BL_z=0.5)
+        u_z_p, grad_u_z_p = self.interp_macu_2_grad(u_z, alpha_z, p, dx, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0)
+        return ti.Vector([u_x_p, u_y_p, u_z_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p, grad_u_z_p])
+
+    def __init__(self, dim=2):
         self.dim = dim
-        self.intp_order = intp_order
-        print("intp", self.dim, self.intp_order)
+        self.shape_min = 0
+        self.shape_max = 4
 
-        if self.intp_order == 2:
-            self.shape_min = 0
-            self.shape_max = 3
-            self.shape_N = self.N_2
-            self.shape_dN = self.dN_2
-            self.shape_d2N = self.d2N_2
-
-        # if self.intp_order == 2:
-        #     self.shape_min = -1
-        #     self.shape_max = 3
-        #     self.shape_N = self.N_2
-        #     self.shape_dN = self.dN_2
-        #     self.shape_d2N = self.d2N_2
-
-        if self.intp_order == 3:
-            self.shape_min = 0
-            self.shape_max = 4
-            self.shape_N = self.N_3
-            self.shape_dN = self.dN_3
-            self.shape_d2N = self.d2N_3
+        print("intp", self.dim, self.shape_min, self.shape_max)

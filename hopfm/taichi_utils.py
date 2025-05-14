@@ -1,6 +1,7 @@
 import taichi as ti
 import torch
-from tensor import *
+
+# from tensor import *
 
 eps = 1.0e-6
 data_type = ti.f32
@@ -87,27 +88,12 @@ def sample_with_time(qf: ti.template(), u: float, v: float, time_step: int):
 
 
 @ti.func
-def sample_grad(qf: ti.template(), u: float, v: float):
-    u_dim, v_dim = qf.shape
+def sample3D_with_time(qf: ti.template(), u: float, v: float, w: float, time_step: int):
+    u_dim, v_dim, w_dim = qf.shape[1], qf.shape[2], qf.shape[3]
     i = ti.max(0, ti.min(int(u), u_dim - 1))
     j = ti.max(0, ti.min(int(v), v_dim - 1))
-    return qf.grad[i, j]
-
-
-@ti.func
-def sample_grad_with_boundary(qf: ti.template(), u: float, v: float, boundary_type: ti.template()):
-    u_dim, v_dim = qf.shape
-    i = ti.max(0, ti.min(int(u), u_dim - 1))
-    j = ti.max(0, ti.min(int(v), v_dim - 1))
-    # if ti.static(i == 0 and boundary_type[0, 0] == 2):
-    #     return 0.0  # left boundary
-    # if ti.static(i == u_dim - 1 and boundary_type[0, 1] == 2):
-    #     return 0.0
-    # if ti.static(j == 0 and boundary_type[1, 0] == 2):
-    #     return 0.0
-    # if ti.static(j == v_dim - 1 and boundary_type[1, 1] == 2):
-    #     return 0.0
-    return qf.grad[i, j]
+    k = ti.max(0, ti.min(int(w), w_dim - 1))
+    return qf[time_step, i, j, k]
 
 
 @ti.func
@@ -117,33 +103,51 @@ def lerp(vl, vr, frac):
 
 
 @ti.kernel
-def center_coords_func(pf: ti.template(), dx: float):
+def center_coords_func2D(pf: ti.template(), dx: float):
     for i, j in pf:
         pf[i, j] = ti.Vector([i + 0.5, j + 0.5]) * dx
 
 
 @ti.kernel
-def horizontal_coords_func(pf: ti.template(), dx: float):
-    for i, j in pf:
-        pf[i, j] = ti.Vector([i, j + 0.5]) * dx
+def center_coords_func3D(pf: ti.template(), dx: float):
+    for i, j, k in pf:
+        pf[i, j, k] = ti.Vector([i + 0.5, j + 0.5, k + 0.5]) * dx
 
 
 @ti.kernel
-def vertical_coords_func(pf: ti.template(), dx: float):
-    for i, j in pf:
-        pf[i, j] = ti.Vector([i + 0.5, j]) * dx
+def mac_coords_func2D(pf_x: ti.template(), pf_y: ti.template(), dx: float):
+    for i, j in pf_x:
+        pf_x[i, j] = ti.Vector([i + 0.5, j]) * dx
+    for i, j in pf_y:
+        pf_y[i, j] = ti.Vector([i, j + 0.5]) * dx
 
 
 @ti.kernel
-def horizontal_coords_func_with_time(pf: ti.template(), dx: float, t: int):
-    for i, j in ti.ndrange(pf.shape[1], pf.shape[2]):
-        pf[t, i, j] = ti.Vector([i, j + 0.5]) * dx
+def mac_coords_func2D_with_time(pf_x: ti.template(), pf_y: ti.template(), dx: float, t: int):
+    for i, j in ti.ndrange(pf_x.shape[1], pf_x.shape[2]):
+        pf_x[t, i, j] = ti.Vector([i + 0.5, j]) * dx
+    for i, j in ti.ndrange(pf_y.shape[1], pf_y.shape[2]):
+        pf_y[t, i, j] = ti.Vector([i, j + 0.5]) * dx
 
 
 @ti.kernel
-def vertical_coords_func_with_time(pf: ti.template(), dx: float, t: int):
-    for i, j in ti.ndrange(pf.shape[1], pf.shape[2]):
-        pf[t, i, j] = ti.Vector([i + 0.5, j]) * dx
+def mac_coords_func3D(pf_x: ti.template(), pf_y: ti.template(), pf_z: ti.template(), dx: float):
+    for i, j, k in pf_x:
+        pf_x[i, j, k] = ti.Vector([i + 0.5, j, k]) * dx
+    for i, j, k in pf_y:
+        pf_y[i, j, k] = ti.Vector([i, j + 0.5, k]) * dx
+    for i, j, k in pf_z:
+        pf_z[i, j, k] = ti.Vector([i, j, k + 0.5]) * dx
+
+
+@ti.kernel
+def mac_coords_func3D_with_time(pf_x: ti.template(), pf_y: ti.template(), pf_z: ti.template(), dx: float, t: int):
+    for i, j, k in ti.ndrange(pf_x.shape[1], pf_x.shape[2], pf_x.shape[3]):
+        pf_x[t, i, j, k] = ti.Vector([i + 0.5, j, k]) * dx
+    for i, j, k in ti.ndrange(pf_y.shape[1], pf_y.shape[2], pf_y.shape[3]):
+        pf_y[t, i, j, k] = ti.Vector([i, j + 0.5, k]) * dx
+    for i, j, k in ti.ndrange(pf_z.shape[1], pf_z.shape[2], pf_z.shape[3]):
+        pf_z[t, i, j, k] = ti.Vector([i, j, k + 0.5]) * dx
 
 
 @ti.kernel

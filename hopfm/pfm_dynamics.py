@@ -4,7 +4,6 @@ import numpy as np
 from mac_field import MacField
 from smoke import Smoke
 from wind_source import Wind
-from tensor import *
 from taichi_utils import *
 from mgpcg import *
 from io_utils import *
@@ -13,7 +12,7 @@ from level_set_utils import *
 from pfm_particle import PfmParticle
 from pfm_grid import PfmGrid
 from intp import GridInterpolator
-from level_set import NeuralLevelSet
+from level_set import NeuralLevelSet2D, NeuralLevelSet3D
 
 
 @ti.data_oriented
@@ -34,14 +33,19 @@ class PfmDynamics:
         self.dx = self.pfm_grid.dx
 
         # Initialize grid properties
-        center_coords_func(self.pfm_grid.ctr_X0, self.dx)
-        horizontal_coords_func_with_time(self.pfm_grid.mac_X0.data[0], self.dx, 0)
-        vertical_coords_func_with_time(self.pfm_grid.mac_X0.data[1], self.dx, 0)
-        self.reset_to_identity_grid(self.pfm_grid.mac_T0.data[0], self.pfm_grid.mac_T0.data[1])
+        if self.dim == 2:
+            center_coords_func2D(self.pfm_grid.ctr_X0, self.dx)
+            mac_coords_func2D_with_time(self.pfm_grid.mac_X0.data[0], self.pfm_grid.mac_X0.data[1], self.dx, 0)
+            self.reset_to_identity_grid2D(self.pfm_grid.mac_T0.data[0], self.pfm_grid.mac_T0.data[1])
+        elif self.dim == 3:
+            center_coords_func3D(self.pfm_grid.ctr_X0, self.dx)
+            mac_coords_func3D_with_time(self.pfm_grid.mac_X0.data[0], self.pfm_grid.mac_X0.data[1], self.pfm_grid.mac_X0.data[2], self.dx, 0)
+            self.reset_to_identity_grid3D(self.pfm_grid.mac_T0.data[0], self.pfm_grid.mac_T0.data[1], self.pfm_grid.mac_T0.data[2])
 
         # * Initialize the particles
         # Particle storage
-        self.particle_num = (self.res[0] + 2 * self.protected_region) * (self.res[1] + 2 * self.protected_region) * self.particles_per_cell
+        self.particles_per_cell = self.particles_per_cell_axis**self.dim
+        self.particle_num = self.particles_per_cell * math.prod([self.res[i] + 2 * self.protected_region for i in range(self.dim)])
         self.dist_between_neighbor = self.dx / self.particles_per_cell_axis
 
         # Particle system
@@ -54,33 +58,50 @@ class PfmDynamics:
 
         # * Intialize the auxiliary functions
         # Grid interpolation
-        self.grid_intp = GridInterpolator(dim=self.dim, intp_order=3)
+        self.grid_intp = GridInterpolator(dim=self.dim)
 
         # Level set
         # AIR = Dirichlet, SOLID = Neumann
-        self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)
-        self.level_set = NeuralLevelSet(
-            dim=self.dim,
-            res=self.res,
-            dx=self.dx,
-            boundary_types=self.boundary_types,
-            base_level=3,
-            needs_grad=self.use_gradient_descent,
+        self.boundary_types = (
+            ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32) if self.dim == 2 else ti.Matrix([[SOLID, AIR], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)
         )
+
+        if self.dim == 2:
+            self.level_set = NeuralLevelSet2D(
+                dim=self.dim,
+                res=self.res,
+                dx=self.dx,
+                boundary_types=self.boundary_types,
+                base_level=3,
+                needs_grad=self.use_gradient_descent,
+            )
+        elif self.dim == 3:
+            self.level_set = NeuralLevelSet3D(
+                dim=self.dim,
+                res=self.res,
+                dx=self.dx,
+                boundary_types=self.boundary_types,
+                base_level=3,
+                needs_grad=self.use_gradient_descent,
+            )
 
         # Solver setup
         if self.dim == 2:
             self.solver = MGPCG_2(
                 boundary_types=self.boundary_types,
-                cell_types=self.level_set.cell_type,
                 mac_types=self.level_set.mac_types,
+                mac_alpha=self.level_set.mac_alpha,
+                cell_types=self.level_set.cell_type,
+                mac_usolid=self.level_set.mac_usolid,
                 N=self.res,
                 base_level=3,
             )
             self.grad_solver = MGPCG_2_grad(
                 boundary_types=self.boundary_types,
-                cell_types=self.level_set.cell_type,
                 mac_types=self.level_set.mac_types,
+                mac_alpha=self.level_set.mac_alpha,
+                cell_types=self.level_set.cell_type,
+                mac_usolid=self.level_set.mac_usolid,
                 N=self.res,
                 base_level=3,
             )
@@ -88,7 +109,9 @@ class PfmDynamics:
             self.solver = MGPCG_3(
                 boundary_types=self.boundary_types,
                 mac_types=self.level_set.mac_types,
+                mac_alpha=self.level_set.mac_alpha,
                 cell_types=self.level_set.cell_type,
+                mac_usolid=self.level_set.mac_usolid,
                 N=[self.res[0], self.res[1], self.res_z],
                 base_level=3,
             )
@@ -186,15 +209,25 @@ class PfmDynamics:
                 ti.atomic_max(self.max_speed[tU], speed)
 
     @ti.kernel
-    def reset_to_identity_grid(self, mac_Tx: ti.template(), mac_Ty: ti.template()):
+    def reset_to_identity_grid2D(self, mac_Tx: ti.template(), mac_Ty: ti.template()):
         # reset the grid T to identity. (dim, res)
         for I in ti.grouped(mac_Tx):
-            mac_Tx[I] = ti.Vector.unit(dim, 0)
+            mac_Tx[I] = ti.Vector.unit(self.dim, 0)
         for I in ti.grouped(mac_Ty):
-            mac_Ty[I] = ti.Vector.unit(dim, 1)
+            mac_Ty[I] = ti.Vector.unit(self.dim, 1)
 
     @ti.kernel
-    def reset_to_identity(self, T: ti.template()):
+    def reset_to_identity_grid3D(self, mac_Tx: ti.template(), mac_Ty: ti.template(), mac_Tz: ti.template()):
+        # reset the grid T to identity. (dim, res)
+        for I in ti.grouped(mac_Tx):
+            mac_Tx[I] = ti.Vector.unit(self.dim, 0)
+        for I in ti.grouped(mac_Ty):
+            mac_Ty[I] = ti.Vector.unit(self.dim, 1)
+        for I in ti.grouped(mac_Tz):
+            mac_Tz[I] = ti.Vector.unit(self.dim, 2)
+
+    @ti.kernel
+    def reset_to_identity_particle(self, T: ti.template()):
         # reset the particles T to identity. (particle_idx)
         for I in T:
             T[I] = ti.Matrix.diag(dim, 1)
@@ -864,8 +897,6 @@ class PfmDynamics:
             self.solver.Poisson(
                 self.pfm_grid.mac_umidprime.data[0],
                 self.pfm_grid.mac_umidprime.data[1],
-                u_alpha=self.level_set.mac_alpha,
-                u_solid=self.level_set.mac_usolid,
                 pressure=self.pfm_grid.mac_pmid,
                 t=tU,
             )
@@ -952,8 +983,6 @@ class PfmDynamics:
         self.solver.Poisson(
             self.pfm_grid.mac_uprime.data[0],
             self.pfm_grid.mac_uprime.data[1],
-            u_alpha=self.level_set.mac_alpha,
-            u_solid=self.level_set.mac_usolid,
             pressure=self.pfm_grid.mac_p,
             t=tU,
         )
@@ -1120,8 +1149,6 @@ class PfmDynamics:
                 self.pfm_grid.mac_umidprime.data[1],
                 self.pfm_grid.mac_umid.data[0],
                 self.pfm_grid.mac_umid.data[1],
-                u_alpha=self.level_set.mac_alpha,
-                u_solid=self.level_set.mac_usolid,
                 pressure=self.pfm_grid.mac_pmid,
                 t=tU,
             )
@@ -1169,8 +1196,6 @@ class PfmDynamics:
             self.pfm_grid.mac_uprime.data[1],
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],
-            u_alpha=self.level_set.mac_alpha,
-            u_solid=self.level_set.mac_usolid,
             pressure=self.pfm_grid.mac_p,
             t=tU,
         )
