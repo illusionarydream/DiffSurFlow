@@ -505,7 +505,7 @@ class MGPCG_2(MGPCG):
         )
         self.get_result(self.p)
 
-    def Poisson(self, u_horizontal, u_vertical, pressure, t, verbose=False):
+    def Poisson(self, mac_u, pressure, t, verbose=False):
         """
         u_alpha:
         - data[0]: (res_x + 1, res_y).
@@ -516,11 +516,29 @@ class MGPCG_2(MGPCG):
         - data[1]: (res_x, res_y + 1).
         - Denotes the velocity of the solid edge (2D) or face (3D).
         """
-        self.apply_bc(u_horizontal, u_vertical, t)
-        self.divergence(u_horizontal, u_vertical, t)
+        self.apply_bc(
+            mac_u.data[0],
+            mac_u.data[1],
+            t,
+        )
+        self.divergence(
+            mac_u.data[0],
+            mac_u.data[1],
+            t,
+        )
         self.solve_pressure_MGPCG(verbose=verbose)
-        self.subtract_grad_p(u_horizontal, u_vertical, pressure.data[0], pressure.data[1], t)
-        self.apply_bc(u_horizontal, u_vertical, t)
+        self.subtract_grad_p(
+            mac_u.data[0],
+            mac_u.data[1],
+            pressure.data[0],
+            pressure.data[1],
+            t,
+        )
+        self.apply_bc(
+            mac_u.data[0],
+            mac_u.data[1],
+            t,
+        )
 
 
 class MGPCG_2_grad(MGPCG):
@@ -637,30 +655,42 @@ class MGPCG_2_grad(MGPCG):
         self.solve(max_iters=400, verbose=verbose, tol=1.0e-12)
         self.get_result(self.y)
 
-    def Poisson_grad(self, ux_prime, uy_prime, ux, uy, pressure, t, verbose=False):
+    def Poisson_grad(self, mac_uprime, mac_u, pressure, t, verbose=False):
         """
         u_prime.grad -> u.grad
         u_prime.grad -> u_alpha.grad
         u_alpha.grad -> u_solid.grad
         """
         # u*.grad -> u_solid.grad
-        self.apply_bc_grad(ux_prime, uy_prime, t)
+        self.apply_bc_grad(
+            mac_uprime.data[0],
+            mac_uprime.data[1],
+            t,
+        )
         # div_p = div alpha * u*.grad
-        self.divergence_grad(ux_prime, uy_prime, t)
+        self.divergence_grad(
+            mac_uprime.data[0],
+            mac_uprime.data[1],
+            t,
+        )
         # laplacian alpha * y = div_p, get scalar field y.
         self.solve_pressure_MGPCG_grad(verbose=verbose)
         # u*.grad -> u.grad, alpha.grad, u_solid.grad
         self.subtract_y_grad(
-            ux_prime,
-            uy_prime,
-            ux,
-            uy,
+            mac_uprime.data[0],
+            mac_uprime.data[1],
+            mac_u.data[0],
+            mac_u.data[1],
             pressure.data[0],
             pressure.data[1],
             t,
         )
         # u.grad -> u_solid.grad
-        self.apply_bc_grad(ux, uy, t)
+        self.apply_bc_grad(
+            mac_u.data[0],
+            mac_u.data[1],
+            t,
+        )
 
 
 class MGPCG_3(MGPCG):
@@ -836,7 +866,7 @@ class MGPCG_3(MGPCG):
         )
         self.get_result(self.p)
 
-    def Poisson(self, u_horizontal, u_vertical, u_depth, pressure, t, verbose=False):
+    def Poisson(self, mac_u, pressure, t, verbose=False):
         """
         u_alpha:
         - data[0]: (res_x + 1, res_y, res_z).
@@ -849,11 +879,34 @@ class MGPCG_3(MGPCG):
         - data[2]: (res_x, res_y, res_z + 1).
         - Denotes the velocity of the solid edge (2D) or face (3D).
         """
-        self.apply_bc(u_horizontal, u_vertical, u_depth, t)
-        self.divergence(u_horizontal, u_vertical, u_depth, t)
+        self.apply_bc(
+            mac_u.data[0],
+            mac_u.data[1],
+            mac_u.data[2],
+            t,
+        )
+        self.divergence(
+            mac_u.data[0],
+            mac_u.data[1],
+            mac_u.data[2],
+            t,
+        )
         self.solve_pressure_MGPCG(verbose=verbose)
-        self.subtract_grad_p(u_horizontal, u_vertical, u_depth, pressure.data[0], pressure.data[1], pressure.data[2], t)
-        self.apply_bc(u_horizontal, u_vertical, u_depth, t)
+        self.subtract_grad_p(
+            mac_u.data[0],
+            mac_u.data[1],
+            mac_u.data[2],
+            pressure.data[0],
+            pressure.data[1],
+            pressure.data[2],
+            t,
+        )
+        self.apply_bc(
+            mac_u.data[0],
+            mac_u.data[1],
+            mac_u.data[2],
+            t,
+        )
 
 
 class MGPCG_3_grad(MGPCG):
@@ -998,26 +1051,36 @@ class MGPCG_3_grad(MGPCG):
         self.solve(max_iters=400, verbose=verbose, tol=1.0e-12)
         self.get_result(self.y)
 
-    def Poisson_grad(self, ux_prime, uy_prime, uz_prime, ux, uy, uz, pressure, t, verbose=False):
+    def Poisson_grad(self, mac_uprime, mac_u, pressure, t, verbose=False):
         """
         u_prime.grad -> u.grad
         u_prime.grad -> u_alpha.grad
         u_alpha.grad -> u_solid.grad
         """
         # u*.grad -> u_solid.grad
-        self.apply_bc_grad(ux_prime, uy_prime, uz_prime, t)
+        self.apply_bc_grad(
+            mac_uprime.data[0],
+            mac_uprime.data[1],
+            mac_uprime.data[2],
+            t,
+        )
         # div_p = div alpha * u*.grad
-        self.divergence_grad(ux_prime, uy_prime, uz_prime, t)
+        self.divergence_grad(
+            mac_uprime.data[0],
+            mac_uprime.data[1],
+            mac_uprime.data[2],
+            t,
+        )
         # laplacian alpha * y = div_p, get scalar field y.
         self.solve_pressure_MGPCG_grad(verbose=verbose)
         # u*.grad -> u.grad, alpha.grad, u_solid.grad
         self.subtract_y_grad(
-            ux_prime,
-            uy_prime,
-            uz_prime,
-            ux,
-            uy,
-            uz,
+            mac_uprime.data[0],
+            mac_uprime.data[1],
+            mac_uprime.data[2],
+            mac_u.data[0],
+            mac_u.data[1],
+            mac_u.data[2],
             pressure.data[0],
             pressure.data[1],
             pressure.data[2],

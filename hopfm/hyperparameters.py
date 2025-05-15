@@ -28,14 +28,13 @@ config = {
     #
     # Time and Visualization Settings
     "use_visualization": True,
-    "visualize_every": 50,
+    "visualize_every": 20,
     "use_save_particles": False,
     "use_save_grid": True,
     "use_save_ckpt": True,
     "use_save_levelset": True,
     "use_plot_particles": False,  # if plot particles when visualize vorticity
     "use_wandb": False,
-    "target_height_size": 256,
     "dpi_vor": 512 if False else 512 // 8,
     # "visualize_dt": 0.1,
     #

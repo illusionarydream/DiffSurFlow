@@ -177,18 +177,6 @@ def split_central_vector(central: ti.template(), horizontal: ti.template(), vert
 
 
 @ti.kernel
-def split_central_vector_with_time(central: ti.template(), horizontal: ti.template(), vertical: ti.template(), t: int):
-    for i, j in ti.ndrange(horizontal.shape[1], horizontal.shape[2]):
-        _r = sample(central, i, j)
-        _l = sample(central, i - 1, j)
-        horizontal[t, i, j] = 0.5 * (_r.x + _l.x)
-    for i, j in ti.ndrange(vertical.shape[1], vertical.shape[2]):
-        _t = sample(central, i, j)
-        _b = sample(central, i, j - 1)
-        vertical[t, i, j] = 0.5 * (_t.y + _b.y)
-
-
-@ti.kernel
 def sizing_function(u: ti.template(), sizing: ti.template(), dx: float):
     u_dim, v_dim = u.shape
     for i, j in u:
@@ -305,3 +293,159 @@ def fill_with_grad1D(data: ti.template(), value: ti.template()):
 def fill_with_grad2D(data: ti.template(), value: ti.template()):
     for i, j in ti.ndrange(data.shape[0], data.shape[1]):
         data.grad[i, j] = value
+
+
+@ti.data_oriented
+class Utils:
+
+    # Split central vector with time
+    @ti.kernel
+    def split_central_vector_with_time2D(self, central: ti.template(), horizontal: ti.template(), vertical: ti.template(), t: int):
+        for i, j in ti.ndrange(horizontal.shape[1], horizontal.shape[2]):
+            _r = sample(central, i, j)
+            _l = sample(central, i - 1, j)
+            horizontal[t, i, j] = 0.5 * (_r.x + _l.x)
+        for i, j in ti.ndrange(vertical.shape[1], vertical.shape[2]):
+            _t = sample(central, i, j)
+            _b = sample(central, i, j - 1)
+            vertical[t, i, j] = 0.5 * (_t.y + _b.y)
+
+    @ti.kernel
+    def split_central_vector_with_time3D(
+        self, central: ti.template(), horizontal: ti.template(), vertical: ti.template(), depth: ti.template(), t: int
+    ):
+        for i, j, k in ti.ndrange(horizontal.shape[1], horizontal.shape[2], horizontal.shape[3]):
+            _r = sample3D(central, i, j, k)
+            _l = sample3D(central, i - 1, j, k)
+            horizontal[t, i, j, k] = 0.5 * (_r.x + _l.x)
+        for i, j, k in ti.ndrange(vertical.shape[1], vertical.shape[2], vertical.shape[3]):
+            _t = sample3D(central, i, j, k)
+            _b = sample3D(central, i, j - 1, k)
+            vertical[t, i, j, k] = 0.5 * (_t.y + _b.y)
+        for i, j, k in ti.ndrange(depth.shape[1], depth.shape[2], depth.shape[3]):
+            _f = sample3D(central, i, j, k)
+            _n = sample3D(central, i, j, k - 1)
+            depth[t, i, j, k] = 0.5 * (_f.z + _n.z)
+
+    def split_central_vector_with_time(self, central, mac_u, t: int):
+        if ti.static(self.dim) == 2:
+            self.split_central_vector_with_time2D(central, mac_u.data[0], mac_u.data[1], t)
+        elif ti.static(self.dim) == 3:
+            self.split_central_vector_with_time3D(central, mac_u.data[0], mac_u.data[1], mac_u.data[2], t)
+
+    #  Get central vector from mac grid with time
+    @ti.kernel
+    def get_central_vector_with_time2D(self, horizontal: ti.template(), vertical: ti.template(), central: ti.template(), t: int):
+        for i, j in central:
+            central[i, j].x = 0.5 * (horizontal[t, i + 1, j] + horizontal[t, i, j])
+            central[i, j].y = 0.5 * (vertical[t, i, j + 1] + vertical[t, i, j])
+
+    @ti.kernel
+    def get_central_vector_with_time3D(
+        self, horizontal: ti.template(), vertical: ti.template(), depth: ti.template(), central: ti.template(), t: int
+    ):
+        for i, j, k in central:
+            central[i, j, k].x = 0.5 * (horizontal[t, i + 1, j, k] + horizontal[t, i, j, k])
+            central[i, j, k].y = 0.5 * (vertical[t, i, j + 1, k] + vertical[t, i, j, k])
+            central[i, j, k].z = 0.5 * (depth[t, i, j, k + 1] + depth[t, i, j, k])
+
+    def get_central_vector_with_time(self, mac_u, central, t: int):
+        if ti.static(self.dim) == 2:
+            self.get_central_vector_with_time2D(mac_u.data[0], mac_u.data[1], central, t)
+        elif ti.static(self.dim) == 3:
+            self.get_central_vector_with_time3D(mac_u.data[0], mac_u.data[1], mac_u.data[2], central, t)
+
+    # Copy mac grid with time
+    @ti.kernel
+    def copy2D_with_time(self, source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+        for i, j in ti.ndrange(source.shape[1], source.shape[2]):
+            dest[dst_step, i, j] = source[src_step, i, j]
+
+    @ti.kernel
+    def copy3D_with_time(self, source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+        for i, j, k in ti.ndrange(source.shape[1], source.shape[2], source.shape[3]):
+            dest[dst_step, i, j, k] = source[src_step, i, j, k]
+
+    def copy_mac_with_time(self, source, dest, src_step: int, dst_step: int):
+        if ti.static(self.dim) == 2:
+            self.copy2D_with_time(source.data[0], dest.data[0], src_step, dst_step)
+            self.copy2D_with_time(source.data[1], dest.data[1], src_step, dst_step)
+        elif ti.static(self.dim) == 3:
+            self.copy3D_with_time(source.data[0], dest.data[0], src_step, dst_step)
+            self.copy3D_with_time(source.data[1], dest.data[1], src_step, dst_step)
+            self.copy3D_with_time(source.data[2], dest.data[2], src_step, dst_step)
+
+    # Copy particles with time
+    @ti.kernel
+    def copy_particles_with_time(self, source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+        for i in ti.ndrange(source.shape[1]):
+            dest[dst_step, i] = source[src_step, i]
+
+    # Fill mac grid with time
+    @ti.kernel
+    def fill_with_time2D(self, data: ti.template(), value: ti.template(), time_step: int):
+        for i, j in ti.ndrange(data.shape[1], data.shape[2]):
+            data[time_step, i, j] = value
+
+    @ti.kernel
+    def fill_with_time3D(self, data: ti.template(), value: ti.template(), time_step: int):
+        for i, j, k in ti.ndrange(data.shape[1], data.shape[2], data.shape[3]):
+            data[time_step, i, j, k] = value
+
+    def fill_mac_with_time(self, data, value, time_step: int):
+        if ti.static(self.dim) == 2:
+            self.fill_with_time2D(data.data[0], value, time_step)
+            self.fill_with_time2D(data.data[1], value, time_step)
+        elif ti.static(self.dim) == 3:
+            self.fill_with_time3D(data.data[0], value, time_step)
+            self.fill_with_time3D(data.data[1], value, time_step)
+            self.fill_with_time3D(data.data[2], value, time_step)
+
+    # Fill particles with time
+    @ti.kernel
+    def fill_particles_with_time(self, data: ti.template(), value: ti.template(), time_step: int):
+        for i in ti.ndrange(data.shape[1]):
+            data[time_step, i] = value
+
+    # Curl
+    @ti.kernel
+    def curl2D(vf: ti.template(), cf: ti.template(), dx: float):
+        for i, j in vf:
+            vl = sample(vf, i - 1, j)
+            vr = sample(vf, i + 1, j)
+            vb = sample(vf, i, j - 1)
+            vt = sample(vf, i, j + 1)
+            cf[i, j] = (vr.y - vl.y - vt.x + vb.x) / (2 * dx)
+
+    @ti.kernel
+    def curl3D(self, vf: ti.template(), cf: ti.template(), dx: float):
+        for i, j, k in vf:
+            _vl = sample3D(vf, i - 1, j, k)
+            _vr = sample3D(vf, i + 1, j, k)
+            _vb = sample3D(vf, i, j - 1, k)
+            _vt = sample3D(vf, i, j + 1, k)
+            _vn = sample3D(vf, i, j, k - 1)
+            _vf = sample3D(vf, i, j, k + 1)
+
+            dw_dy = (_vt.z - _vb.z) * 0.5 / dx
+            dv_dz = (_vf.y - _vn.y) * 0.5 / dx
+            du_dz = (_vf.x - _vn.x) * 0.5 / dx
+            dw_dx = (_vr.z - _vl.z) * 0.5 / dx
+            dv_dx = (_vr.y - _vl.y) * 0.5 / dx
+            du_dy = (_vt.x - _vb.x) * 0.5 / dx
+
+            curl_x = dw_dy - dv_dz
+            curl_y = du_dz - dw_dx
+            curl_z = dv_dx - du_dy
+            cf[i, j, k] = ti.Vector([curl_x, curl_y, curl_z])
+
+    def curl(self, vf, cf, dx: float):
+        if ti.static(self.dim) == 2:
+            self.curl2D(vf, cf, dx)
+        elif ti.static(self.dim) == 3:
+            self.curl3D(vf, cf, dx)
+
+    def __init__(self, dim: int):
+        self.dim = dim
+
+        print("Utils:", self.dim)

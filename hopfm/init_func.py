@@ -80,8 +80,8 @@ def load_smoke_from_image(qf, img_path):
 
 @ti.kernel
 def constant_vel_func(vf: ti.template(), value: ti.template()):
-    for i, j in vf:
-        vf[i, j] = value
+    for I in ti.grouped(vf):
+        vf[I] = value
 
 
 @ti.kernel

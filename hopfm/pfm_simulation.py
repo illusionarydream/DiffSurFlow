@@ -41,7 +41,6 @@ class Simulator:
         print(f"nL: {self.long_steps}, nS: {self.short_steps}, nU: {self.uniform_steps}, nC: {self.checkpoint_steps}")
 
         # * ================== START INITIALIZATION ================== * #
-
         # forward simulation
         self.pfm_dyn = PfmDynamics(
             {
@@ -78,7 +77,6 @@ class Simulator:
 
         # visualization
         self.frame_energy = np.zeros(self.total_steps + 1)
-        self.target_size = [int(self.res[0] * self.target_height_size / self.res[1]), self.target_height_size]
 
         # * Initialize the scene
         self.load_initial_state()
@@ -106,39 +104,28 @@ class Simulator:
         self.pfm_dyn.level_set.init_levelset(self.pfm_dyn.pfm_grid.mac_bc)
 
         # * Initialize the grid phase
-        split_central_vector_with_time(
-            self.pfm_dyn.grid_init_u,
-            self.pfm_dyn.pfm_grid.mac_u.data[0],
-            self.pfm_dyn.pfm_grid.mac_u.data[1],
+        self.pfm_dyn.utils.split_central_vector_with_time(
+            central=self.pfm_dyn.grid_init_u,
+            mac_u=self.pfm_dyn.pfm_grid.mac_u,
             t=0,
         )
-        copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0], 0, 0)
-        copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1], 0, 0)
+        self.pfm_dyn.utils.copy_mac_with_time(self.pfm_dyn.pfm_grid.mac_u, self.pfm_dyn.pfm_grid.mac_umidprime, 0, 0)
         self.pfm_dyn.solver.Poisson(
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            mac_u=self.pfm_dyn.pfm_grid.mac_umidprime,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
             t=0,
         )  # get mac_umidprime
 
         # * Initialize particles phase
         # init x_c, x0
-        self.pfm_dyn.init_particles_pos_uniform(
-            self.pfm_dyn.pfm_particle.x_c,
-            self.res[0],
-            self.particles_per_cell_axis,
-            self.protected_region,
-            self.pfm_dyn.dist_between_neighbor,
-            tU=0,
-        )
-        copy1D_with_time(self.pfm_dyn.pfm_particle.x_c, self.pfm_dyn.pfm_particle.x0, 0, 0)  # x0 is constant
+        self.pfm_dyn.init_particles_pos_uniform(self.pfm_dyn.pfm_particle.x_c, tU=0)
+        self.pfm_dyn.utils.copy_particles_with_time(self.pfm_dyn.pfm_particle.x_c, self.pfm_dyn.pfm_particle.x0, 0, 0)
         # init T_bc0
         self.pfm_dyn.pfm_particle.T_bc0.fill(ti.Matrix.diag(self.dim, 1))
         # init grad_m_b
-        self.pfm_dyn.init_particles_imp_grad_m(
+        self.pfm_dyn.init_particles_imp_grad(
             self.pfm_dyn.pfm_particle.x0,
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.pfm_grid.mac_umidprime,
             self.pfm_dyn.pfm_particle.grad_m_b,
             tU=0,  # t for x0 and always 0
             tS=-1,  # tS for grad_m_b
@@ -148,8 +135,7 @@ class Simulator:
         self.pfm_dyn.init_particles_imp(
             self.pfm_dyn.pfm_particle.m_a,
             self.pfm_dyn.pfm_particle.x0,
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.pfm_grid.mac_umidprime,
             tU=0,  # t for x0 and always 0
             tL=-1,  # tL for m_a
             t_in=0,  # t_in for x0
@@ -237,14 +223,12 @@ class Simulator:
     def visualize_forward(self, frame_idx: int, iU: int):
         # for visualization
         # * output the energy of the frame
-        get_central_vector_with_time(
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+        self.pfm_dyn.utils.get_central_vector_with_time(
+            self.pfm_dyn.pfm_grid.mac_umidprime,
             self.pfm_dyn.grid_u,
             iU,
         )
-        u_x_np = self.pfm_dyn.pfm_grid.mac_umidprime.data[0].to_numpy()[iU]
-        u_y_np = self.pfm_dyn.pfm_grid.mac_umidprime.data[1].to_numpy()[iU]
+        u_x_np, u_y_np = self.pfm_dyn.pfm_grid.mac_umidprime.to_numpy(iU)
 
         # compute the energy of the frame
         energy = np.sum(u_x_np**2) / ((self.res[0] + 1) * self.pfm_dyn.res[1]) + np.sum(u_y_np**2) / (self.pfm_dyn.res[0] * (self.pfm_dyn.res[1] + 1))
@@ -289,6 +273,20 @@ class Simulator:
                 ],
                 [self.griddir + f"/pressure{d}_" + str(frame_idx) for d in range(self.dim)],
             )
+            write_mac_grid_vtk(
+                self.pfm_dyn.pfm_grid.res,
+                self.pfm_dyn.pfm_grid.dx,
+                [
+                    {
+                        "mac_u": self.pfm_dyn.pfm_grid.mac_u.data[d].to_numpy()[iU],
+                        "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].to_numpy()[iU],
+                        "mac_umid": self.pfm_dyn.pfm_grid.mac_umid.data[d].to_numpy()[iU],
+                        "mac_umidprime": self.pfm_dyn.pfm_grid.mac_umidprime.data[d].to_numpy()[iU],
+                    }
+                    for d in range(self.dim)
+                ],
+                [self.griddir + f"/mac{d}_" + str(frame_idx) for d in range(self.dim)],
+            )
 
         # output the checkpoint: mac velocity
         if self.use_save_ckpt:
@@ -315,7 +313,6 @@ class Simulator:
         plt.ylabel("Loss")
         plt.title("Loss over Iterations")
         plt.legend()
-        # plt.show()
         plt.savefig(os.path.join(self.lossdir, "loss.png"))
 
     def visualize_gradient(self, i: int, iU: int):

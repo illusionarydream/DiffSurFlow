@@ -192,6 +192,19 @@ class MacField:
                     ),
                 ]
 
+    def to_numpy(self, time_step=None):
+        if time_step is not None:
+            assert time_step >= 0
+            assert time_step < self.steps
+            np_data = []
+            for i in range(self.dim):
+                np_data.append(self.data[i].to_numpy()[time_step].astype(self.real))
+            return np_data
+        np_data = []
+        for i in range(self.dim):
+            np_data.append(self.data[i].to_numpy().astype(self.real))
+        return np_data
+
     def load_ckpts(self, ckpt_path):
         npz_data = np.load(ckpt_path, allow_pickle=True)
         for i in range(self.dim):
