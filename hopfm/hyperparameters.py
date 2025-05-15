@@ -11,7 +11,7 @@ config = {
     "res": [256, 256],
     "total_steps": 101,
     "reinit_every": 6,
-    "reinit_every_grad_m": 2,
+    "reinit_every_grad_m": 3,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,

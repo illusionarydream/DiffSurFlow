@@ -227,7 +227,7 @@ class PfmDynamics:
     def reset_to_identity_particle(self, T: ti.template()):
         # reset the particles T to identity. (particle_idx)
         for I in T:
-            T[I] = ti.Matrix.diag(dim, 1)
+            T[I] = ti.Matrix.diag(self.dim, 1)
 
     @ti.kernel
     def RK4_grid(
@@ -866,12 +866,12 @@ class PfmDynamics:
     def clear_temporary_grad(self):
         # Grid phase
         for d in range(self.dim):
-            self.pfm_grid.mac_u.data[0].grad.fill(0)
-            self.pfm_grid.mac_umid.data[0].grad.fill(0)
-            self.pfm_grid.mac_uprime.data[0].grad.fill(0)
-            self.pfm_grid.mac_umidprime.data[0].grad.fill(0)
-            self.pfm_grid.mac_T.data[0].grad.fill(0)
-            self.pfm_grid.mac_psi.data[0].grad.fill(0)
+            self.pfm_grid.mac_u.data[d].grad.fill(0)
+            self.pfm_grid.mac_umid.data[d].grad.fill(0)
+            self.pfm_grid.mac_uprime.data[d].grad.fill(0)
+            self.pfm_grid.mac_umidprime.data[d].grad.fill(0)
+            self.pfm_grid.mac_T.data[d].grad.fill(0)
+            self.pfm_grid.mac_psi.data[d].grad.fill(0)
 
         # Particle phase
         self.pfm_particle.x_c.grad.fill(0)
