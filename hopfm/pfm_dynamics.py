@@ -1002,8 +1002,8 @@ class PfmDynamics:
         self.utils.copy_particles_with_time(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, 0)
 
         # Grid phase: mac_p2g_weight, mac_u
-        self.utils.fill_mac_with_time(self.pfm_grid.mac_p2g_weight, 0.0, 0)
-        self.utils.fill_mac_with_time(self.pfm_grid.mac_u, 0.0, 0)
+        self.utils.fill_mac(self.pfm_grid.mac_p2g_weight, 0.0)
+        self.utils.fill_mac(self.pfm_grid.mac_u, 0.0)
 
     # * MAIN FUNCTION: Load Checkpoint
     def load_checkpoint(self, tC: int, tU: int, tL: int, tS: int):

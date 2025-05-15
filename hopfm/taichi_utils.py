@@ -177,6 +177,18 @@ def split_central_vector(central: ti.template(), horizontal: ti.template(), vert
 
 
 @ti.kernel
+def split_central_vector_with_time(central: ti.template(), horizontal: ti.template(), vertical: ti.template(), t: int):
+    for i, j in ti.ndrange(horizontal.shape[1], horizontal.shape[2]):
+        _r = sample(central, i, j)
+        _l = sample(central, i - 1, j)
+        horizontal[t, i, j] = 0.5 * (_r.x + _l.x)
+    for i, j in ti.ndrange(vertical.shape[1], vertical.shape[2]):
+        _t = sample(central, i, j)
+        _b = sample(central, i, j - 1)
+        vertical[t, i, j] = 0.5 * (_t.y + _b.y)
+
+
+@ti.kernel
 def sizing_function(u: ti.template(), sizing: ti.template(), dx: float):
     u_dim, v_dim = u.shape
     for i, j in u:
@@ -381,6 +393,11 @@ class Utils:
         for i in ti.ndrange(source.shape[1]):
             dest[dst_step, i] = source[src_step, i]
 
+    # Fill mac grid
+    def fill_mac(self, mac, value):
+        for d in ti.static(range(self.dim)):
+            mac.data[d].fill(value)
+
     # Fill mac grid with time
     @ti.kernel
     def fill_with_time2D(self, data: ti.template(), value: ti.template(), time_step: int):
@@ -392,14 +409,14 @@ class Utils:
         for i, j, k in ti.ndrange(data.shape[1], data.shape[2], data.shape[3]):
             data[time_step, i, j, k] = value
 
-    def fill_mac_with_time(self, data, value, time_step: int):
+    def fill_mac_with_time(self, mac, value, time_step: int):
         if ti.static(self.dim) == 2:
-            self.fill_with_time2D(data.data[0], value, time_step)
-            self.fill_with_time2D(data.data[1], value, time_step)
+            self.fill_with_time2D(mac.data[0], value, time_step)
+            self.fill_with_time2D(mac.data[1], value, time_step)
         elif ti.static(self.dim) == 3:
-            self.fill_with_time3D(data.data[0], value, time_step)
-            self.fill_with_time3D(data.data[1], value, time_step)
-            self.fill_with_time3D(data.data[2], value, time_step)
+            self.fill_with_time3D(mac.data[0], value, time_step)
+            self.fill_with_time3D(mac.data[1], value, time_step)
+            self.fill_with_time3D(mac.data[2], value, time_step)
 
     # Fill particles with time
     @ti.kernel
