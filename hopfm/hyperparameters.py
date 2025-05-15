@@ -9,7 +9,7 @@ config = {
     # Simulation Hyperparameters
     "dim": 2,
     "res": [256, 256],
-    "total_steps": 2001,
+    "total_steps": 101,
     "reinit_every": 6,
     "reinit_every_grad_m": 2,
     "use_midpoint_vel": True,
@@ -40,12 +40,12 @@ config = {
     # "visualize_dt": 0.1,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": False,
+    "use_gradient_descent": True,
     "N_iters": 10,
     "learning_rate": 1e-1,
     "use_intermediate_loss": True,
     "intermediate_loss_start": 0,
-    "intermediate_loss_every": 10,  # select a irregular interval
+    "intermediate_loss_every": 100,  # select a irregular interval
     "use_visualize_loss": True,
     "use_visualize_grad": False,
     "backward_verbose": False,

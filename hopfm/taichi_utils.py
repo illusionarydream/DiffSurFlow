@@ -117,37 +117,37 @@ def center_coords_func3D(pf: ti.template(), dx: float):
 @ti.kernel
 def mac_coords_func2D(pf_x: ti.template(), pf_y: ti.template(), dx: float):
     for i, j in pf_x:
-        pf_x[i, j] = ti.Vector([i + 0.5, j]) * dx
+        pf_x[i, j] = ti.Vector([i, j + 0.5]) * dx
     for i, j in pf_y:
-        pf_y[i, j] = ti.Vector([i, j + 0.5]) * dx
+        pf_y[i, j] = ti.Vector([i + 0.5, j]) * dx
 
 
 @ti.kernel
 def mac_coords_func2D_with_time(pf_x: ti.template(), pf_y: ti.template(), dx: float, t: int):
     for i, j in ti.ndrange(pf_x.shape[1], pf_x.shape[2]):
-        pf_x[t, i, j] = ti.Vector([i + 0.5, j]) * dx
+        pf_x[t, i, j] = ti.Vector([i, j + 0.5]) * dx
     for i, j in ti.ndrange(pf_y.shape[1], pf_y.shape[2]):
-        pf_y[t, i, j] = ti.Vector([i, j + 0.5]) * dx
+        pf_y[t, i, j] = ti.Vector([i + 0.5, j]) * dx
 
 
 @ti.kernel
 def mac_coords_func3D(pf_x: ti.template(), pf_y: ti.template(), pf_z: ti.template(), dx: float):
     for i, j, k in pf_x:
-        pf_x[i, j, k] = ti.Vector([i + 0.5, j, k]) * dx
+        pf_x[i, j, k] = ti.Vector([i, j + 0.5, k + 0.5]) * dx
     for i, j, k in pf_y:
-        pf_y[i, j, k] = ti.Vector([i, j + 0.5, k]) * dx
+        pf_y[i, j, k] = ti.Vector([i + 0.5, j, k + 0.5]) * dx
     for i, j, k in pf_z:
-        pf_z[i, j, k] = ti.Vector([i, j, k + 0.5]) * dx
+        pf_z[i, j, k] = ti.Vector([i + 0.5, j + 0.5, k]) * dx
 
 
 @ti.kernel
 def mac_coords_func3D_with_time(pf_x: ti.template(), pf_y: ti.template(), pf_z: ti.template(), dx: float, t: int):
     for i, j, k in ti.ndrange(pf_x.shape[1], pf_x.shape[2], pf_x.shape[3]):
-        pf_x[t, i, j, k] = ti.Vector([i + 0.5, j, k]) * dx
+        pf_x[t, i, j, k] = ti.Vector([i, j + 0.5, k + 0.5]) * dx
     for i, j, k in ti.ndrange(pf_y.shape[1], pf_y.shape[2], pf_y.shape[3]):
-        pf_y[t, i, j, k] = ti.Vector([i, j + 0.5, k]) * dx
+        pf_y[t, i, j, k] = ti.Vector([i + 0.5, j, k + 0.5]) * dx
     for i, j, k in ti.ndrange(pf_z.shape[1], pf_z.shape[2], pf_z.shape[3]):
-        pf_z[t, i, j, k] = ti.Vector([i, j, k + 0.5]) * dx
+        pf_z[t, i, j, k] = ti.Vector([i + 0.5, j + 0.5, k]) * dx
 
 
 @ti.kernel
