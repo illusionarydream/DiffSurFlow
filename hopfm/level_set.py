@@ -47,7 +47,6 @@ class NeuralLevelSet2D:
         mac_ax(i, j) -- cell_type(i, j) -- mac_ax(i+1, j)
         |               |                  |
         phi(i, j+1) --- mac_ay(i, j+1) --- phi(i+1, j+1)
-        cell_alpha: the fluid permeability of the cell
         """
         self.phi = ti.field(
             dtype=self.real,
@@ -60,11 +59,6 @@ class NeuralLevelSet2D:
             None,
             self.real,
             self.real,
-            needs_grad=self.needs_grad,
-        )
-        self.cell_alpha = ti.field(
-            dtype=self.real,
-            shape=self.res,
             needs_grad=self.needs_grad,
         )
 
@@ -195,7 +189,6 @@ class NeuralLevelSet2D:
         cell_type = FLUID: 4/8 mac edges has one fluid
         cell_type = SOLID: 4/8 mac edges has one solid
         cell type = AIR: no air cell now
-        cell_alpha denotes the fluid permeability of the cell.
         """
         for l in ti.static(range(0, self.n_mg_levels)):
             for I in ti.grouped(self.cell_type[l]):
@@ -208,23 +201,6 @@ class NeuralLevelSet2D:
                     self.cell_type[l][I] = level_set_utils.FLUID
                 else:
                     self.cell_type[l][I] = level_set_utils.SOLID
-
-        # cell alpha
-        for I in ti.grouped(self.cell_alpha):
-            """
-            00 -- 01
-            |     |
-            10 -- 11
-            """
-            if self.cell_type[0][I] == level_set_utils.FLUID:
-                phi00 = self.phi[I]
-                phi01 = self.phi[I[0] + 1, I[1]]
-                phi10 = self.phi[I[0], I[1] + 1]
-                phi11 = self.phi[I[0] + 1, I[1] + 1]
-
-                self.cell_alpha[I] = 1.0 - level_set_utils.estimate_cell_coverage(phi00, phi01, phi10, phi11)
-            else:
-                self.cell_alpha[I] = 0.0
 
     @ti.kernel
     def init_mac_alpha(self):
@@ -384,7 +360,6 @@ class NeuralLevelSet2D:
             self.mac_alpha[0].data[i].grad.fill(0)
             self.mac_usolid.data[i].grad.fill(0)
 
-        self.cell_alpha.grad.fill(0)
         self.phi.grad.fill(0)
         self.polar_controller.clear_grad()
 
@@ -415,21 +390,41 @@ class NeuralLevelSet2D:
         # print("Neural level set saved to ", ckpt_path)
         self.polar_controller.save_ckpt(ckpt_path)
 
-    def save_phi(self, phi_path, if_only_save_edge=True):
-        output = self.phi.to_numpy()
-        if if_only_save_edge:
-            # only save the edge.
-            # |phi| < threshold => color = 0
-            # |phi| > threshold => color = 1
-            threshold = 1e-2
-            output = np.where(np.abs(output) < threshold, 0, 1)
-        np.save(
-            phi_path,
+    def save_levelset(self, base_dir, idx=0):
+        # write phi
+        write_grid_vtk(
+            [self.res[0] + 1, self.res[1] + 1],
+            self.dx,
             {
-                "phi": output,
+                "phi": self.phi,
             },
+            base_dir + "/phi_" + str(idx),
         )
-        print(f"Neural level set phi saved to {phi_path}")
+
+        # write cell_type
+        write_grid_vtk(
+            self.res,
+            self.dx,
+            {
+                "cell_type0": self.cell_type[0],
+            },
+            base_dir + "/cell_" + str(idx),
+        )
+
+        # write mac_type, mac_alpha, mac_usolid
+        write_mac_grid_vtk(
+            self.res,
+            self.dx,
+            [
+                {
+                    "mac_alpha": self.mac_alpha[0].data[d],
+                    "mac_type": self.mac_types[0].data[d],
+                    "mac_usolid": self.mac_usolid.data[d],
+                }
+                for d in range(2)
+            ],
+            [base_dir + f"/_mac{d}_" + str(idx) for d in range(2)],
+        )
 
 
 @ti.data_oriented
@@ -838,7 +833,7 @@ class NeuralLevelSet3D:
         np.savez(ckpt_path, **ckpt)
         print("Neural level set saved to ", ckpt_path)
 
-    def save_levelset(self, base_path, idx=0):
+    def save_levelset(self, base_dir, idx=0):
         # write phi
         write_grid_vtk(
             [self.res[0] + 1, self.res[1] + 1, self.res[2] + 1],
@@ -846,7 +841,7 @@ class NeuralLevelSet3D:
             {
                 "phi": self.phi,
             },
-            base_path + "_phi_" + str(idx),
+            base_dir + "/phi_" + str(idx),
         )
 
         # write cell_type
@@ -856,7 +851,7 @@ class NeuralLevelSet3D:
             {
                 "cell_type0": self.cell_type[0],
             },
-            base_path + "_cell_" + str(idx),
+            base_dir + "/cell_" + str(idx),
         )
 
         # write mac_type, mac_alpha, mac_usolid
@@ -865,26 +860,13 @@ class NeuralLevelSet3D:
             self.dx,
             [
                 {
-                    "mac_alpha": self.mac_alpha[0].data[0],
-                    "mac_type": self.mac_types[0].data[0],
-                    "mac_usolid": self.mac_usolid.data[0],
-                },
-                {
-                    "mac_alpha": self.mac_alpha[0].data[1],
-                    "mac_type": self.mac_types[0].data[1],
-                    "mac_usolid": self.mac_usolid.data[1],
-                },
-                {
-                    "mac_alpha": self.mac_alpha[0].data[2],
-                    "mac_type": self.mac_types[0].data[2],
-                    "mac_usolid": self.mac_usolid.data[2],
-                },
+                    "mac_alpha": self.mac_alpha[0].data[d],
+                    "mac_type": self.mac_types[0].data[d],
+                    "mac_usolid": self.mac_usolid.data[d],
+                }
+                for d in range(3)
             ],
-            [
-                base_path + "_macx_" + str(idx),
-                base_path + "_macy_" + str(idx),
-                base_path + "_macz_" + str(idx),
-            ],
+            [base_dir + f"/_mac{d}_" + str(idx) for d in range(3)],
         )
 
 

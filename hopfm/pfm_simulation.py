@@ -13,7 +13,7 @@ from io_utils import *
 from intp import GridInterpolator
 from tensor import *
 from mac_field import MacField
-from write_vtk import write_particle_vtk, write_grid_vtk
+from write_vtk import write_particle_vtk, write_grid_vtk, write_mac_grid_vtk
 
 import matplotlib.pyplot as plt
 import os
@@ -140,7 +140,6 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
             self.pfm_dyn.pfm_particle.grad_m_b,
-            self.pfm_dyn.dx,
             tU=0,  # t for x0 and always 0
             tS=-1,  # tS for grad_m_b
             t_in=0,  # t_in for x0
@@ -151,7 +150,6 @@ class Simulator:
             self.pfm_dyn.pfm_particle.x0,
             self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
             self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-            self.pfm_dyn.dx,
             tU=0,  # t for x0 and always 0
             tL=-1,  # tL for m_a
             t_in=0,  # t_in for x0
@@ -256,30 +254,16 @@ class Simulator:
 
         # compute vorticity field and particles position
         curl(self.pfm_dyn.grid_u, self.pfm_dyn.grid_w, self.pfm_dyn.dx)
-        u_numpy = self.pfm_dyn.grid_u.to_numpy()
-        w_numpy = self.pfm_dyn.grid_w.to_numpy()
-        x_numpy = self.pfm_dyn.pfm_particle.x_c.to_numpy()[iU]
-
-        # output the vorticity field
-        if self.use_save_vorticity:
-            w_max, w_min = w_numpy.max(), w_numpy.min()
-            write_field(
-                w_numpy,
-                self.vortdir,
-                frame_idx,
-                x_numpy / self.pfm_dyn.dx,
-                vmin=w_min,
-                vmax=w_max,
-                plot_particles=self.use_plot_particles,
-                dpi=self.dpi_vor,
-            )
 
         # output the particles
         if self.use_save_particles:
             write_particle_vtk(
-                x_numpy,
-                {"num": self.pfm_dyn.pfm_particle.num, "m": self.pfm_dyn.pfm_particle.m_c},
-                self.particlesdir + "/pfm_particle." + str(frame_idx),
+                self.pfm_dyn.pfm_particle.x_c.to_numpy()[iU],
+                {
+                    "num": self.pfm_dyn.pfm_particle.num,
+                    "m": self.pfm_dyn.pfm_particle.m_c.to_numpy()[iU],
+                },
+                self.particlesdir + "/pfm_particle_" + str(frame_idx),
             )
 
         # output the grid velocity and vorticity
@@ -287,24 +271,23 @@ class Simulator:
             write_grid_vtk(
                 self.pfm_dyn.pfm_grid.res,
                 self.pfm_dyn.pfm_grid.dx,
-                {"u": self.pfm_dyn.grid_u, "vort": self.pfm_dyn.grid_w},
+                {
+                    "u": self.pfm_dyn.grid_u,
+                    "vort": self.pfm_dyn.grid_w,
+                },
                 self.griddir + "/cell_" + str(frame_idx),
             )
-            np.save(
-                os.path.join(self.griddir, f"grid_velocity_{frame_idx}.npy"),
-                {
-                    "u": u_numpy,
-                    "vort": w_numpy,
-                },
-            )
-            np.save(
-                os.path.join(self.griddir, f"pressure_{frame_idx}.npy"),
-                {
-                    "p0": self.pfm_dyn.pfm_grid.mac_p.data[0].to_numpy()[iU],
-                    "p1": self.pfm_dyn.pfm_grid.mac_p.data[1].to_numpy()[iU],
-                    "pmid0": self.pfm_dyn.pfm_grid.mac_pmid.data[0].to_numpy()[iU],
-                    "pmid1": self.pfm_dyn.pfm_grid.mac_pmid.data[1].to_numpy()[iU],
-                },
+            write_mac_grid_vtk(
+                self.pfm_dyn.pfm_grid.res,
+                self.pfm_dyn.pfm_grid.dx,
+                [
+                    {
+                        "p": self.pfm_dyn.pfm_grid.mac_p.data[d].to_numpy()[iU],
+                        "pmid": self.pfm_dyn.pfm_grid.mac_pmid.data[d].to_numpy()[iU],
+                    }
+                    for d in range(self.dim)
+                ],
+                [self.griddir + f"/pressure{d}_" + str(frame_idx) for d in range(self.dim)],
             )
 
         # output the checkpoint: mac velocity
@@ -314,10 +297,10 @@ class Simulator:
             )
 
         # output the phi (SDF) field
-        if self.use_save_phi:
-            self.pfm_dyn.level_set.save_phi(
-                os.path.join(self.levelsetdir, f"levelset_grid_{frame_idx}.npy"),
-                os.path.join(self.levelsetdir, f"levelset_mac_{frame_idx}.npy"),
+        if self.use_save_levelset:
+            self.pfm_dyn.level_set.save_levelset(
+                base_dir=self.levelsetdir,
+                idx=frame_idx,
             )
 
         if self.use_gradient_descent:
@@ -338,22 +321,21 @@ class Simulator:
     def visualize_gradient(self, i: int, iU: int):
 
         if i % self.visualize_every == 0:
-            np.save(
-                os.path.join(self.backdir, f"mac_grad_{i}.npy"),
-                {
-                    "mac_umidprime0": self.pfm_dyn.pfm_grid.mac_umidprime.data[0].grad.to_numpy()[iU],
-                    "mac_umidprime1": self.pfm_dyn.pfm_grid.mac_umidprime.data[1].grad.to_numpy()[iU],
-                    "mac_umid0": self.pfm_dyn.pfm_grid.mac_umid.data[0].grad.to_numpy()[iU],
-                    "mac_umid1": self.pfm_dyn.pfm_grid.mac_umid.data[1].grad.to_numpy()[iU],
-                    "mac_uprime0": self.pfm_dyn.pfm_grid.mac_uprime.data[0].grad.to_numpy()[iU],
-                    "mac_uprime1": self.pfm_dyn.pfm_grid.mac_uprime.data[1].grad.to_numpy()[iU],
-                    "mac_u0": self.pfm_dyn.pfm_grid.mac_u.data[0].grad.to_numpy()[iU],
-                    "mac_u1": self.pfm_dyn.pfm_grid.mac_u.data[1].grad.to_numpy()[iU],
-                    "mac_alpha0": self.pfm_dyn.level_set.mac_alpha[0].data[0].grad.to_numpy()[iU],
-                    "mac_alpha1": self.pfm_dyn.level_set.mac_alpha[0].data[1].grad.to_numpy()[iU],
-                },
+            write_mac_grid_vtk(
+                self.pfm_dyn.pfm_grid.res,
+                self.pfm_dyn.pfm_grid.dx,
+                [
+                    {
+                        "mac_u": self.pfm_dyn.pfm_grid.mac_u.data[d].grad.to_numpy()[iU],
+                        "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].grad.to_numpy()[iU],
+                        "mac_umid": self.pfm_dyn.pfm_grid.mac_umid.data[d].grad.to_numpy()[iU],
+                        "mac_umidprime": self.pfm_dyn.pfm_grid.mac_umidprime.data[d].grad.to_numpy()[iU],
+                        "mac_alpha": self.pfm_dyn.level_set.mac_alpha[0].data[d].grad.to_numpy()[iU],
+                    }
+                    for d in range(self.dim)
+                ],
+                [self.backdir + f"/mac_grad{d}_" + str(i) for d in range(self.dim)],
             )
-
             print(f"[Grad] Output gradient of frame {i}.\n")
 
     ############################

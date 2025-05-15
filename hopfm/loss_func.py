@@ -36,8 +36,6 @@ class LossFunc:
         uy: ti.template(),
         ux_alpha: ti.template(),
         uy_alpha: ti.template(),
-        cell_alpha: ti.template(),
-        cell_type: ti.template(),
         time_step: ti.i32,
     ):
         # velocity

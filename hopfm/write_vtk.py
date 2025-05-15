@@ -227,8 +227,6 @@ def write_mac_grid_vtk(res, dx, grid_dicts, filenames, verbose=False):
         z = zcoords
         xx, yy, zz = np.meshgrid(x, y, z, indexing="ij")
 
-        print(xx.shape, yy.shape, zz.shape)
-
         gridToVTK(
             filenames[d],
             x=xx,

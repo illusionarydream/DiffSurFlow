@@ -59,3 +59,7 @@ class MacBC:
                     self.data[2][i, j, k] = 0.0
                 if k == 1:
                     self.data[2][i, j, k] = 0.0
+
+    def clear_grad(self):
+        for d in range(3):
+            self.data[0].grad.fill(0)
