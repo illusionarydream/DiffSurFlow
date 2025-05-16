@@ -248,41 +248,6 @@ class NeuralLevelSet2D:
                 self.mac_alpha[l].data[1][I] = 0.5 * (self.mac_alpha[l - 1].data[1][son0] + self.mac_alpha[l - 1].data[1][son1])
 
     @ti.kernel
-    def init_mac_alpha_grad(self):
-        """
-        mac_alpha.grad denotes the fluid permeability of the edge.
-        mac_alpha.grad = fluid / (fluid + solid)
-        simplified version, only for autograd.
-        """
-        for I in ti.grouped(self.mac_alpha[0].data[0]):
-            x = self.phi[I]
-            y = self.phi[I + ti.Vector.unit(self.dim, 1)]
-            z = self.mac_alpha[0].data[0].grad[I]
-
-            if self.mac_types[0].data[0][I] == level_set_utils.SOLID:
-                pass
-            elif x > 0 and y < 0:  # x / (x - y) = z
-                self.phi.grad[I] = -z * y / (x - y) ** 2
-                self.phi.grad[I + ti.Vector.unit(self.dim, 1)] = z * x / (x - y) ** 2
-            elif x < 0 and y > 0:  # y / (y - x) = z
-                self.phi.grad[I] = z * y / (y - x) ** 2
-                self.phi.grad[I + ti.Vector.unit(self.dim, 1)] = -z * x / (y - x) ** 2
-
-        for I in ti.grouped(self.mac_alpha[0].data[1]):
-            x = self.phi[I]
-            y = self.phi[I + ti.Vector.unit(self.dim, 0)]
-            z = self.mac_alpha[0].data[1].grad[I]
-
-            if self.mac_types[0].data[1][I] == level_set_utils.SOLID:
-                pass
-            elif x > 0 and y < 0:
-                self.phi.grad[I] = -z * y / (x - y) ** 2
-                self.phi.grad[I + ti.Vector.unit(self.dim, 0)] = z * x / (x - y) ** 2
-            elif x < 0 and y > 0:  # y / (y - x) = z
-                self.phi.grad[I] = z * y / (y - x) ** 2
-                self.phi.grad[I + ti.Vector.unit(self.dim, 0)] = -z * x / (y - x) ** 2
-
-    @ti.kernel
     def init_mac_usolid(self, ux_bc: ti.template(), uy_bc: ti.template()):
         """
         mac_usolid denotes the velocity of the solid boundary.
@@ -339,7 +304,7 @@ class NeuralLevelSet2D:
         # mac_usolid init
         self.init_mac_usolid(mac_bc.data[0], mac_bc.data[1])
 
-    def init_levelset_grad(self):
+    def init_levelset__grad(self):
         # mac_alpha.grad -> phi.grad
         self.init_mac_alpha.grad()
 
@@ -356,7 +321,7 @@ class NeuralLevelSet2D:
 
     # * Gradient
     def clear_grad(self):
-        for i in ti.static(range(2)):
+        for i in ti.static(range(self.dim)):
             self.mac_alpha[0].data[i].grad.fill(0)
             self.mac_usolid.data[i].grad.fill(0)
 
@@ -795,7 +760,7 @@ class NeuralLevelSet3D:
         # mac_usolid init
         self.init_mac_usolid(mac_bc.data[0], mac_bc.data[1], mac_bc.data[2])
 
-    def init_levelset_grad(self):
+    def init_levelset__grad(self):
         # mac_alpha.grad -> phi.grad
         self.init_mac_alpha.grad()
 
@@ -807,9 +772,9 @@ class NeuralLevelSet3D:
 
     # * Gradient
     def clear_grad(self):
-        for i in ti.static(range(2)):
-            self.mac_alpha[0].data[i].grad.fill(0)
-            self.mac_usolid.data[i].grad.fill(0)
+        for d in ti.static(range(self.dim)):
+            self.mac_alpha[0].data[d].grad.fill(0)
+            self.mac_usolid.data[d].grad.fill(0)
 
         self.phi.grad.fill(0)
         self.radius.grad.fill(0)

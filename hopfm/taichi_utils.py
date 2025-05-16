@@ -345,6 +345,12 @@ class Utils:
         elif ti.static(self.dim) == 3:
             self.split_central_vector_with_time3D(central, mac_u.data[0], mac_u.data[1], mac_u.data[2], t)
 
+    def split_central_vector_with_time__grad(self, central, mac_u, t: int):
+        if ti.static(self.dim) == 2:
+            self.split_central_vector_with_time2D.grad(central, mac_u.data[0], mac_u.data[1], t)
+        elif ti.static(self.dim) == 3:
+            self.split_central_vector_with_time3D.grad(central, mac_u.data[0], mac_u.data[1], mac_u.data[2], t)
+
     #  Get central vector from mac grid with time
     @ti.kernel
     def get_central_vector_with_time2D(self, horizontal: ti.template(), vertical: ti.template(), central: ti.template(), t: int):
@@ -367,6 +373,12 @@ class Utils:
         elif ti.static(self.dim) == 3:
             self.get_central_vector_with_time3D(mac_u.data[0], mac_u.data[1], mac_u.data[2], central, t)
 
+    def get_central_vector_with_time__grad(self, mac_u, central, t: int):
+        if ti.static(self.dim) == 2:
+            self.get_central_vector_with_time2D.grad(mac_u.data[0], mac_u.data[1], central, t)
+        elif ti.static(self.dim) == 3:
+            self.get_central_vector_with_time3D.grad(mac_u.data[0], mac_u.data[1], mac_u.data[2], central, t)
+
     # Copy mac grid with time
     @ti.kernel
     def copy2D_with_time(self, source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
@@ -387,6 +399,15 @@ class Utils:
             self.copy3D_with_time(source.data[1], dest.data[1], src_step, dst_step)
             self.copy3D_with_time(source.data[2], dest.data[2], src_step, dst_step)
 
+    def copy_mac_with_time__grad(self, source, dest, src_step: int, dst_step: int):
+        if ti.static(self.dim) == 2:
+            self.copy2D_with_time.grad(source.data[0], dest.data[0], src_step, dst_step)
+            self.copy2D_with_time.grad(source.data[1], dest.data[1], src_step, dst_step)
+        elif ti.static(self.dim) == 3:
+            self.copy3D_with_time.grad(source.data[0], dest.data[0], src_step, dst_step)
+            self.copy3D_with_time.grad(source.data[1], dest.data[1], src_step, dst_step)
+            self.copy3D_with_time.grad(source.data[2], dest.data[2], src_step, dst_step)
+
     # Copy particles with time
     @ti.kernel
     def copy_particles_with_time(self, source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
@@ -397,6 +418,10 @@ class Utils:
     def fill_mac(self, mac, value):
         for d in ti.static(range(self.dim)):
             mac.data[d].fill(value)
+
+    def fill_mac__grad(self, mac, value):
+        for d in ti.static(range(self.dim)):
+            mac.data[d].grad.fill(value)
 
     # Fill mac grid with time
     @ti.kernel
@@ -417,6 +442,15 @@ class Utils:
             self.fill_with_time3D(mac.data[0], value, time_step)
             self.fill_with_time3D(mac.data[1], value, time_step)
             self.fill_with_time3D(mac.data[2], value, time_step)
+
+    def fill_mac_with_time__grad(self, mac, value, time_step: int):
+        if ti.static(self.dim) == 2:
+            self.fill_with_time2D.grad(mac.data[0], value, time_step)
+            self.fill_with_time2D.grad(mac.data[1], value, time_step)
+        elif ti.static(self.dim) == 3:
+            self.fill_with_time3D.grad(mac.data[0], value, time_step)
+            self.fill_with_time3D.grad(mac.data[1], value, time_step)
+            self.fill_with_time3D.grad(mac.data[2], value, time_step)
 
     # Fill particles with time
     @ti.kernel
@@ -461,6 +495,12 @@ class Utils:
             self.curl2D(vf, cf, dx)
         elif ti.static(self.dim) == 3:
             self.curl3D(vf, cf, dx)
+
+    def curl__grad(self, vf, cf, dx: float):
+        if ti.static(self.dim) == 2:
+            self.curl2D.grad(vf, cf, dx)
+        elif ti.static(self.dim) == 3:
+            self.curl3D.grad(vf, cf, dx)
 
     def __init__(self, dim: int):
         self.dim = dim

@@ -213,6 +213,31 @@ class PfmDynamics:
                 tU,
             )
 
+    def init_particles_pos_uniform__grad(
+        self,
+        particles_pos: ti.template(),
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            self.init_particles_pos_uniform2D.grad(
+                particles_pos,
+                self.res[0],
+                self.particles_per_cell_axis,
+                self.protected_region,
+                self.dist_between_neighbor,
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.init_particles_pos_uniform3D.grad(
+                particles_pos,
+                self.res[0],
+                self.res[1],
+                self.particles_per_cell_axis,
+                self.protected_region,
+                self.dist_between_neighbor,
+                tU,
+            )
+
     # Initialize particle velocity/impulse
     @ti.kernel
     def init_particles_imp2D(
@@ -269,6 +294,20 @@ class PfmDynamics:
         elif ti.static(self.dim) == 3:
             self.init_particles_imp3D(particles_init_imp, particles_pos, mac_u.data[0], mac_u.data[1], mac_u.data[2], tU, tL, t_in)
 
+    def init_particles_imp__grad(
+        self,
+        particles_init_imp,
+        particles_pos,
+        mac_u,
+        tU: int,
+        tL: int,
+        t_in: int,  # for particles_pos
+    ):
+        if ti.static(self.dim) == 2:
+            self.init_particles_imp2D.grad(particles_init_imp, particles_pos, mac_u.data[0], mac_u.data[1], tU, tL, t_in)
+        elif ti.static(self.dim) == 3:
+            self.init_particles_imp3D.grad(particles_init_imp, particles_pos, mac_u.data[0], mac_u.data[1], mac_u.data[2], tU, tL, t_in)
+
     # Initialize particle velocity/impulse gradient
     @ti.kernel
     def init_particles_imp_grad2D(
@@ -324,6 +363,20 @@ class PfmDynamics:
         elif ti.static(self.dim) == 3:
             self.init_particles_imp_grad3D(particles_pos, mac_u.data[0], mac_u.data[1], mac_u.data[2], C, tU, tS, t_in)
 
+    def init_particles_imp_grad__grad(
+        self,
+        particles_pos,
+        mac_u,
+        C,
+        tU: int,
+        tS: int,
+        t_in: int,  # for particles_pos
+    ):
+        if ti.static(self.dim) == 2:
+            self.init_particles_imp_grad2D.grad(particles_pos, mac_u.data[0], mac_u.data[1], C, tU, tS, t_in)
+        elif ti.static(self.dim) == 3:
+            self.init_particles_imp_grad3D.grad(particles_pos, mac_u.data[0], mac_u.data[1], mac_u.data[2], C, tU, tS, t_in)
+
     # Calculate the maximum speed of the velocity field
     @ti.kernel
     def calc_max_speed2D(
@@ -358,7 +411,6 @@ class PfmDynamics:
             speed = ti.sqrt(u**2 + v**2 + w**2)
             ti.atomic_max(self.max_speed[tU], speed)
 
-    @ti.kernel
     def calc_max_speed(self, tU: int):
         if ti.static(self.dim) == 2:
             self.calc_max_speed2D(
@@ -369,6 +421,23 @@ class PfmDynamics:
             )
         elif ti.static(self.dim) == 3:
             self.calc_max_speed3D(
+                self.pfm_grid.mac_uprime.data[0],
+                self.pfm_grid.mac_uprime.data[1],
+                self.pfm_grid.mac_uprime.data[2],
+                self.max_speed,
+                tU,
+            )
+
+    def calc_max_speed__grad(self, tU: int):
+        if ti.static(self.dim) == 2:
+            self.calc_max_speed2D.grad(
+                self.pfm_grid.mac_uprime.data[0],
+                self.pfm_grid.mac_uprime.data[1],
+                self.max_speed,
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.calc_max_speed3D.grad(
                 self.pfm_grid.mac_uprime.data[0],
                 self.pfm_grid.mac_uprime.data[1],
                 self.pfm_grid.mac_uprime.data[2],
@@ -401,6 +470,12 @@ class PfmDynamics:
         elif ti.static(self.dim) == 3:
             self.reset_to_identity_grid3D(mac_T.data[0], mac_T.data[1], mac_T.data[2])
 
+    def reset_to_identity_grid__grad(self, mac_T):
+        if ti.static(self.dim) == 2:
+            self.reset_to_identity_grid2D.grad(mac_T.data[0], mac_T.data[1])
+        elif ti.static(self.dim) == 3:
+            self.reset_to_identity_grid3D.grad(mac_T.data[0], mac_T.data[1], mac_T.data[2])
+
     # Reset the particles T to identity (2D/3D)
     @ti.kernel
     def reset_to_identity_particle(self, T: ti.template()):
@@ -410,7 +485,7 @@ class PfmDynamics:
 
     # RK4 mac grid position and deformation map
     @ti.kernel
-    def RK4_grid(
+    def RK4_grid2D(
         self,
         psi_x_out: ti.template(),
         T_x_out: ti.template(),
@@ -470,7 +545,145 @@ class PfmDynamics:
             T_x_out[tU, i, j] = T_x_in[0, i, j] + neg_dt * 1.0 / 6 * (dT_x_dt1 + 2 * dT_x_dt2 + 2 * dT_x_dt3 + dT_x_dt4)  # advance full
 
     @ti.kernel
-    def RK4_particle(
+    def RK4_grid3D(
+        self,
+        psi_x_out: ti.template(),
+        T_x_out: ti.template(),
+        psi_x_in: ti.template(),  # constant, (1, res[0], res[1])
+        T_x_in: ti.template(),  # constant, (1, res[0], res[1])
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_z0: ti.template(),
+        dt: float,
+        tU: int,
+    ):
+        # advance the grid psi and T of [i, j] and one particular direction using RK4 method.
+        for i, j, k in ti.ndrange(psi_x_out.shape[1], psi_x_out.shape[2], psi_x_out.shape[3]):
+            neg_dt = -1 * dt  # travel back in time
+            # first
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x_in[0, i, j, k],
+                tU,
+            )
+            dT_x_dt1 = grad_u_at_psi @ T_x_in[0, i, j, k]  # time derivative of T
+            # prepare second
+            psi_x1 = psi_x_in[0, i, j, k] + 0.5 * neg_dt * u1  # advance 0.5 steps
+            T_x1 = T_x_in[0, i, j, k] + 0.5 * neg_dt * dT_x_dt1
+            # second
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x1,
+                tU,
+            )
+            dT_x_dt2 = grad_u_at_psi @ T_x1  # time derivative of T
+            # prepare third
+            psi_x2 = psi_x_in[0, i, j, k] + 0.5 * neg_dt * u2  # advance 0.5 again
+            T_x2 = T_x_in[0, i, j, k] + 0.5 * neg_dt * dT_x_dt2
+            # third
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x2,
+                tU,
+            )
+            dT_x_dt3 = grad_u_at_psi @ T_x2  # time derivative of T
+            # prepare fourth
+            psi_x3 = psi_x_in[0, i, j, k] + 1.0 * neg_dt * u3
+            T_x3 = T_x_in[0, i, j, k] + 1.0 * neg_dt * dT_x_dt3  # advance 1.0
+            # fourth
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x3,
+                tU,
+            )
+            dT_x_dt4 = grad_u_at_psi @ T_x3  # time derivative of T
+            # final advance
+            psi_x_out[tU, i, j, k] = psi_x_in[0, i, j, k] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
+            T_x_out[tU, i, j, k] = T_x_in[0, i, j, k] + neg_dt * 1.0 / 6 * (dT_x_dt1 + 2 * dT_x_dt2 + 2 * dT_x_dt3 + dT_x_dt4)  # advance full
+
+    def RK4_grid(
+        self,
+        mac_x1,
+        mac_T1,
+        mac_x0,
+        mac_T0,
+        mac_u,
+        dt: float,
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            for d in ti.static(range(self.dim)):
+                self.RK4_grid2D(
+                    mac_x1.data[d],
+                    mac_T1.data[d],
+                    mac_x0.data[d],
+                    mac_T0.data[d],
+                    mac_u.data[0],
+                    mac_u.data[1],
+                    dt,
+                    tU,
+                )
+        elif ti.static(self.dim) == 3:
+            for d in ti.static(range(self.dim)):
+                self.RK4_grid3D(
+                    mac_x1.data[d],
+                    mac_T1.data[d],
+                    mac_x0.data[d],
+                    mac_T0.data[d],
+                    mac_u.data[0],
+                    mac_u.data[1],
+                    mac_u.data[2],
+                    dt,
+                    tU,
+                )
+
+    def RK4_grid__grad(
+        self,
+        mac_x1,
+        mac_T1,
+        mac_x0,
+        mac_T0,
+        mac_u,
+        dt: float,
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            for d in ti.static(range(self.dim)):
+                self.RK4_grid2D.grad(
+                    mac_x1.data[d],
+                    mac_T1.data[d],
+                    mac_x0.data[d],
+                    mac_T0.data[d],
+                    mac_u.data[0],
+                    mac_u.data[1],
+                    dt,
+                    tU,
+                )
+        elif ti.static(self.dim) == 3:
+            for d in ti.static(range(self.dim)):
+                self.RK4_grid3D.grad(
+                    mac_x1.data[d],
+                    mac_T1.data[d],
+                    mac_x0.data[d],
+                    mac_T0.data[d],
+                    mac_u.data[0],
+                    mac_u.data[1],
+                    mac_u.data[2],
+                    dt,
+                    tU,
+                )
+
+    # RK4 particle position and deformation map
+    @ti.kernel
+    def RK4_particle2D(
         self,
         psi: ti.template(),
         T: ti.template(),
@@ -529,7 +742,134 @@ class PfmDynamics:
             T[tU + 1, i] = T[tU, i] - dt * 1.0 / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
 
     @ti.kernel
-    def RK4_particle_at_long_reinit(
+    def RK4_particle3D(
+        self,
+        psi: ti.template(),
+        T: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_z0: ti.template(),
+        dt: float,
+        advect_psi: int,
+        tU: int,
+    ):
+        # advance the particles psi and T using RK4 method.
+        for i in ti.ndrange(psi.shape[1]):
+            # first
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi[tU, i],
+                tU,
+            )
+            dTdt1 = T[tU, i] @ grad_u_at_psi
+            # prepare second
+            psi1 = psi[tU, i] + 0.5 * dt * u1  # advance 0.5 steps
+            T1 = T[tU, i] - 0.5 * dt * dTdt1
+            # second
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi1,
+                tU,
+            )
+            dTdt2 = T1 @ grad_u_at_psi
+            # prepare third
+            psi_x2 = psi[tU, i] + 0.5 * dt * u2  # advance 0.5 again
+            T2 = T[tU, i] - 0.5 * dt * dTdt2
+            # third
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x2,
+                tU,
+            )
+            dTdt3 = T2 @ grad_u_at_psi
+            # prepare fourth
+            psi_x3 = psi[tU, i] + 1.0 * dt * u3
+            T3 = T[tU, i] - 1.0 * dt * dTdt3  # advance 1.0
+            # fourth
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x3,
+                tU,
+            )
+            dTdt4 = T3 @ grad_u_at_psi
+            # final advance
+            if advect_psi:
+                psi[tU + 1, i] = psi[tU, i] + dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
+            T[tU + 1, i] = T[tU, i] - dt * 1.0 / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
+
+    def RK4_particle(
+        self,
+        particles_pos,
+        particles_T,
+        mac_u,
+        dt: float,
+        advect_psi: int,
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            self.RK4_particle2D(
+                particles_pos,
+                particles_T,
+                mac_u.data[0],
+                mac_u.data[1],
+                dt,
+                advect_psi,
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.RK4_particle3D(
+                particles_pos,
+                particles_T,
+                mac_u.data[0],
+                mac_u.data[1],
+                mac_u.data[2],
+                dt,
+                advect_psi,
+                tU,
+            )
+
+    def RK4_particle__grad(
+        self,
+        particles_pos,
+        particles_T,
+        mac_u,
+        dt: float,
+        advect_psi: int,
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            self.RK4_particle2D.grad(
+                particles_pos,
+                particles_T,
+                mac_u.data[0],
+                mac_u.data[1],
+                dt,
+                advect_psi,
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.RK4_particle3D.grad(
+                particles_pos,
+                particles_T,
+                mac_u.data[0],
+                mac_u.data[1],
+                mac_u.data[2],
+                dt,
+                advect_psi,
+                tU,
+            )
+
+    # RK4 particle position and deformation map for long reinit
+    @ti.kernel
+    def RK4_particle_at_long_reinit2D(
         self,
         psi_out: ti.template(),
         T_out: ti.template(),
@@ -590,7 +930,148 @@ class PfmDynamics:
             T_out[tU + 1, i] = T_in[0, i] - dt * 1.0 / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
 
     @ti.kernel
-    def RK4_particle_at_short_reinit(
+    def RK4_particle_at_long_reinit3D(
+        self,
+        psi_out: ti.template(),
+        T_out: ti.template(),
+        psi_in: ti.template(),  # constant
+        T_in: ti.template(),  # constant
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_z0: ti.template(),
+        dt: float,
+        advect_psi: int,
+        tU: int,
+    ):
+        # advance the particles psi and T using RK4 method.
+        for i in ti.ndrange(psi_in.shape[1]):
+            # first
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_in[0, i],
+                tU,
+            )
+            dTdt1 = T_in[0, i] @ grad_u_at_psi
+            # prepare second
+            psi1 = psi_in[0, i] + 0.5 * dt * u1
+            T1 = T_in[0, i] - 0.5 * dt * dTdt1
+            # second
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi1,
+                tU,
+            )
+            dTdt2 = T1 @ grad_u_at_psi
+            # prepare third
+            psi_x2 = psi_in[0, i] + 0.5 * dt * u2
+            T2 = T_in[0, i] - 0.5 * dt * dTdt2
+            # third
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x2,
+                tU,
+            )
+            dTdt3 = T2 @ grad_u_at_psi
+            # prepare fourth
+            psi_x3 = psi_in[0, i] + 1.0 * dt * u3
+            T3 = T_in[0, i] - 1.0 * dt * dTdt3
+            # fourth
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x3,
+                tU,
+            )
+            dTdt4 = T3 @ grad_u_at_psi
+            # final advance
+            if advect_psi:
+                psi_out[tU + 1, i] = psi_in[0, i] + dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
+            T_out[tU + 1, i] = T_in[0, i] - dt * 1.0 / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
+
+    def RK4_particle_at_long_reinit(
+        self,
+        particles_pos1,
+        particles_T1,
+        particles_pos0,
+        particles_T0,
+        mac_u,
+        dt: float,
+        advect_psi: int,
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            self.RK4_particle_at_long_reinit2D(
+                particles_pos1,
+                particles_T1,
+                particles_pos0,
+                particles_T0,
+                mac_u.data[0],
+                mac_u.data[1],
+                dt,
+                advect_psi,
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.RK4_particle_at_long_reinit3D(
+                particles_pos1,
+                particles_T1,
+                particles_pos0,
+                particles_T0,
+                mac_u.data[0],
+                mac_u.data[1],
+                mac_u.data[2],
+                dt,
+                advect_psi,
+                tU,
+            )
+
+    def RK4_particle_at_long_reinit__grad(
+        self,
+        particles_pos1,
+        particles_T1,
+        particles_pos0,
+        particles_T0,
+        mac_u,
+        dt: float,
+        advect_psi: int,
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            self.RK4_particle_at_long_reinit2D.grad(
+                particles_pos1,
+                particles_T1,
+                particles_pos0,
+                particles_T0,
+                mac_u.data[0],
+                mac_u.data[1],
+                dt,
+                advect_psi,
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.RK4_particle_at_long_reinit3D.grad(
+                particles_pos1,
+                particles_T1,
+                particles_pos0,
+                particles_T0,
+                mac_u.data[0],
+                mac_u.data[1],
+                mac_u.data[2],
+                dt,
+                advect_psi,
+                tU,
+            )
+
+    # RK4 particle position and deformation map for short reinit
+    @ti.kernel
+    def RK4_particle_at_short_reinit2D(
         self,
         psi: ti.template(),
         T_out: ti.template(),
@@ -650,7 +1131,141 @@ class PfmDynamics:
             T_out[tU + 1, i] = T_in[0, i] - dt * 1.0 / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
 
     @ti.kernel
-    def advect_u(
+    def RK4_particle_at_short_reinit3D(
+        self,
+        psi: ti.template(),
+        T_out: ti.template(),
+        T_in: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_z0: ti.template(),
+        dt: float,
+        advect_psi: int,
+        tU: int,
+    ):
+        # advance the particles psi and T using RK4 method.
+        for i in ti.ndrange(psi.shape[1]):
+            # first
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi[tU, i],
+                tU,
+            )
+            dTdt1 = T_in[0, i] @ grad_u_at_psi
+            # prepare second
+            psi1 = psi[tU, i] + 0.5 * dt * u1  # advance 0.5 steps
+            T1 = T_in[0, i] - 0.5 * dt * dTdt1
+            # second
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi1,
+                tU,
+            )
+            dTdt2 = T1 @ grad_u_at_psi
+            # prepare third
+            psi_x2 = psi[tU, i] + 0.5 * dt * u2  # advance 0.5 again
+            T2 = T_in[0, i] - 0.5 * dt * dTdt2
+            # third
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x2,
+                tU,
+            )
+            dTdt3 = T2 @ grad_u_at_psi
+            # prepare fourth
+            psi_x3 = psi[tU, i] + 1.0 * dt * u3
+            T3 = T_in[0, i] - 1.0 * dt * dTdt3  # advance 1.0
+            # fourth
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x3,
+                tU,
+            )
+            dTdt4 = T3 @ grad_u_at_psi
+            # final advance
+            if advect_psi:
+                psi[tU + 1, i] = psi[tU, i] + dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
+            T_out[tU + 1, i] = T_in[0, i] - dt * 1.0 / 6 * (dTdt1 + 2 * dTdt2 + 2 * dTdt3 + dTdt4)
+
+    def RK4_particle_at_short_reinit(
+        self,
+        particles_pos1,
+        particles_T1,
+        particles_T0,
+        mac_u,
+        dt: float,
+        advect_psi: int,
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            self.RK4_particle_at_short_reinit2D(
+                particles_pos1,
+                particles_T1,
+                particles_T0,
+                mac_u.data[0],
+                mac_u.data[1],
+                dt,
+                advect_psi,
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.RK4_particle_at_short_reinit3D(
+                particles_pos1,
+                particles_T1,
+                particles_T0,
+                mac_u.data[0],
+                mac_u.data[1],
+                mac_u.data[2],
+                dt,
+                advect_psi,
+                tU,
+            )
+
+    def RK4_particle_at_short_reinit__grad(
+        self,
+        particles_pos1,
+        particles_T1,
+        particles_T0,
+        mac_u,
+        dt: float,
+        advect_psi: int,
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            self.RK4_particle_at_short_reinit2D.grad(
+                particles_pos1,
+                particles_T1,
+                particles_T0,
+                mac_u.data[0],
+                mac_u.data[1],
+                dt,
+                advect_psi,
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.RK4_particle_at_short_reinit3D.grad(
+                particles_pos1,
+                particles_T1,
+                particles_T0,
+                mac_u.data[0],
+                mac_u.data[1],
+                mac_u.data[2],
+                dt,
+                advect_psi,
+                tU,
+            )
+
+    # Advection of velocity field
+    @ti.kernel
+    def advect_u2D(
         self,
         u_x0: ti.template(),
         u_y0: ti.template(),
@@ -686,6 +1301,134 @@ class PfmDynamics:
                 tU,
             )
             u_y1[tU, i, j] = T_y[tU, i, j].dot(u_at_psi)
+
+    @ti.kernel
+    def advect_u3D(
+        self,
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_z0: ti.template(),
+        u_x1: ti.template(),
+        u_y1: ti.template(),
+        u_z1: ti.template(),
+        T_x: ti.template(),
+        T_y: ti.template(),
+        T_z: ti.template(),
+        psi_x: ti.template(),
+        psi_y: ti.template(),
+        psi_z: ti.template(),
+        tU: int,
+    ):
+        """
+        u_x0, u_y0, u_z0 are the initial time quantities
+        u_x1, u_y1, u_z1 are the current time quantities (to be modified)
+        """
+        # the u_xy1 actually is m^{mid}
+        # this velocity will be taken to solve Poisson equation to force the velocity to be divergence-free
+        # horizontal velocity
+        for i, j, k in ti.ndrange(u_x1.shape[1], u_x1.shape[2], u_x1.shape[3]):
+            u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x[tU, i, j, k],
+                tU,
+            )
+            u_x1[tU, i, j, k] = T_x[tU, i, j, k].dot(u_at_psi)
+        # vertical velocity
+        for i, j, k in ti.ndrange(u_y1.shape[1], u_y1.shape[2], u_y1.shape[3]):
+            u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_y[tU, i, j, k],
+                tU,
+            )
+            u_y1[tU, i, j, k] = T_y[tU, i, j, k].dot(u_at_psi)
+        # depth velocity
+        for i, j, k in ti.ndrange(u_z1.shape[1], u_z1.shape[2], u_z1.shape[3]):
+            u_at_psi, _ = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_z[tU, i, j, k],
+                tU,
+            )
+            u_z1[tU, i, j, k] = T_z[tU, i, j, k].dot(u_at_psi)
+
+    def advect_u(
+        self,
+        mac_u0,
+        mac_u1,
+        mac_T,
+        psi,
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            self.advect_u2D(
+                mac_u0.data[0],
+                mac_u0.data[1],
+                mac_u1.data[0],
+                mac_u1.data[1],
+                mac_T.data[0],
+                mac_T.data[1],
+                psi.data[0],
+                psi.data[1],
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.advect_u3D(
+                mac_u0.data[0],
+                mac_u0.data[1],
+                mac_u0.data[2],
+                mac_u1.data[0],
+                mac_u1.data[1],
+                mac_u1.data[2],
+                mac_T.data[0],
+                mac_T.data[1],
+                mac_T.data[2],
+                psi.data[0],
+                psi.data[1],
+                psi.data[2],
+                tU,
+            )
+
+    def advect_u__grad(
+        self,
+        mac_u0,
+        mac_u1,
+        mac_T,
+        psi,
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            self.advect_u2D.grad(
+                mac_u0.data[0],
+                mac_u0.data[1],
+                mac_u1.data[0],
+                mac_u1.data[1],
+                mac_T.data[0],
+                mac_T.data[1],
+                psi.data[0],
+                psi.data[1],
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.advect_u3D.grad(
+                mac_u0.data[0],
+                mac_u0.data[1],
+                mac_u0.data[2],
+                mac_u1.data[0],
+                mac_u1.data[1],
+                mac_u1.data[2],
+                mac_T.data[0],
+                mac_T.data[1],
+                mac_T.data[2],
+                psi.data[0],
+                psi.data[1],
+                psi.data[2],
+                tU,
+            )
 
     # Calculate particle velocity gradient (2D/3D)
     @ti.kernel
@@ -780,6 +1523,40 @@ class PfmDynamics:
             )
         elif ti.static(self.dim) == 3:
             self.P2G3D(
+                m_c,
+                grad_m_c,
+                x_c,
+                mac_u.data[0],
+                mac_u.data[1],
+                mac_u.data[2],
+                p2g_weight.data[0],
+                p2g_weight.data[1],
+                p2g_weight.data[2],
+                tU,
+            )
+
+    def P2G__grad(
+        self,
+        m_c,
+        grad_m_c,
+        x_c,
+        mac_u,
+        p2g_weight,
+        tU: int,
+    ):
+        if ti.static(self.dim) == 2:
+            self.P2G2D.grad(
+                m_c,
+                grad_m_c,
+                x_c,
+                mac_u.data[0],
+                mac_u.data[1],
+                p2g_weight.data[0],
+                p2g_weight.data[1],
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.P2G3D.grad(
                 m_c,
                 grad_m_c,
                 x_c,
@@ -952,7 +1729,7 @@ class PfmDynamics:
             if p2g_weight_z[tU, i, j, k] > 0:
                 u_z.grad[tU, i, j, k] /= ti.max(p2g_weight_z[tU, i, j, k], threshold)
 
-    def P2G_normalize_grad(
+    def P2G_normalize__grad(
         self,
         mac_u: ti.template(),
         p2g_weight: ti.template(),
@@ -1085,35 +1862,20 @@ class PfmDynamics:
         if self.use_midpoint_vel:
             # mac_psi, mac_T <- mac_X0, mac_T0, mac_u*
             self.RK4_grid(
-                self.pfm_grid.mac_psi.data[0],
-                self.pfm_grid.mac_T.data[0],
-                self.pfm_grid.mac_X0.data[0],
-                self.pfm_grid.mac_T0.data[0],
-                self.pfm_grid.mac_uprime.data[0],
-                self.pfm_grid.mac_uprime.data[1],
-                0.5 * dt,
-                tU=tU,
-            )
-            self.RK4_grid(
-                self.pfm_grid.mac_psi.data[1],
-                self.pfm_grid.mac_T.data[1],
-                self.pfm_grid.mac_X0.data[1],
-                self.pfm_grid.mac_T0.data[1],
-                self.pfm_grid.mac_uprime.data[0],
-                self.pfm_grid.mac_uprime.data[1],
+                self.pfm_grid.mac_psi,
+                self.pfm_grid.mac_T,
+                self.pfm_grid.mac_X0,
+                self.pfm_grid.mac_T0,
+                self.pfm_grid.mac_uprime,
                 0.5 * dt,
                 tU=tU,
             )
             # mac_umid <- mac_u*
             self.advect_u(
-                self.pfm_grid.mac_uprime.data[0],
-                self.pfm_grid.mac_uprime.data[1],
-                self.pfm_grid.mac_umid.data[0],
-                self.pfm_grid.mac_umid.data[1],
-                self.pfm_grid.mac_T.data[0],
-                self.pfm_grid.mac_T.data[1],
-                self.pfm_grid.mac_psi.data[0],
-                self.pfm_grid.mac_psi.data[1],
+                self.pfm_grid.mac_uprime,
+                self.pfm_grid.mac_umid,
+                self.pfm_grid.mac_T,
+                self.pfm_grid.mac_psi,
                 tU=tU,
             )
             # mac_umid* <- mac_umid
@@ -1131,8 +1893,7 @@ class PfmDynamics:
                 self.pfm_particle.T_bc,
                 self.pfm_particle.x0,
                 self.pfm_particle.T_bc0,
-                self.pfm_grid.mac_umidprime.data[0],
-                self.pfm_grid.mac_umidprime.data[1],
+                self.pfm_grid.mac_umidprime,
                 dt,
                 advect_psi=1,
                 tU=tU,
@@ -1142,8 +1903,7 @@ class PfmDynamics:
                 self.pfm_particle.x_c,
                 self.pfm_particle.T_bc,
                 self.pfm_particle.T_bc0,
-                self.pfm_grid.mac_umidprime.data[0],
-                self.pfm_grid.mac_umidprime.data[1],
+                self.pfm_grid.mac_umidprime,
                 dt,
                 advect_psi=1,
                 tU=tU,
@@ -1152,8 +1912,7 @@ class PfmDynamics:
             self.RK4_particle(
                 self.pfm_particle.x_c,
                 self.pfm_particle.T_bc,
-                self.pfm_grid.mac_umidprime.data[0],
-                self.pfm_grid.mac_umidprime.data[1],
+                self.pfm_grid.mac_umidprime,
                 dt,
                 advect_psi=1,
                 tU=tU,
@@ -1203,10 +1962,8 @@ class PfmDynamics:
     # * MAIN FUNCTION: Intermediate Loss
     def compute_intermediate_loss(self, tU: int, loss_func: ti.template()):
         loss_func.compute_U_MSE(
-            ux=self.pfm_grid.mac_umidprime.data[0],
-            uy=self.pfm_grid.mac_umidprime.data[1],
-            ux_alpha=self.level_set.mac_alpha[0].data[0],
-            uy_alpha=self.level_set.mac_alpha[0].data[1],
+            mac_u=self.pfm_grid.mac_umidprime,
+            mac_alpha=self.level_set.mac_alpha[0],
             time_step=tU,
         )
 
@@ -1216,13 +1973,12 @@ class PfmDynamics:
 
     def clear_temporary_grad(self):
         # Grid phase
-        for d in range(self.dim):
-            self.pfm_grid.mac_u.data[d].grad.fill(0)
-            self.pfm_grid.mac_umid.data[d].grad.fill(0)
-            self.pfm_grid.mac_uprime.data[d].grad.fill(0)
-            self.pfm_grid.mac_umidprime.data[d].grad.fill(0)
-            self.pfm_grid.mac_T.data[d].grad.fill(0)
-            self.pfm_grid.mac_psi.data[d].grad.fill(0)
+        self.utils.fill_mac__grad(self.pfm_grid.mac_u, 0.0)
+        self.utils.fill_mac__grad(self.pfm_grid.mac_umid, 0.0)
+        self.utils.fill_mac__grad(self.pfm_grid.mac_uprime, 0.0)
+        self.utils.fill_mac__grad(self.pfm_grid.mac_umidprime, 0.0)
+        self.utils.fill_mac__grad(self.pfm_grid.mac_T, 0.0)
+        self.utils.fill_mac__grad(self.pfm_grid.mac_psi, 0.0)
 
         # Particle phase
         self.pfm_particle.x_c.grad.fill(0)
@@ -1252,28 +2008,27 @@ class PfmDynamics:
         Gradient from the checkpoint to the current time step.
         """
         # m_a, grad_m_b, x_c
-        copy1D_with_time.grad(self.pfm_particle.m_a, self.pfm_particle.m_ckpt, tL, tC)
-        copy1D_with_time.grad(self.pfm_particle.grad_m_b, self.pfm_particle.grad_m_ckpt, tS, tC)
-        copy1D_with_time.grad(self.pfm_particle.x_c, self.pfm_particle.x_ckpt, tU, tC)
+        self.utils.copy_particles_with_time.grad(self.pfm_particle.m_a, self.pfm_particle.m_ckpt, tL, tC)
+        self.utils.copy_particles_with_time.grad(self.pfm_particle.grad_m_b, self.pfm_particle.grad_m_ckpt, tS, tC)
+        self.utils.copy_particles_with_time.grad(self.pfm_particle.x_c, self.pfm_particle.x_ckpt, tU, tC)
 
     def load_checkpoint_grad(self, tC: int, tU: int, tL: int, tS: int):
         """
         Gradient from the current time step to the checkpoint.
         """
         # m_a, grad_m_b, x_c
-        copy1D_with_time.grad(self.pfm_particle.m_ckpt, self.pfm_particle.m_a, tC, 0)
-        copy1D_with_time.grad(self.pfm_particle.grad_m_ckpt, self.pfm_particle.grad_m_b, tC, 0)
-        copy1D_with_time.grad(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, 0)
+        self.utils.copy_particles_with_time.grad(self.pfm_particle.m_ckpt, self.pfm_particle.m_a, tC, 0)
+        self.utils.copy_particles_with_time.grad(self.pfm_particle.grad_m_ckpt, self.pfm_particle.grad_m_b, tC, 0)
+        self.utils.copy_particles_with_time.grad(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, 0)
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map_grad(self, tU: int, tS: int):
         # T_ab=T_ac
-        copy1D_with_time.grad(self.pfm_particle.T_ac, self.pfm_particle.T_ab, tU, tS + 1)
+        self.utils.copy_particles_with_time.grad(self.pfm_particle.T_ac, self.pfm_particle.T_ab, tU, tS + 1)
         # pfm eq19: u -> grad_m
-        self.init_particles_imp_grad_m.grad(
+        self.init_particles_imp_grad__grad(
             self.pfm_particle.x_c,
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
+            self.pfm_grid.mac_uprime,
             self.pfm_particle.grad_m_b,
             tU=tU,
             tS=tS,
@@ -1283,23 +2038,21 @@ class PfmDynamics:
     # * MAIN FUNCTION: Reinitalization of the long map
     def reinit_long_map_grad(self, tU: int, tL: int, tS: int):
         # T_ab=I
-        fill_with_time2D.grad(self.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), tS + 1)
+        self.utils.fill_particles_with_time.grad(self.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), tS + 1)
         # grad_m_b=Interp(x0, mac_u)
-        self.init_particles_imp_grad_m.grad(
+        self.init_particles_imp_grad__grad(
             self.pfm_particle.x0,
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
+            self.pfm_grid.mac_uprime,
             self.pfm_particle.grad_m_b,
             tU=tU,
             tS=tS,
             t_in=0,
         )
         # m_a=Interp(x0, mac_u)
-        self.init_particles_imp.grad(
+        self.init_particles_imp__grad(
             self.pfm_particle.m_a,
             self.pfm_particle.x0,
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
+            self.pfm_grid.mac_uprime,
             tU=tU,
             tL=tL,
             t_in=0,
@@ -1309,34 +2062,31 @@ class PfmDynamics:
     def advection_grad(self, dt: float, tU: int, Lflag: bool, Sflag: bool):
         # advect x, T_bc
         if Lflag:  # if long reinit, then use the const T_bc0 and const x0 because they are reset.
-            self.RK4_particle_at_long_reinit.grad(
+            self.RK4_particle_at_long_reinit__grad(
                 self.pfm_particle.x_c,
                 self.pfm_particle.T_bc,
                 self.pfm_particle.x0,
                 self.pfm_particle.T_bc0,
-                self.pfm_grid.mac_umidprime.data[0],
-                self.pfm_grid.mac_umidprime.data[1],
+                self.pfm_grid.mac_umidprime,
                 dt,
                 advect_psi=1,
                 tU=tU,
             )
         elif Sflag:  # if short reinit, then use the const T_bc0 and const x0 because they are reset.
-            self.RK4_particle_at_short_reinit.grad(
+            self.RK4_particle_at_short_reinit__grad(
                 self.pfm_particle.x_c,
                 self.pfm_particle.T_bc,
                 self.pfm_particle.T_bc0,
-                self.pfm_grid.mac_umidprime.data[0],
-                self.pfm_grid.mac_umidprime.data[1],
+                self.pfm_grid.mac_umidprime,
                 dt,
                 advect_psi=1,
                 tU=tU,
             )
         else:
-            self.RK4_particle.grad(
+            self.RK4_particle__grad(
                 self.pfm_particle.x_c,
                 self.pfm_particle.T_bc,
-                self.pfm_grid.mac_umidprime.data[0],
-                self.pfm_grid.mac_umidprime.data[1],
+                self.pfm_grid.mac_umidprime,
                 dt,
                 advect_psi=1,
                 tU=tU,
@@ -1344,42 +2094,25 @@ class PfmDynamics:
         if self.use_midpoint_vel:
             # mac_psi, mac_T <- mac_X0, mac_T0, mac_u*
             self.grad_solver.Poisson_grad(
-                self.pfm_grid.mac_umidprime.data[0],
-                self.pfm_grid.mac_umidprime.data[1],
-                self.pfm_grid.mac_umid.data[0],
-                self.pfm_grid.mac_umid.data[1],
+                self.pfm_grid.mac_umidprime,
+                self.pfm_grid.mac_umid,
                 pressure=self.pfm_grid.mac_pmid,
                 t=tU,
             )
 
-            self.advect_u.grad(
-                self.pfm_grid.mac_uprime.data[0],
-                self.pfm_grid.mac_uprime.data[1],
-                self.pfm_grid.mac_umid.data[0],
-                self.pfm_grid.mac_umid.data[1],
-                self.pfm_grid.mac_T.data[0],
-                self.pfm_grid.mac_T.data[1],
-                self.pfm_grid.mac_psi.data[0],
-                self.pfm_grid.mac_psi.data[1],
+            self.advect_u__grad(
+                self.pfm_grid.mac_uprime,
+                self.pfm_grid.mac_umid,
+                self.pfm_grid.mac_T,
+                self.pfm_grid.mac_psi,
                 tU=tU,
             )
-            self.RK4_grid.grad(
-                self.pfm_grid.mac_psi.data[0],
-                self.pfm_grid.mac_T.data[0],
-                self.pfm_grid.mac_X0.data[0],
-                self.pfm_grid.mac_T0.data[0],
-                self.pfm_grid.mac_uprime.data[0],
-                self.pfm_grid.mac_uprime.data[1],
-                0.5 * dt,
-                tU=tU,
-            )
-            self.RK4_grid.grad(
-                self.pfm_grid.mac_psi.data[1],
-                self.pfm_grid.mac_T.data[1],
-                self.pfm_grid.mac_X0.data[1],
-                self.pfm_grid.mac_T0.data[1],
-                self.pfm_grid.mac_uprime.data[0],
-                self.pfm_grid.mac_uprime.data[1],
+            self.RK4_grid__grad(
+                self.pfm_grid.mac_psi,
+                self.pfm_grid.mac_T,
+                self.pfm_grid.mac_X0,
+                self.pfm_grid.mac_T0,
+                self.pfm_grid.mac_uprime,
                 0.5 * dt,
                 tU=tU,
             )
@@ -1388,34 +2121,28 @@ class PfmDynamics:
     def particle_to_grid_grad(self, tU: int, tL: int, tS: int):
         # Poisson
         self.grad_solver.Poisson_grad(
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            self.pfm_grid.mac_u.data[0],
-            self.pfm_grid.mac_u.data[1],
+            self.pfm_grid.mac_uprime,
+            self.pfm_grid.mac_u,
             pressure=self.pfm_grid.mac_p,
             t=tU,
         )
 
-        self.P2G_normalize_grad(
-            self.pfm_grid.mac_u.data[0],
-            self.pfm_grid.mac_u.data[1],
-            self.pfm_grid.mac_p2g_weight.data[0],
-            self.pfm_grid.mac_p2g_weight.data[1],
+        self.P2G_normalize__grad(
+            self.pfm_grid.mac_u,
+            self.pfm_grid.mac_p2g_weight,
             tU=tU,
         )
-        self.P2G.grad(
+        self.P2G__grad(
             self.pfm_particle.m_c,
             self.pfm_particle.grad_m_c,
             self.pfm_particle.x_c,
-            self.pfm_grid.mac_u.data[0],
-            self.pfm_grid.mac_u.data[1],
-            self.pfm_grid.mac_p2g_weight.data[0],
-            self.pfm_grid.mac_p2g_weight.data[1],
+            self.pfm_grid.mac_u,
+            self.pfm_grid.mac_p2g_weight,
             tU=tU,
         )
 
         # grad_m_c=T_bc^T@m_b@T_bc
-        self.update_particles_grad_m.grad(self.pfm_particle.grad_m_c, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, tU=tU, tS=tS)
+        self.update_particles_grad.grad(self.pfm_particle.grad_m_c, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, tU=tU, tS=tS)
         # m_c=T_ac^T@m_a
         self.update_particles_imp.grad(self.pfm_particle.m_c, self.pfm_particle.m_a, self.pfm_particle.T_ac, tU=tU, tL=tL)
         # T_ac=T_ab@T_bc
@@ -1423,10 +2150,8 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: Intermediate Loss
     def compute_intermediate_loss_grad(self, tU: int, loss_func: ti.template()):
-        loss_func.compute_U_MSE.grad(
-            ux=self.pfm_grid.mac_umidprime.data[0],
-            uy=self.pfm_grid.mac_umidprime.data[1],
-            ux_alpha=self.level_set.mac_alpha[0].data[0],
-            uy_alpha=self.level_set.mac_alpha[0].data[1],
+        loss_func.compute_U_MSE__grad(
+            mac_u=self.pfm_grid.mac_umidprime,
+            mac_alpha=self.level_set.mac_alpha[0],
             time_step=tU,
         )

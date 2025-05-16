@@ -153,33 +153,29 @@ class Simulator:
     @ti.ad.grad_for(init_scene)
     def init_scene_grad(self):
         # ! Only backpropagate the step after intermediate_loss_start
-        self.pfm_dyn.level_set.init_levelset_grad()
+        self.pfm_dyn.level_set.init_levelset__grad()
         return
 
         if self.backward_verbose:
             print("[Backprop] Running initialization")
         # recover temporary variables
-        split_central_vector_with_time(
+        self.pfm_dyn.utils.split_central_vector_with_time(
             self.pfm_dyn.grid_init_u,
-            self.pfm_dyn.pfm_grid.mac_u.data[0],
-            self.pfm_dyn.pfm_grid.mac_u.data[1],
+            self.pfm_dyn.pfm_grid.mac_u,
             t=0,
         )
-        copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_umidprime.data[0], 0, 0)
-        copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_umidprime.data[1], 0, 0)
+        self.pfm_dyn.utils.copy_mac_with_time(self.pfm_dyn.pfm_grid.mac_u, self.pfm_dyn.pfm_grid.mac_umidprime, 0, 0)
         self.pfm_dyn.solver.Poisson(
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.pfm_grid.mac_umidprime,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
             t=0,
         )  # get mac_umidprime
 
         # m_ckpt.grad -> mac_umidprime.grad
-        self.pfm_dyn.init_particles_imp.grad(
+        self.pfm_dyn.init_particles_imp__grad(
             self.pfm_dyn.pfm_particle.m_ckpt,
             self.pfm_dyn.pfm_particle.x0,
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
+            self.pfm_dyn.pfm_grid.mac_umidprime,
             self.pfm_dyn.dx,
             tU=0,  # t for x0 and always 0
             tL=-1,  # tL for m_a
@@ -188,30 +184,13 @@ class Simulator:
         #
         # mac_umidprime.grad -> mac_alpha
         self.pfm_dyn.grad_solver.Poisson_grad(
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[0],
-            self.pfm_dyn.pfm_grid.mac_umidprime.data[1],
-            self.pfm_dyn.pfm_grid.mac_u.data[0],
-            self.pfm_dyn.pfm_grid.mac_u.data[1],
+            self.pfm_dyn.pfm_grid.mac_umidprime,
+            self.pfm_dyn.pfm_grid.mac_u,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
             t=0,
         )
         # mac_alpha or cell_alpha -> phi -> control params
-        self.pfm_dyn.level_set.init_levelset_grad()
-
-        # ?debug
-        if False:
-            np.save(
-                "logs/alpha_0.npy",
-                {
-                    "alpha00": self.pfm_dyn.level_set.mac_alpha[0].data[0].grad.to_numpy(),
-                    "alpha01": self.pfm_dyn.level_set.mac_alpha[0].data[1].grad.to_numpy(),
-                    "mac_u0": self.pfm_dyn.pfm_grid.mac_umidprime.data[0].grad.to_numpy(),
-                    "mac_u1": self.pfm_dyn.pfm_grid.mac_umidprime.data[1].grad.to_numpy(),
-                    "w": self.pfm_dyn.grid_final_w.grad.to_numpy(),
-                    "phi": self.pfm_dyn.level_set.phi.grad.to_numpy(),
-                },
-            )
-            assert False, "Debugging"
+        self.pfm_dyn.level_set.init_levelset__grad()
 
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
