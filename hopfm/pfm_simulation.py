@@ -6,6 +6,7 @@ from loss_func import LossFunc
 from optimizer import *
 import init_func
 
+import taichi_utils
 from taichi_utils import *
 from mgpcg import *
 from io_utils import *
@@ -27,9 +28,8 @@ class Simulator:
             setattr(self, key, value)
 
         # Utility variables setup based on dimensions
-        global utils_dim
-        utils_dim = self.dim
-        print(f"utils_dim: {utils_dim}")
+        taichi_utils.utils_dim = self.dim
+        print(f"utils_dim: {taichi_utils.utils_dim}")
 
         # Interval steps between two checkpoints
         self.long_steps = int(np.sqrt(self.total_steps) / (3 * self.reinit_every)) + 1
@@ -95,7 +95,7 @@ class Simulator:
         self.pfm_dyn.pfm_grid.mac_bc.init_boundary()
 
         # * set initial grid velocity field
-        init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.0, 0.0]))
+        init_func.constant_vel_func(self.pfm_dyn.grid_init_u, ti.Vector([0.0 for _ in range(self.dim)]))
 
         # * set initial level set
         self.pfm_dyn.level_set.init_control_params()
@@ -211,10 +211,17 @@ class Simulator:
             self.pfm_dyn.grid_u,
             iU,
         )
-        u_x_np, u_y_np = self.pfm_dyn.pfm_grid.mac_umidprime.to_numpy(iU)
 
         # compute the energy of the frame
-        energy = np.sum(u_x_np**2) / ((self.res[0] + 1) * self.pfm_dyn.res[1]) + np.sum(u_y_np**2) / (self.pfm_dyn.res[0] * (self.pfm_dyn.res[1] + 1))
+        u_np = self.pfm_dyn.pfm_grid.mac_umidprime.to_numpy(iU)
+        energy = (
+            np.sum(u_np[0] ** 2) / ((self.res[0] + 1) * self.pfm_dyn.res[1])
+            + np.sum(u_np[1] ** 2) / (self.pfm_dyn.res[0] * (self.pfm_dyn.res[1] + 1))
+            if self.dim == 2
+            else np.sum(u_np[0] ** 2) / ((self.res[0] + 1) * self.pfm_dyn.res[1] * self.pfm_dyn.res[2])
+            + np.sum(u_np[1] ** 2) / (self.pfm_dyn.res[0] * (self.pfm_dyn.res[1] + 1) * self.pfm_dyn.res[2])
+            + np.sum(u_np[2] ** 2) / (self.pfm_dyn.res[0] * self.pfm_dyn.res[1] * (self.pfm_dyn.res[2] + 1))
+        )
         self.frame_energy[frame_idx] = energy
         np.save(f"{self.energydir}/energy.npy", self.frame_energy)
         print(f"energy of frame {frame_idx} is {energy}")
@@ -332,12 +339,16 @@ class Simulator:
         """
         # * P2G: Particle to Grid
         self.pfm_dyn.particle_to_grid(iU, iL, iS)
+        if self.forward_verbose:
+            print(f"[Simulate] Particle to grid at step {i}")
 
         # * Determine dt by CFL condition
         self.pfm_dyn.curr_dt[iU] = self.fixed_dt
         if self.use_CFL:
             self.pfm_dyn.calc_max_speed(iU)
             self.pfm_dyn.curr_dt[iU] = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[iU]
+        if self.forward_verbose:
+            print(f"[Simulate] dt at step {i}: {self.pfm_dyn.curr_dt[iU]}")
 
         # * Reinitialize long&short flow map or Reinitialize checkpoint
         # reinitialize long flow map
@@ -353,6 +364,8 @@ class Simulator:
 
         # * Main simulation step: Advection => P2G => Poisson => G2P(Reinitialization).
         self.pfm_dyn.advection(self.pfm_dyn.curr_dt[iU], iU, reinit_long_flag, reinit_short_flag)
+        if self.forward_verbose:
+            print(f"[Simulate] Advection at step {i}")
 
         # * Main loss step: compute intermediate loss
         if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > self.intermediate_loss_start:

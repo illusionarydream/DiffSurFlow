@@ -702,7 +702,7 @@ class MGPCG_3(MGPCG):
             mac_alpha,
             cell_types,
             N,
-            dim=2,
+            dim=3,
             base_level=base_level,
             real=real,
         )
@@ -918,7 +918,7 @@ class MGPCG_3_grad(MGPCG):
             mac_alpha,
             cell_types,
             N,
-            dim=2,
+            dim=3,
             base_level=base_level,
             real=real,
         )

@@ -113,30 +113,38 @@ class GridInterpolator:
         ds, dt = s - iu, t - iv
 
         # 3rd order spline(default)
-        w_x = [
-            1.0 / 6.0 * (2.0 - ds) ** 3,
-            2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
-            2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
-            1.0 / 6.0 * (ds - 1.0) ** 3,
-        ]
-        w_y = [
-            1.0 / 6.0 * (2.0 - dt) ** 3,
-            2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
-            2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
-            1.0 / 6.0 * (dt - 1.0) ** 3,
-        ]
-        dw_x = [
-            -0.5 * (2.0 - ds) ** 2,
-            1.5 * (ds - 1.0) ** 2 - 2.0 * (ds - 1.0),
-            -1.5 * (ds - 2.0) ** 2 - 2.0 * (ds - 2.0),
-            0.5 * (ds - 1.0) ** 2,
-        ]
-        dw_y = [
-            -0.5 * (2.0 - dt) ** 2,
-            1.5 * (dt - 1.0) ** 2 - 2.0 * (dt - 1.0),
-            -1.5 * (dt - 2.0) ** 2 - 2.0 * (dt - 2.0),
-            0.5 * (dt - 1.0) ** 2,
-        ]
+        w_x = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - ds) ** 3,
+                2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+                2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+                1.0 / 6.0 * (ds - 1.0) ** 3,
+            ]
+        )
+        w_y = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - dt) ** 3,
+                2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+                2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+                1.0 / 6.0 * (dt - 1.0) ** 3,
+            ]
+        )
+        dw_x = ti.Vector(
+            [
+                -0.5 * (2.0 - ds) ** 2,
+                1.5 * (ds - 1.0) ** 2 - 2.0 * (ds - 1.0),
+                -1.5 * (ds - 2.0) ** 2 - 2.0 * (ds - 2.0),
+                0.5 * (ds - 1.0) ** 2,
+            ]
+        )
+        dw_y = ti.Vector(
+            [
+                -0.5 * (2.0 - dt) ** 2,
+                1.5 * (dt - 1.0) ** 2 - 2.0 * (dt - 1.0),
+                -1.5 * (dt - 2.0) ** 2 - 2.0 * (dt - 2.0),
+                0.5 * (dt - 1.0) ** 2,
+            ]
+        )
 
         partial_x = 0.0
         partial_y = 0.0
@@ -177,42 +185,54 @@ class GridInterpolator:
         ds, dt, dr = s - iu, t - iv, r - iw
 
         # 3rd order spline(default)
-        w_x = [
-            1.0 / 6.0 * (2.0 - ds) ** 3,
-            2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
-            2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
-            1.0 / 6.0 * (ds - 1.0) ** 3,
-        ]
-        w_y = [
-            1.0 / 6.0 * (2.0 - dt) ** 3,
-            2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
-            2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
-            1.0 / 6.0 * (dt - 1.0) ** 3,
-        ]
-        w_z = [
-            1.0 / 6.0 * (2.0 - dr) ** 3,
-            2.0 / 3.0 - (dr - 1.0) ** 2 + 0.5 * (dr - 1.0) ** 3,
-            2.0 / 3.0 - (dr - 2.0) ** 2 - 0.5 * (dr - 2.0) ** 3,
-            1.0 / 6.0 * (dr - 1.0) ** 3,
-        ]
-        dw_x = [
-            -0.5 * (2.0 - ds) ** 2,
-            1.5 * (ds - 1.0) ** 2 - 2.0 * (ds - 1.0),
-            -1.5 * (ds - 2.0) ** 2 - 2.0 * (ds - 2.0),
-            0.5 * (ds - 1.0) ** 2,
-        ]
-        dw_y = [
-            -0.5 * (2.0 - dt) ** 2,
-            1.5 * (dt - 1.0) ** 2 - 2.0 * (dt - 1.0),
-            -1.5 * (dt - 2.0) ** 2 - 2.0 * (dt - 2.0),
-            0.5 * (dt - 1.0) ** 2,
-        ]
-        dw_z = [
-            -0.5 * (2.0 - dr) ** 2,
-            1.5 * (dr - 1.0) ** 2 - 2.0 * (dr - 1.0),
-            -1.5 * (dr - 2.0) ** 2 - 2.0 * (dr - 2.0),
-            0.5 * (dr - 1.0) ** 2,
-        ]
+        w_x = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - ds) ** 3,
+                2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+                2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+                1.0 / 6.0 * (ds - 1.0) ** 3,
+            ]
+        )
+        w_y = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - dt) ** 3,
+                2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+                2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+                1.0 / 6.0 * (dt - 1.0) ** 3,
+            ]
+        )
+        w_z = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - dr) ** 3,
+                2.0 / 3.0 - (dr - 1.0) ** 2 + 0.5 * (dr - 1.0) ** 3,
+                2.0 / 3.0 - (dr - 2.0) ** 2 - 0.5 * (dr - 2.0) ** 3,
+                1.0 / 6.0 * (dr - 1.0) ** 3,
+            ]
+        )
+        dw_x = ti.Vector(
+            [
+                -0.5 * (2.0 - ds) ** 2,
+                1.5 * (ds - 1.0) ** 2 - 2.0 * (ds - 1.0),
+                -1.5 * (ds - 2.0) ** 2 - 2.0 * (ds - 2.0),
+                0.5 * (ds - 1.0) ** 2,
+            ]
+        )
+        dw_y = ti.Vector(
+            [
+                -0.5 * (2.0 - dt) ** 2,
+                1.5 * (dt - 1.0) ** 2 - 2.0 * (dt - 1.0),
+                -1.5 * (dt - 2.0) ** 2 - 2.0 * (dt - 2.0),
+                0.5 * (dt - 1.0) ** 2,
+            ]
+        )
+        dw_z = ti.Vector(
+            [
+                -0.5 * (2.0 - dr) ** 2,
+                1.5 * (dr - 1.0) ** 2 - 2.0 * (dr - 1.0),
+                -1.5 * (dr - 2.0) ** 2 - 2.0 * (dr - 2.0),
+                0.5 * (dr - 1.0) ** 2,
+            ]
+        )
 
         partial_x = 0.0
         partial_y = 0.0
@@ -220,7 +240,7 @@ class GridInterpolator:
         interped = 0.0
 
         # loop over 16 indices
-        for i in ti.static(range(self.shape_min, self.shape_max)):
+        for i in range(self.shape_min, self.shape_max):
             for j in ti.static(range(self.shape_min, self.shape_max)):
                 for k in ti.static(range(self.shape_min, self.shape_max)):
                     value = sample3D_with_time(vf, iu + i, iv + j, iw + k, time_step) * sample3D(alpha, iu + i, iv + j, iw + k)
@@ -250,18 +270,22 @@ class GridInterpolator:
         iu, iv = ti.floor(u - 1.0), ti.floor(v - 1.0)
         ds, dt = u - iu, v - iv
 
-        w_x = [
-            1.0 / 6.0 * (2.0 - ds) ** 3,
-            2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
-            2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
-            1.0 / 6.0 * (ds - 1.0) ** 3,
-        ]
-        w_y = [
-            1.0 / 6.0 * (2.0 - dt) ** 3,
-            2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
-            2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
-            1.0 / 6.0 * (dt - 1.0) ** 3,
-        ]
+        w_x = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - ds) ** 3,
+                2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+                2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+                1.0 / 6.0 * (ds - 1.0) ** 3,
+            ]
+        )
+        w_y = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - dt) ** 3,
+                2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+                2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+                1.0 / 6.0 * (dt - 1.0) ** 3,
+            ]
+        )
 
         # loop over 16 indices
         for i in ti.static(range(self.shape_min, self.shape_max)):
@@ -298,27 +322,33 @@ class GridInterpolator:
         iu, iv, iw = ti.floor(u - 1.0), ti.floor(v - 1.0), ti.floor(w - 1.0)
         ds, dt, dr = u - iu, v - iv, w - iw
 
-        w_x = [
-            1.0 / 6.0 * (2.0 - ds) ** 3,
-            2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
-            2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
-            1.0 / 6.0 * (ds - 1.0) ** 3,
-        ]
-        w_y = [
-            1.0 / 6.0 * (2.0 - dt) ** 3,
-            2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
-            2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
-            1.0 / 6.0 * (dt - 1.0) ** 3,
-        ]
-        w_z = [
-            1.0 / 6.0 * (2.0 - dr) ** 3,
-            2.0 / 3.0 - (dr - 1.0) ** 2 + 0.5 * (dr - 1.0) ** 3,
-            2.0 / 3.0 - (dr - 2.0) ** 2 - 0.5 * (dr - 2.0) ** 3,
-            1.0 / 6.0 * (dr - 1.0) ** 3,
-        ]
+        w_x = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - ds) ** 3,
+                2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+                2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+                1.0 / 6.0 * (ds - 1.0) ** 3,
+            ]
+        )
+        w_y = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - dt) ** 3,
+                2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+                2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+                1.0 / 6.0 * (dt - 1.0) ** 3,
+            ]
+        )
+        w_z = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - dr) ** 3,
+                2.0 / 3.0 - (dr - 1.0) ** 2 + 0.5 * (dr - 1.0) ** 3,
+                2.0 / 3.0 - (dr - 2.0) ** 2 - 0.5 * (dr - 2.0) ** 3,
+                1.0 / 6.0 * (dr - 1.0) ** 3,
+            ]
+        )
 
         # loop over 16 indices
-        for i in ti.static(range(self.shape_min, self.shape_max)):
+        for i in range(self.shape_min, self.shape_max):
             for j in ti.static(range(self.shape_min, self.shape_max)):
                 for k in ti.static(range(self.shape_min, self.shape_max)):
                     ii, jj, kk = int(iu + i + eps), int(iv + j + eps), int(iw + k + eps)
@@ -341,9 +371,9 @@ class GridInterpolator:
 
     @ti.func
     def interp_u_MAC_grad3D(self, u_x, u_y, u_z, p, time_step):
-        u_x_p, grad_u_x_p = self.interp_macu_2_grad(u_x, self.mac_alpha[0].data[0], p, time_step, BL_x=0.0, BL_y=0.5, BL_z=0.5)
-        u_y_p, grad_u_y_p = self.interp_macu_2_grad(u_y, self.mac_alpha[0].data[1], p, time_step, BL_x=0.5, BL_y=0.0, BL_z=0.5)
-        u_z_p, grad_u_z_p = self.interp_macu_2_grad(u_z, self.mac_alpha[0].data[2], p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0)
+        u_x_p, grad_u_x_p = self.interp_macu_2_grad3D(u_x, self.mac_alpha[0].data[0], p, time_step, BL_x=0.0, BL_y=0.5, BL_z=0.5)
+        u_y_p, grad_u_y_p = self.interp_macu_2_grad3D(u_y, self.mac_alpha[0].data[1], p, time_step, BL_x=0.5, BL_y=0.0, BL_z=0.5)
+        u_z_p, grad_u_z_p = self.interp_macu_2_grad3D(u_z, self.mac_alpha[0].data[2], p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0)
         return ti.Vector([u_x_p, u_y_p, u_z_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p, grad_u_z_p])
 
     def __init__(self, dim, dx, mac_alpha, use_APIC=True):
