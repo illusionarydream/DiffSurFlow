@@ -145,7 +145,7 @@ class GridInterpolator:
         # loop over 16 indices
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
-                value = sample_with_time(vf, iu + i, iv + j, time_step) * sample(alpha, iu + i, iv + j)
+                value = sample2D_with_time(vf, iu + i, iv + j, time_step) * sample2D(alpha, iu + i, iv + j)
                 partial_x += inv_dx * value * dw_x[i] * w_y[j]
                 partial_y += inv_dx * value * w_x[i] * dw_y[j]
                 interped += value * w_x[i] * w_y[j]

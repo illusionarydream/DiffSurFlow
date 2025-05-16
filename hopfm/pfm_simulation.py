@@ -11,7 +11,6 @@ from mgpcg import *
 from io_utils import *
 
 from intp import GridInterpolator
-from tensor import *
 from mac_field import MacField
 from write_vtk import write_particle_vtk, write_grid_vtk, write_mac_grid_vtk
 
@@ -26,6 +25,11 @@ class Simulator:
         # Load all config values automatically
         for key, value in config.items():
             setattr(self, key, value)
+
+        # Utility variables setup based on dimensions
+        global utils_dim
+        utils_dim = self.dim
+        print(f"utils_dim: {utils_dim}")
 
         # Interval steps between two checkpoints
         self.long_steps = int(np.sqrt(self.total_steps) / (3 * self.reinit_every)) + 1
@@ -104,12 +108,12 @@ class Simulator:
         self.pfm_dyn.level_set.init_levelset(self.pfm_dyn.pfm_grid.mac_bc)
 
         # * Initialize the grid phase
-        self.pfm_dyn.utils.split_central_vector_with_time(
+        split_central_vector_with_time(
             central=self.pfm_dyn.grid_init_u,
             mac_u=self.pfm_dyn.pfm_grid.mac_u,
             t=0,
         )
-        self.pfm_dyn.utils.copy_mac_with_time(self.pfm_dyn.pfm_grid.mac_u, self.pfm_dyn.pfm_grid.mac_umidprime, 0, 0)
+        copy_mac_with_time(self.pfm_dyn.pfm_grid.mac_u, self.pfm_dyn.pfm_grid.mac_umidprime, 0, 0)
         self.pfm_dyn.solver.Poisson(
             mac_u=self.pfm_dyn.pfm_grid.mac_umidprime,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
@@ -119,7 +123,7 @@ class Simulator:
         # * Initialize particles phase
         # init x_c, x0
         self.pfm_dyn.init_particles_pos_uniform(self.pfm_dyn.pfm_particle.x_c, tU=0)
-        self.pfm_dyn.utils.copy_particles_with_time(self.pfm_dyn.pfm_particle.x_c, self.pfm_dyn.pfm_particle.x0, 0, 0)
+        copy_particles_with_time(self.pfm_dyn.pfm_particle.x_c, self.pfm_dyn.pfm_particle.x0, 0, 0)
         # init T_bc0
         self.pfm_dyn.pfm_particle.T_bc0.fill(ti.Matrix.diag(self.dim, 1))
         # init grad_m_b
@@ -159,12 +163,12 @@ class Simulator:
         if self.backward_verbose:
             print("[Backprop] Running initialization")
         # recover temporary variables
-        self.pfm_dyn.utils.split_central_vector_with_time(
+        split_central_vector_with_time(
             self.pfm_dyn.grid_init_u,
             self.pfm_dyn.pfm_grid.mac_u,
             t=0,
         )
-        self.pfm_dyn.utils.copy_mac_with_time(self.pfm_dyn.pfm_grid.mac_u, self.pfm_dyn.pfm_grid.mac_umidprime, 0, 0)
+        copy_mac_with_time(self.pfm_dyn.pfm_grid.mac_u, self.pfm_dyn.pfm_grid.mac_umidprime, 0, 0)
         self.pfm_dyn.solver.Poisson(
             self.pfm_dyn.pfm_grid.mac_umidprime,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
@@ -202,7 +206,7 @@ class Simulator:
     def visualize_forward(self, frame_idx: int, iU: int):
         # for visualization
         # * output the energy of the frame
-        self.pfm_dyn.utils.get_central_vector_with_time(
+        get_central_vector_with_time(
             self.pfm_dyn.pfm_grid.mac_umidprime,
             self.pfm_dyn.grid_u,
             iU,

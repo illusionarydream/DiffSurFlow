@@ -1,14 +1,10 @@
 import taichi as ti
 
-# import taichi_glsl as ts
-
 import level_set_utils
 from mac_field import MacField
 from controller import Polar_Controller
 
-# from utils import *
 from write_vtk import write_grid_vtk, write_mac_grid_vtk
-from priority_queue import PriorityQueue
 from functools import reduce
 import numpy as np
 import math
@@ -981,7 +977,7 @@ class LevelSet:
             self.phiNegative[I] = self.phi[I]
         for p in range(total_particles[None]):
             _sign = ti.math.sign(particle_phi[p])
-            tphi = level_set_utils.sample(self.phi, particle_x[p] - 0.5)
+            tphi = level_set_utils.sample2D(self.phi, particle_x[p] - 0.5)
             radius = particle_radius[p]
             if _sign * tphi < 0 and ti.abs(tphi) > radius:
                 I = (particle_x[p] / self.dx).cast(int)
@@ -1169,7 +1165,7 @@ class FastMarchingLevelSet(LevelSet):
     ):
         for p in range(total_particles[None]):
             _sign = ti.math.sign(particle_phi[p])
-            radius = _sign * level_set_utils.sample(self.phi, particle_x[p] - 0.5)
+            radius = _sign * level_set_utils.sample2D(self.phi, particle_x[p] - 0.5)
             particle_radius[p] = max(0.1 * self.dx, min(radius, 0.5 * self.dx))
 
     def build_from_markers(self, markers, total_mk):

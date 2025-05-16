@@ -1,8 +1,6 @@
 import taichi as ti
 import numpy as np
 
-from tensor import *
-
 
 @ti.data_oriented
 class PfmParticle:

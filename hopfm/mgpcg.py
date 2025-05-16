@@ -109,13 +109,13 @@ class MGPCG:
         ret = ti.cast(0.0, self.real)
         i, j = I[0], I[1]
         if self.mac_types[l].data[0][i, j] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[0][i, j] * sample(x, i - 1, j)
+            ret += self.mac_alpha[l].data[0][i, j] * sample2D(x, i - 1, j)
         if self.mac_types[l].data[0][i + 1, j] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[0][i + 1, j] * sample(x, i + 1, j)
+            ret += self.mac_alpha[l].data[0][i + 1, j] * sample2D(x, i + 1, j)
         if self.mac_types[l].data[1][i, j] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[1][i, j] * sample(x, i, j - 1)
+            ret += self.mac_alpha[l].data[1][i, j] * sample2D(x, i, j - 1)
         if self.mac_types[l].data[1][i, j + 1] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[1][i, j + 1] * sample(x, i, j + 1)
+            ret += self.mac_alpha[l].data[1][i, j + 1] * sample2D(x, i, j + 1)
         return ret
 
     @ti.func
@@ -467,8 +467,8 @@ class MGPCG_2(MGPCG):
 
         u_dim, v_dim = self.p.shape
         for i, j in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2]):
-            pr = sample(self.p, i, j)
-            pl = sample(self.p, i - 1, j)
+            pr = sample2D(self.p, i, j)
+            pl = sample2D(self.p, i - 1, j)
 
             # boundary conditions: FLUID-AIR
             if i - 1 < 0 and self.mac_types[0].data[0][i, j] == level_set_utils.AIR:
@@ -482,8 +482,8 @@ class MGPCG_2(MGPCG):
                 pressure_x[t, i, j] = pr - pl
 
         for i, j in ti.ndrange(u_vertical.shape[1], u_vertical.shape[2]):
-            pt = sample(self.p, i, j)
-            pb = sample(self.p, i, j - 1)
+            pt = sample2D(self.p, i, j)
+            pb = sample2D(self.p, i, j - 1)
 
             # boundary conditions: FLUID-AIR
             if j - 1 < 0 and self.mac_types[0].data[1][i, j] == level_set_utils.AIR:
@@ -619,8 +619,8 @@ class MGPCG_2_grad(MGPCG):
         """
         u_dim, v_dim = self.p.shape
         for i, j in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2]):
-            yr = sample(self.y, i, j)
-            yl = sample(self.y, i - 1, j)
+            yr = sample2D(self.y, i, j)
+            yl = sample2D(self.y, i - 1, j)
 
             # boundary conditions: FLUID-AIR
             if i - 1 < 0 and self.mac_types[0].data[0][i, j] == level_set_utils.AIR:
@@ -635,8 +635,8 @@ class MGPCG_2_grad(MGPCG):
                 self.mac_alpha[0].data[0].grad[i, j] += (u_x[t, i, j] - self.mac_usolid.data[0][i, j] - pressure_x[t, i, j]) * (yl - yr)
 
         for i, j in ti.ndrange(u_vertical.shape[1], u_vertical.shape[2]):
-            yt = sample(self.y, i, j)
-            yb = sample(self.y, i, j - 1)
+            yt = sample2D(self.y, i, j)
+            yb = sample2D(self.y, i, j - 1)
 
             # boundary conditions: FLUID-AIR
             if j - 1 < 0 and self.mac_types[0].data[1][i, j] == level_set_utils.AIR:

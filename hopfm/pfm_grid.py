@@ -3,7 +3,6 @@ import numpy as np
 
 from mac_field import MacField
 from mac_boundary import MacBC
-from tensor import *
 
 
 @ti.data_oriented

@@ -1,0 +1,8 @@
+U_loss: 0.6002     | param_loss: 0.0000     | total_loss: 0.6002    
+U_loss: 0.5391     | param_loss: 0.0000     | total_loss: 0.5391    
+U_loss: 0.5304     | param_loss: 0.0000     | total_loss: 0.5304    
+U_loss: 0.5129     | param_loss: 0.0000     | total_loss: 0.5129    
+U_loss: 0.4813     | param_loss: 0.0000     | total_loss: 0.4813    
+U_loss: 0.4775     | param_loss: 0.0000     | total_loss: 0.4775    
+U_loss: 0.4761     | param_loss: 0.0000     | total_loss: 0.4761    
+U_loss: 0.4764     | param_loss: 0.0000     | total_loss: 0.4764    

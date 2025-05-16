@@ -22,9 +22,6 @@ class PfmDynamics:
         for key, value in config.items():
             setattr(self, key, value)
 
-        # * Initialize the utilities
-        self.utils = Utils(dim=self.dim)
-
         # * Initialize the grid
         # Create grid
         self.pfm_grid = PfmGrid(
@@ -1764,41 +1761,39 @@ class PfmDynamics:
         1. save m_ckpt, x_ckpt.
         2. reset all variables.
         """
-        self.utils.copy_particles_with_time(self.pfm_particle.m_a, self.pfm_particle.m_ckpt, tL, tC)
-        self.utils.copy_particles_with_time(self.pfm_particle.grad_m_b, self.pfm_particle.grad_m_ckpt, tS, tC)
-        self.utils.copy_particles_with_time(self.pfm_particle.x_c, self.pfm_particle.x_ckpt, tU, tC)
+        copy_particles_with_time(self.pfm_particle.m_a, self.pfm_particle.m_ckpt, tL, tC)
+        copy_particles_with_time(self.pfm_particle.grad_m_b, self.pfm_particle.grad_m_ckpt, tS, tC)
+        copy_particles_with_time(self.pfm_particle.x_c, self.pfm_particle.x_ckpt, tU, tC)
 
         # Particle phase: T_ac, T_ab, T_bc
-        self.utils.fill_particles_with_time(self.pfm_particle.T_ac, ti.Matrix.diag(self.dim, 1), 0)
-        self.utils.fill_particles_with_time(self.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), 0)
-        self.utils.fill_particles_with_time(self.pfm_particle.T_bc, ti.Matrix.diag(self.dim, 1), 0)
+        fill_particles_with_time(self.pfm_particle.T_ac, ti.Matrix.diag(self.dim, 1), 0)
+        fill_particles_with_time(self.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), 0)
+        fill_particles_with_time(self.pfm_particle.T_bc, ti.Matrix.diag(self.dim, 1), 0)
 
         # m_a, grad_m_b, x_c
-        self.utils.copy_particles_with_time(self.pfm_particle.m_ckpt, self.pfm_particle.m_a, tC, 0)
-        self.utils.copy_particles_with_time(self.pfm_particle.grad_m_ckpt, self.pfm_particle.grad_m_b, tC, 0)
-        self.utils.copy_particles_with_time(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, 0)
+        copy_particles_with_time(self.pfm_particle.m_ckpt, self.pfm_particle.m_a, tC, 0)
+        copy_particles_with_time(self.pfm_particle.grad_m_ckpt, self.pfm_particle.grad_m_b, tC, 0)
+        copy_particles_with_time(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, 0)
 
         # Grid phase: mac_p2g_weight, mac_u
-        self.utils.fill_mac(self.pfm_grid.mac_p2g_weight, 0.0)
-        self.utils.fill_mac(self.pfm_grid.mac_u, 0.0)
+        fill_mac(self.pfm_grid.mac_p2g_weight, 0.0)
+        fill_mac(self.pfm_grid.mac_u, 0.0)
 
     # * MAIN FUNCTION: Load Checkpoint
     def load_checkpoint(self, tC: int, tU: int, tL: int, tS: int):
         # Particle phase: T_ac, T_ab, T_bc
-        fill_with_time2D(self.pfm_particle.T_ac, ti.Matrix.diag(self.dim, 1), 0)
-        fill_with_time2D(self.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), 0)
-        fill_with_time2D(self.pfm_particle.T_bc, ti.Matrix.diag(self.dim, 1), 0)
+        fill_particles_with_time(self.pfm_particle.T_ac, ti.Matrix.diag(self.dim, 1), 0)
+        fill_particles_with_time(self.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), 0)
+        fill_particles_with_time(self.pfm_particle.T_bc, ti.Matrix.diag(self.dim, 1), 0)
 
         # m_a, grad_m_b, x_c
-        copy1D_with_time(self.pfm_particle.m_ckpt, self.pfm_particle.m_a, tC, 0)
-        copy1D_with_time(self.pfm_particle.grad_m_ckpt, self.pfm_particle.grad_m_b, tC, 0)
-        copy1D_with_time(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, 0)
+        copy_particles_with_time(self.pfm_particle.m_ckpt, self.pfm_particle.m_a, tC, 0)
+        copy_particles_with_time(self.pfm_particle.grad_m_ckpt, self.pfm_particle.grad_m_b, tC, 0)
+        copy_particles_with_time(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, 0)
 
         # Grid phase: mac_p2g_weight, mac_u
-        self.pfm_grid.mac_p2g_weight.data[0].fill(0.0)
-        self.pfm_grid.mac_p2g_weight.data[1].fill(0.0)
-        self.pfm_grid.mac_u.data[0].fill(0.0)
-        self.pfm_grid.mac_u.data[1].fill(0.0)
+        fill_mac(self.pfm_grid.mac_p2g_weight, 0.0)
+        fill_mac(self.pfm_grid.mac_u, 0.0)
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map(self, tU: int, tS: int):
@@ -1817,7 +1812,7 @@ class PfmDynamics:
             t_in=tU,
         )
         # T_ab=T_ac
-        self.utils.copy_particles_with_time(self.pfm_particle.T_ac, self.pfm_particle.T_ab, tU, tS + 1)
+        copy_particles_with_time(self.pfm_particle.T_ac, self.pfm_particle.T_ab, tU, tS + 1)
 
     # * MAIN FUNCTION: Reinitalization of the long map
     def reinit_long_map(self, tU: int, tL: int, tS: int):
@@ -1846,7 +1841,7 @@ class PfmDynamics:
             t_in=0,  # for x0
         )
         # T_ab=I
-        self.utils.fill_particles_with_time(self.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), tS + 1)
+        fill_particles_with_time(self.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), tS + 1)
 
     # * MAIN FUNCTION: Advection -> P2G -> Poisson -> G2P
     def advection(self, dt: float, tU: int, Lflag: bool, Sflag: bool):
@@ -1879,7 +1874,7 @@ class PfmDynamics:
                 tU=tU,
             )
             # mac_umid* <- mac_umid
-            self.utils.copy_mac_with_time(self.pfm_grid.mac_umid, self.pfm_grid.mac_umidprime, tU, tU)
+            copy_mac_with_time(self.pfm_grid.mac_umid, self.pfm_grid.mac_umidprime, tU, tU)
             self.solver.Poisson(
                 self.pfm_grid.mac_umidprime,
                 pressure=self.pfm_grid.mac_pmid,
@@ -1952,7 +1947,7 @@ class PfmDynamics:
         )
 
         # Poisson
-        self.utils.copy_mac_with_time(self.pfm_grid.mac_u, self.pfm_grid.mac_uprime, tU, tU)
+        copy_mac_with_time(self.pfm_grid.mac_u, self.pfm_grid.mac_uprime, tU, tU)
         self.solver.Poisson(
             self.pfm_grid.mac_uprime,
             pressure=self.pfm_grid.mac_p,
@@ -1973,12 +1968,12 @@ class PfmDynamics:
 
     def clear_temporary_grad(self):
         # Grid phase
-        self.utils.fill_mac__grad(self.pfm_grid.mac_u, 0.0)
-        self.utils.fill_mac__grad(self.pfm_grid.mac_umid, 0.0)
-        self.utils.fill_mac__grad(self.pfm_grid.mac_uprime, 0.0)
-        self.utils.fill_mac__grad(self.pfm_grid.mac_umidprime, 0.0)
-        self.utils.fill_mac__grad(self.pfm_grid.mac_T, 0.0)
-        self.utils.fill_mac__grad(self.pfm_grid.mac_psi, 0.0)
+        fill_mac__grad(self.pfm_grid.mac_u, 0.0)
+        fill_mac__grad(self.pfm_grid.mac_umid, 0.0)
+        fill_mac__grad(self.pfm_grid.mac_uprime, 0.0)
+        fill_mac__grad(self.pfm_grid.mac_umidprime, 0.0)
+        fill_mac__grad(self.pfm_grid.mac_T, 0.0)
+        fill_mac__grad(self.pfm_grid.mac_psi, 0.0)
 
         # Particle phase
         self.pfm_particle.x_c.grad.fill(0)
@@ -2008,23 +2003,23 @@ class PfmDynamics:
         Gradient from the checkpoint to the current time step.
         """
         # m_a, grad_m_b, x_c
-        self.utils.copy_particles_with_time.grad(self.pfm_particle.m_a, self.pfm_particle.m_ckpt, tL, tC)
-        self.utils.copy_particles_with_time.grad(self.pfm_particle.grad_m_b, self.pfm_particle.grad_m_ckpt, tS, tC)
-        self.utils.copy_particles_with_time.grad(self.pfm_particle.x_c, self.pfm_particle.x_ckpt, tU, tC)
+        copy_particles_with_time.grad(self.pfm_particle.m_a, self.pfm_particle.m_ckpt, tL, tC)
+        copy_particles_with_time.grad(self.pfm_particle.grad_m_b, self.pfm_particle.grad_m_ckpt, tS, tC)
+        copy_particles_with_time.grad(self.pfm_particle.x_c, self.pfm_particle.x_ckpt, tU, tC)
 
     def load_checkpoint_grad(self, tC: int, tU: int, tL: int, tS: int):
         """
         Gradient from the current time step to the checkpoint.
         """
         # m_a, grad_m_b, x_c
-        self.utils.copy_particles_with_time.grad(self.pfm_particle.m_ckpt, self.pfm_particle.m_a, tC, 0)
-        self.utils.copy_particles_with_time.grad(self.pfm_particle.grad_m_ckpt, self.pfm_particle.grad_m_b, tC, 0)
-        self.utils.copy_particles_with_time.grad(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, 0)
+        copy_particles_with_time.grad(self.pfm_particle.m_ckpt, self.pfm_particle.m_a, tC, 0)
+        copy_particles_with_time.grad(self.pfm_particle.grad_m_ckpt, self.pfm_particle.grad_m_b, tC, 0)
+        copy_particles_with_time.grad(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, 0)
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map_grad(self, tU: int, tS: int):
         # T_ab=T_ac
-        self.utils.copy_particles_with_time.grad(self.pfm_particle.T_ac, self.pfm_particle.T_ab, tU, tS + 1)
+        copy_particles_with_time.grad(self.pfm_particle.T_ac, self.pfm_particle.T_ab, tU, tS + 1)
         # pfm eq19: u -> grad_m
         self.init_particles_imp_grad__grad(
             self.pfm_particle.x_c,
@@ -2038,7 +2033,7 @@ class PfmDynamics:
     # * MAIN FUNCTION: Reinitalization of the long map
     def reinit_long_map_grad(self, tU: int, tL: int, tS: int):
         # T_ab=I
-        self.utils.fill_particles_with_time.grad(self.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), tS + 1)
+        fill_particles_with_time.grad(self.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), tS + 1)
         # grad_m_b=Interp(x0, mac_u)
         self.init_particles_imp_grad__grad(
             self.pfm_particle.x0,

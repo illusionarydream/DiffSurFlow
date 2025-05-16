@@ -166,7 +166,7 @@ class ParticleLevelSetDynamics:
                 for offset in ti.static(ti.grouped(ti.ndrange(*((0, param.particles_per_cell_axis),) * self.dim))):
                     num = ti.atomic_add(self.pls_particle.cur_num[None], 1)
                     self.pls_particle.x[num] = (I + (offset / param.particles_per_cell_axis)) * self.dx
-                    self.pls_particle.phi[num] = level_set_utils.sample(self.level_set.phi, self.pls_particle.x[num] / self.dx - 0.5)
+                    self.pls_particle.phi[num] = level_set_utils.sample2D(self.level_set.phi, self.pls_particle.x[num] / self.dx - 0.5)
 
                     grad_phi, hessian_phi = self.grid_intp.interp_u_MAC_grad(
                         self.mac_grid_grad_phi.data[0], self.mac_grid_grad_phi.data[1], self.pls_particle.x[num], self.dx
@@ -207,7 +207,7 @@ class ParticleLevelSetDynamics:
         midpos = pos - u1 * (0.5 * dt)
         u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(self.mac_grid_u.data[0], self.mac_grid_u.data[1], midpos, self.dx)
         p0 = pos - u2 * dt
-        dst[I] = level_set_utils.sample(src, p0 / self.dx - offset)
+        dst[I] = level_set_utils.sample2D(src, p0 / self.dx - offset)
         # dst[I] = utils.hermite_interp(src, grad_phi, grad_grad_phi, p0 / self.dx - offset)
 
     @ti.kernel
@@ -343,10 +343,10 @@ class ParticleLevelSetDynamics:
                     for k2 in ti.static(range(self.dim)):
                         unit1 = ti.Vector.unit(self.dim, k1)
                         unit2 = ti.Vector.unit(self.dim, k2)
-                        v00 = level_set_utils.sample(self.mac_grid_u.data[d], I - unit1 * 0.5 - unit2 * 0.5)
-                        v10 = level_set_utils.sample(self.mac_grid_u.data[d], I + unit1 * 0.5 - unit2 * 0.5)
-                        v01 = level_set_utils.sample(self.mac_grid_u.data[d], I - unit1 * 0.5 + unit2 * 0.5)
-                        v11 = level_set_utils.sample(self.mac_grid_u.data[d], I + unit1 * 0.5 + unit2 * 0.5)
+                        v00 = level_set_utils.sample2D(self.mac_grid_u.data[d], I - unit1 * 0.5 - unit2 * 0.5)
+                        v10 = level_set_utils.sample2D(self.mac_grid_u.data[d], I + unit1 * 0.5 - unit2 * 0.5)
+                        v01 = level_set_utils.sample2D(self.mac_grid_u.data[d], I - unit1 * 0.5 + unit2 * 0.5)
+                        v11 = level_set_utils.sample2D(self.mac_grid_u.data[d], I + unit1 * 0.5 + unit2 * 0.5)
 
                         D2[k1, k2] = (v11 + v00 - v10 - v01) / (self.dx**2)
                 self.mac_grid_hessian_u.data[d][I] = D2
@@ -827,8 +827,8 @@ class ParticleLevelSetDynamics:
     #         for d in ti.static(range(self.dim)):
     #             unit = ti.Vector.unit(self.dim, d)
     #             n[d] = \
-    #                     (level_set_utils.sample(self.level_set.phi, I + unit * 0.5) - \
-    #                     level_set_utils.sample(self.level_set.phi, I - unit * 0.5)) / self.dx
+    #                     (level_set_utils.sample2D(self.level_set.phi, I + unit * 0.5) - \
+    #                     level_set_utils.sample2D(self.level_set.phi, I - unit * 0.5)) / self.dx
     #         norm = n.norm()
     #         if norm > 0:
     #             n /= norm # conditional normalize for numerical safety
@@ -841,10 +841,10 @@ class ParticleLevelSetDynamics:
     #                 for k2 in ti.static(range(self.dim)):
     #                     unit1 = ti.Vector.unit(self.dim, k1)
     #                     unit2 = ti.Vector.unit(self.dim, k2)
-    #                     v00 = level_set_utils.sample(self.mac_grid_u.data[d], I + 0.5 - offset - unit1 * 1.0 - unit2 * 1.0)
-    #                     v10 = level_set_utils.sample(self.mac_grid_u.data[d], I + 0.5 - offset + unit1 * 1.0 - unit2 * 1.0)
-    #                     v01 = level_set_utils.sample(self.mac_grid_u.data[d], I + 0.5 - offset - unit1 * 1.0 + unit2 * 1.0)
-    #                     v11 = level_set_utils.sample(self.mac_grid_u.data[d], I + 0.5 - offset + unit1 * 1.0 + unit2 * 1.0)
+    #                     v00 = level_set_utils.sample2D(self.mac_grid_u.data[d], I + 0.5 - offset - unit1 * 1.0 - unit2 * 1.0)
+    #                     v10 = level_set_utils.sample2D(self.mac_grid_u.data[d], I + 0.5 - offset + unit1 * 1.0 - unit2 * 1.0)
+    #                     v01 = level_set_utils.sample2D(self.mac_grid_u.data[d], I + 0.5 - offset - unit1 * 1.0 + unit2 * 1.0)
+    #                     v11 = level_set_utils.sample2D(self.mac_grid_u.data[d], I + 0.5 - offset + unit1 * 1.0 + unit2 * 1.0)
 
     #                     D2[k1, k2] = (v11 + v00 - v10 - v01) / (4*self.dx ** 2)
 

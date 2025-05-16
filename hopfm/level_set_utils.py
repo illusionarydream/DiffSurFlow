@@ -102,7 +102,7 @@ def clamp(x, a, b):
 
 
 @ti.func
-def sample(data, pos):
+def sample2D(data, pos):
     tot = data.shape
     # static unfold for efficiency
     if ti.static(len(data.shape) == 2):
