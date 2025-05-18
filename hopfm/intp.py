@@ -240,7 +240,7 @@ class GridInterpolator:
         interped = 0.0
 
         # loop over 16 indices
-        for i in range(self.shape_min, self.shape_max):
+        for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
                 for k in ti.static(range(self.shape_min, self.shape_max)):
                     value = sample3D_with_time(vf, iu + i, iv + j, iw + k, time_step) * sample3D(alpha, iu + i, iv + j, iw + k)
@@ -348,7 +348,7 @@ class GridInterpolator:
         )
 
         # loop over 16 indices
-        for i in range(self.shape_min, self.shape_max):
+        for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
                 for k in ti.static(range(self.shape_min, self.shape_max)):
                     ii, jj, kk = int(iu + i + eps), int(iv + j + eps), int(iw + k + eps)
@@ -387,9 +387,9 @@ class GridInterpolator:
 
         print("intp", self.dim, self.shape_min, self.shape_max, self.intp_order)
 
-        if dim == 2:
+        if ti.static(self.dim == 2):
             self.interp_u_MAC_grad = self.interp_u_MAC_grad2D
             self.interp_P2G = self.interp_P2G2D
-        elif dim == 3:
+        elif ti.static(self.dim == 3):
             self.interp_u_MAC_grad = self.interp_u_MAC_grad3D
             self.interp_P2G = self.interp_P2G3D

@@ -7,7 +7,7 @@ import level_set_utils
 
 @ti.data_oriented
 class LossFunc:
-    def __init__(self, dim=2):
+    def __init__(self, dim):
         self.dim = dim
         self.loss = ti.field(float, shape=(), needs_grad=True)
 
