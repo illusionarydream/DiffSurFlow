@@ -7,8 +7,8 @@ config = {
     "exp_name": exp_name,
     #
     # Simulation Hyperparameters
-    "dim": 2,
-    "res": [128, 128],
+    "dim": 3,
+    "res": [64, 64, 64],
     "total_steps": 11,
     "reinit_every": 6,
     "reinit_every_grad_m": 3,

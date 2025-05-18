@@ -146,3 +146,33 @@ with ti.ad.Tape(loss):
         uy,
         0.01,
     )
+
+    RK4_grid2D(
+        psi0,
+        T0,
+        psi1,
+        T1,
+        ux,
+        uy,
+        0.01,
+    )
+
+    RK4_grid2D(
+        psi0,
+        T0,
+        psi1,
+        T1,
+        ux,
+        uy,
+        0.01,
+    )
+
+    RK4_grid2D(
+        psi0,
+        T0,
+        psi1,
+        T1,
+        ux,
+        uy,
+        0.01,
+    )

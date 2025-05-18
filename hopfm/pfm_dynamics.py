@@ -734,6 +734,7 @@ class PfmDynamics:
                 tU,
             )
             dTdt4 = T3 @ grad_u_at_psi
+
             # final advance
             if advect_psi:
                 psi[tU + 1, i] = psi[tU, i] + dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
@@ -843,27 +844,27 @@ class PfmDynamics:
         advect_psi: int,
         tU: int,
     ):
-        # if ti.static(self.dim) == 2:
-        #     self.RK4_particle2D.grad(
-        #         particles_pos,
-        #         particles_T,
-        #         mac_u.data[0],
-        #         mac_u.data[1],
-        #         dt,
-        #         advect_psi,
-        #         tU,
-        #     )
-        # elif ti.static(self.dim) == 3:
-        self.RK4_particle3D.grad(
-            particles_pos,
-            particles_T,
-            mac_u.data[0],
-            mac_u.data[1],
-            mac_u.data[2],
-            dt,
-            advect_psi,
-            tU,
-        )
+        if ti.static(self.dim) == 2:
+            self.RK4_particle2D.grad(
+                particles_pos,
+                particles_T,
+                mac_u.data[0],
+                mac_u.data[1],
+                dt,
+                advect_psi,
+                tU,
+            )
+        elif ti.static(self.dim) == 3:
+            self.RK4_particle3D.grad(
+                particles_pos,
+                particles_T,
+                mac_u.data[0],
+                mac_u.data[1],
+                mac_u.data[2],
+                dt,
+                advect_psi,
+                tU,
+            )
 
     # RK4 particle position and deformation map for long reinit
     @ti.kernel
