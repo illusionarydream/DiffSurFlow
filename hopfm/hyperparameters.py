@@ -10,8 +10,8 @@ config = {
     "dim": 2,
     "res": [128, 128],
     "total_steps": 11,
-    "reinit_every": 6,
-    "reinit_every_grad_m": 3,
+    "reinit_every": 10,
+    "reinit_every_grad_m": 10,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,
@@ -39,8 +39,8 @@ config = {
     # "visualize_dt": 0.1,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": False,
-    "N_iters": 1,
+    "use_gradient_descent": True,
+    "N_iters": 2,
     "learning_rate": 1e-1,
     "use_intermediate_loss": True,
     "intermediate_loss_start": 0,

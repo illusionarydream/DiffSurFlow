@@ -11,7 +11,7 @@ ti.init(
     arch=ti.gpu,
     device_memory_GB=12,
     debug=False,
-    kernel_profiler=True,
+    # kernel_profiler=True,
 )
 
 
@@ -43,7 +43,7 @@ def main():
     # sim.grid_search()
 
     # ? debug
-    ti.profiler.print_kernel_profiler_info("trace")
+    # ti.profiler.print_kernel_profiler_info("trace")
 
 
 if __name__ == "__main__":
