@@ -7,8 +7,8 @@ config = {
     "exp_name": exp_name,
     #
     # Simulation Hyperparameters
-    "dim": 3,
-    "res": [64, 64, 64],
+    "dim": 2,
+    "res": [128, 128],
     "total_steps": 11,
     "reinit_every": 6,
     "reinit_every_grad_m": 3,
@@ -39,8 +39,8 @@ config = {
     # "visualize_dt": 0.1,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": True,
-    "N_iters": 10,
+    "use_gradient_descent": False,
+    "N_iters": 1,
     "learning_rate": 1e-1,
     "use_intermediate_loss": True,
     "intermediate_loss_start": 0,

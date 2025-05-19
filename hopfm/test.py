@@ -2,7 +2,7 @@ import taichi as ti
 import numpy as np
 
 
-ti.init(arch=ti.gpu, debug=True)
+ti.init(arch=ti.gpu, debug=True, kernel_profiler=True)
 eps = 1e-6
 n = 256
 m = 4
@@ -147,32 +147,4 @@ with ti.ad.Tape(loss):
         0.01,
     )
 
-    RK4_grid2D(
-        psi0,
-        T0,
-        psi1,
-        T1,
-        ux,
-        uy,
-        0.01,
-    )
-
-    RK4_grid2D(
-        psi0,
-        T0,
-        psi1,
-        T1,
-        ux,
-        uy,
-        0.01,
-    )
-
-    RK4_grid2D(
-        psi0,
-        T0,
-        psi1,
-        T1,
-        ux,
-        uy,
-        0.01,
-    )
+    ti.profiler.print_kernel_profiler_info("trace")

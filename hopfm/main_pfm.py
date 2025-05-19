@@ -6,7 +6,13 @@ import json
 
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
-ti.init(arch=ti.gpu, device_memory_GB=22, debug=False)
+# pa
+ti.init(
+    arch=ti.gpu,
+    device_memory_GB=12,
+    debug=False,
+    kernel_profiler=True,
+)
 
 
 def build_directory(config):
@@ -35,6 +41,9 @@ def main():
     # start simulation
     sim.run()
     # sim.grid_search()
+
+    # ? debug
+    ti.profiler.print_kernel_profiler_info("trace")
 
 
 if __name__ == "__main__":

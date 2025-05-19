@@ -274,11 +274,6 @@ class GridInterpolator:
                     partial_z += inv_dx * value * w_x[i] * w_y[j] * dw_z[k]
                     interped += value * w_x[i] * w_y[j] * w_z[k]
 
-                    # partial_x += inv_dx * value * self.dN_2(i - ds) * self.N_2(j - dt) * self.N_2(k - dr)
-                    # partial_y += inv_dx * value * self.N_2(i - ds) * self.dN_2(j - dt) * self.N_2(k - dr)
-                    # partial_z += inv_dx * value * self.N_2(i - ds) * self.N_2(j - dt) * self.dN_2(k - dr)
-                    # interped += value * self.N_2(i - ds) * self.N_2(j - dt) * self.N_2(k - dr)
-
         return interped, ti.Vector([partial_x, partial_y, partial_z])
 
     @ti.func
