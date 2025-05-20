@@ -9,7 +9,7 @@ config = {
     # Simulation Hyperparameters
     "dim": 2,
     "res": [128, 128],
-    "total_steps": 11,
+    "total_steps": 101,
     "reinit_every": 10,
     "reinit_every_grad_m": 10,
     "use_midpoint_vel": True,
@@ -28,7 +28,7 @@ config = {
     #
     # Time and Visualization Settings
     "use_visualization": True,
-    "visualize_every": 20,
+    "visualize_every": 5,
     "use_save_particles": False,
     "use_save_grid": True,
     "use_save_ckpt": True,
@@ -40,13 +40,13 @@ config = {
     #
     # Backpropagation and Optimization Settings
     "use_gradient_descent": True,
-    "N_iters": 2,
-    "learning_rate": 1e-1,
+    "N_iters": 1,
+    "learning_rate": 2e-3,
     "use_intermediate_loss": True,
     "intermediate_loss_start": 0,
-    "intermediate_loss_every": 10,  # select a irregular interval
+    "intermediate_loss_every": 100,  # select a irregular interval
     "use_visualize_loss": True,
-    "use_visualize_grad": False,
+    "use_visualize_grad": True,
     "backward_verbose": False,
     #
     # Directories

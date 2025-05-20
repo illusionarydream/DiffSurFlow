@@ -317,11 +317,20 @@ class Simulator:
                         "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].grad.to_numpy()[iU],
                         "mac_umid": self.pfm_dyn.pfm_grid.mac_umid.data[d].grad.to_numpy()[iU],
                         "mac_umidprime": self.pfm_dyn.pfm_grid.mac_umidprime.data[d].grad.to_numpy()[iU],
-                        "mac_alpha": self.pfm_dyn.level_set.mac_alpha[0].data[d].grad.to_numpy()[iU],
+                        "mac_alpha": self.pfm_dyn.level_set.mac_alpha[0].data[d].grad.to_numpy(),
                     }
                     for d in range(self.dim)
                 ],
                 [self.backdir + f"/mac_grad{d}_" + str(i) for d in range(self.dim)],
+            )
+
+            write_particle_vtk(
+                self.pfm_dyn.pfm_particle.x0.to_numpy()[0],
+                {
+                    "num": self.pfm_dyn.particle_num,
+                    "x_viz": self.pfm_dyn.pfm_particle.x_viz,
+                },
+                self.backdir + "/x_viz_" + str(i),
             )
             print(f"[Grad] Output gradient of frame {i}.\n")
 
@@ -474,6 +483,7 @@ class Simulator:
 
         # the iU actually should be iU - 1.
         num_to_backprop = iU
+        # num_to_backprop = 1
         for _ in range(num_to_backprop):
             jU = (iU - 1) % self.reinit_every
             reinit_long_flag = iU % self.reinit_every == 0
@@ -502,6 +512,9 @@ class Simulator:
             # visualization
             if self.use_visualize_grad:
                 self.visualize_gradient(i + iU, iU)
+
+        # ? debug
+        compute_cosine_similarity(self.pfm_dyn.pfm_particle.m_a, self.pfm_dyn.pfm_particle.x_viz, 0, self.uniform_steps)
 
         # gradient back to the checkpoint
         self.pfm_dyn.load_checkpoint_grad(iC, iU, iL, iS)

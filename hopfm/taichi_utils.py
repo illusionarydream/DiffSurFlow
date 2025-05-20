@@ -294,7 +294,7 @@ def copy_mac_with_time(source: MacField, dest: MacField, src_step: int, dst_step
         copy2D_with_time(source.data[1], dest.data[1], src_step, dst_step)
     elif ti.static(utils_dim) == 3:
         copy3D_with_time(source.data[0], dest.data[0], src_step, dst_step)
-        copy3D_with_time(source.data[1], dest.data[1], src_step, dst_step)
+        copy3D_with_time(source.data[1], dest.data[1], src_step, self.steps_shape[0], dst_step)
         copy3D_with_time(source.data[2], dest.data[2], src_step, dst_step)
 
 
@@ -412,3 +412,28 @@ def curl__grad(vf: ti.template(), cf: ti.template(), dx: float):
         curl2D.grad(vf, cf, dx)
     elif ti.static(utils_dim) == 3:
         curl3D.grad(vf, cf, dx)
+
+
+# * Analysis functions * #
+
+
+@ti.kernel
+def compute_cosine_similarity_for_single_step(x: ti.template(), sub_x: ti.template(), similarity: ti.template(), tU: int, tL: int):
+    for i in ti.ndrange(x.shape[1]):
+        # similarity[tU] += x.grad[tL, i].dot(sub_x[tU, i]) / (x.grad[tL, i].norm() * sub_x[tU, i].norm() + eps)
+        similarity[tU] += x.grad[tL, i].dot(x.grad[tL, i]) / (x.grad[tL, i].norm() * x.grad[tL, i].norm() + eps)
+
+
+def compute_cosine_similarity(x: ti.template(), sub_x: ti.template(), tL: int, uniform_steps: int):
+    """
+    Compute the cosine similarity between two vectors
+    x: [tL, res]
+    sub_x: [0:uniform_steps, res]
+    Get the cosine similarity between x.grad and sub_x (from 0 to uniform_steps - 1)
+    """
+    similarity = ti.field(ti.float32, shape=(uniform_steps + 1,))
+    for tU in range(uniform_steps):
+        compute_cosine_similarity_for_single_step(x, sub_x, similarity, tU, tL)
+    # standard similarity with itself
+    similarity[uniform_steps] = 1.0 * x.shape[1]
+    print(similarity.to_numpy())
