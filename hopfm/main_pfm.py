@@ -4,12 +4,12 @@ from pfm_simulation import *
 import os
 import json
 
-os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+# os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
 # pa
 ti.init(
     arch=ti.gpu,
-    device_memory_GB=12,
+    device_memory_GB=4,
     debug=False,
     # kernel_profiler=True,
 )

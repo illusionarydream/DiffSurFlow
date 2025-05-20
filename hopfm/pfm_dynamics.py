@@ -2114,12 +2114,6 @@ class PfmDynamics:
                 tU=tU,
             )
 
-    # ? debug
-    @ti.kernel
-    def get_m_a_grad(self, m_c: ti.template(), T_ac: ti.template(), m_a_grad: ti.template(), tU: int):
-        for i in ti.ndrange(m_c.shape[1]):
-            m_a_grad[tU, i] = T_ac[tU, i].transpose() @ m_c[tU, i]
-
     # * MAIN FUNCTION: Particle2Grid
     def particle_to_grid_grad(self, tU: int, tL: int, tS: int):
         # Poisson
@@ -2146,13 +2140,14 @@ class PfmDynamics:
 
         # grad_m_c=T_bc^T@m_b@T_bc
         self.update_particles_grad.grad(self.pfm_particle.grad_m_c, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, tU=tU, tS=tS)
+
+        # ? debug
+        # self.get_m_a_grad(self.pfm_particle.m_c, self.pfm_particle.T_ac, self.pfm_particle.x_viz, tU=tU)
+
         # m_c=T_ac^T@m_a
         self.update_particles_imp.grad(self.pfm_particle.m_c, self.pfm_particle.m_a, self.pfm_particle.T_ac, tU=tU, tL=tL)
         # T_ac=T_ab@T_bc
         self.update_T.grad(self.pfm_particle.T_ac, self.pfm_particle.T_ab, self.pfm_particle.T_bc, tU=tU, tS=tS)
-
-        # ? debug
-        self.get_m_a_grad(self.pfm_particle.m_c, self.pfm_particle.T_ac, self.pfm_particle.x_viz, tU=tU)
 
     # * MAIN FUNCTION: Intermediate Loss
     def compute_intermediate_loss_grad(self, tU: int, loss_func: ti.template()):
@@ -2161,3 +2156,13 @@ class PfmDynamics:
             mac_alpha=self.level_set.mac_alpha[0],
             time_step=tU,
         )
+
+    ###########################################################
+    #################### Other Function #######################
+    ###########################################################
+
+    # ? debug
+    @ti.kernel
+    def get_m_a_grad(self, m_c: ti.template(), T_ac: ti.template(), m_a_grad: ti.template(), tU: int):
+        for i in ti.ndrange(m_c.shape[1]):
+            m_a_grad[tU, i] = T_ac[tU, i] @ m_c.grad[tU, i]

@@ -244,6 +244,42 @@ class NeuralLevelSet2D:
                 self.mac_alpha[l].data[1][I] = 0.5 * (self.mac_alpha[l - 1].data[1][son0] + self.mac_alpha[l - 1].data[1][son1])
 
     @ti.kernel
+    def init_mac_alpha_for_backpropagation(self):
+        """
+        mac_alpha denotes the fluid permeability of the edge.
+        mac_alpha = fluid / (fluid + solid)
+        """
+        for I in ti.grouped(self.mac_alpha[0].data[0]):
+            x = self.phi[I]
+            y = self.phi[I + ti.Vector.unit(self.dim, 1)]
+
+            if self.mac_types[0].data[0][I] == level_set_utils.SOLID:
+                self.mac_alpha[0].data[0][I] = 0
+            elif x >= 0 and y >= 0:
+                self.mac_alpha[0].data[0][I] = 1
+            elif x >= 0 and y < 0:
+                self.mac_alpha[0].data[0][I] = x / (x - y)
+            elif x < 0 and y >= 0:
+                self.mac_alpha[0].data[0][I] = y / (y - x)
+            else:
+                self.mac_alpha[0].data[0][I] = 0
+
+        for I in ti.grouped(self.mac_alpha[0].data[1]):
+            x = self.phi[I]
+            y = self.phi[I + ti.Vector.unit(self.dim, 0)]
+
+            if self.mac_types[0].data[1][I] == level_set_utils.SOLID:
+                self.mac_alpha[0].data[1][I] = 0
+            elif x >= 0 and y >= 0:
+                self.mac_alpha[0].data[1][I] = 1
+            elif x >= 0 and y < 0:
+                self.mac_alpha[0].data[1][I] = x / (x - y)
+            elif x < 0 and y >= 0:
+                self.mac_alpha[0].data[1][I] = y / (y - x)
+            else:
+                self.mac_alpha[0].data[1][I] = 0
+
+    @ti.kernel
     def init_mac_usolid(self, ux_bc: ti.template(), uy_bc: ti.template()):
         """
         mac_usolid denotes the velocity of the solid boundary.
@@ -302,7 +338,7 @@ class NeuralLevelSet2D:
 
     def init_levelset__grad(self):
         # mac_alpha.grad -> phi.grad
-        self.init_mac_alpha.grad()
+        self.init_mac_alpha_for_backpropagation.grad()
 
         # phi.grad -> radius.grad
         self.init_phi.grad(self.center)

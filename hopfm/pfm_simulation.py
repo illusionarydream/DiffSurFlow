@@ -32,7 +32,8 @@ class Simulator:
         print(f"utils_dim: {taichi_utils.utils_dim}")
 
         # Interval steps between two checkpoints
-        self.long_steps = int(np.sqrt(self.total_steps) / (3 * self.reinit_every)) + 1
+        # self.long_steps = int(np.sqrt(self.total_steps) / (3 * self.reinit_every)) + 1
+        self.long_steps = 1  # ? temporally set ckpt per long reinit
         self.short_steps = self.long_steps * ((self.reinit_every - 1) // self.reinit_every_grad_m + 1)
         self.uniform_steps = self.long_steps * self.reinit_every
         self.checkpoint_steps = self.total_steps // self.uniform_steps + 1
@@ -68,7 +69,7 @@ class Simulator:
         self.optimizer = AdamOptimizer(
             shape_list=self.pfm_dyn.level_set.get_shape(),
             lr=self.learning_rate,
-            beta1=0.9,
+            beta1=0.8,
             beta2=0.999,
         )
         self.monitor = None
@@ -328,7 +329,9 @@ class Simulator:
                 self.pfm_dyn.pfm_particle.x0.to_numpy()[0],
                 {
                     "num": self.pfm_dyn.particle_num,
-                    "x_viz": self.pfm_dyn.pfm_particle.x_viz,
+                    "x_viz": self.pfm_dyn.pfm_particle.x_viz.to_numpy()[iU],
+                    "m_a": self.pfm_dyn.pfm_particle.m_a.grad.to_numpy()[0],
+                    "x_c": self.pfm_dyn.pfm_particle.x_c.grad.to_numpy()[iU],
                 },
                 self.backdir + "/x_viz_" + str(i),
             )
@@ -483,7 +486,7 @@ class Simulator:
 
         # the iU actually should be iU - 1.
         num_to_backprop = iU
-        # num_to_backprop = 1
+        # num_to_backprop = 2
         for _ in range(num_to_backprop):
             jU = (iU - 1) % self.reinit_every
             reinit_long_flag = iU % self.reinit_every == 0
@@ -514,7 +517,7 @@ class Simulator:
                 self.visualize_gradient(i + iU, iU)
 
         # ? debug
-        compute_cosine_similarity(self.pfm_dyn.pfm_particle.m_a, self.pfm_dyn.pfm_particle.x_viz, 0, self.uniform_steps)
+        # compute_similarity(self.pfm_dyn.pfm_particle.m_a, self.pfm_dyn.pfm_particle.x_viz, 0, self.uniform_steps)
 
         # gradient back to the checkpoint
         self.pfm_dyn.load_checkpoint_grad(iC, iU, iL, iS)
@@ -581,10 +584,10 @@ class Simulator:
             for iter in range(self.N_iters):
                 print(f"[Iter] Start iteration {iter}\n")
 
-                with ti.ad.Tape(loss=self.loss_func.loss, validation=False):
-                    # reset the loss first because we apply the intermediate loss
-                    self.loss_func.reset()
+                # reset the loss first because we apply the intermediate loss
+                self.loss_func.reset()
 
+                with ti.ad.Tape(loss=self.loss_func.loss, validation=False):
                     # * forward simulation
                     self.forward(iter=iter)
 

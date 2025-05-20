@@ -415,25 +415,47 @@ def curl__grad(vf: ti.template(), cf: ti.template(), dx: float):
 
 
 # * Analysis functions * #
+cosine_similarity = []
+MSE_similarity = []
 
 
 @ti.kernel
-def compute_cosine_similarity_for_single_step(x: ti.template(), sub_x: ti.template(), similarity: ti.template(), tU: int, tL: int):
+def compute_cosine_similarity_for_single_step(
+    x: ti.template(), sub_x: ti.template(), similarity: ti.template(), cnt: ti.template(), tU: int, tL: int
+):
     for i in ti.ndrange(x.shape[1]):
-        # similarity[tU] += x.grad[tL, i].dot(sub_x[tU, i]) / (x.grad[tL, i].norm() * sub_x[tU, i].norm() + eps)
-        similarity[tU] += x.grad[tL, i].dot(x.grad[tL, i]) / (x.grad[tL, i].norm() * x.grad[tL, i].norm() + eps)
+        if x.grad[tL, i].norm() > 1e-12 and sub_x[tU, i].norm() > 1e-12:
+            cnt[tU] += 1.0
+            similarity[tU] += x.grad[tL, i].dot(sub_x[tU, i]) / (x.grad[tL, i].norm() * sub_x[tU, i].norm() + 1e-20)
 
 
-def compute_cosine_similarity(x: ti.template(), sub_x: ti.template(), tL: int, uniform_steps: int):
+@ti.kernel
+def compute_MSE_for_single_step(x: ti.template(), sub_x: ti.template(), similarity: ti.template(), tU: int, tL: int):
+    for i in ti.ndrange(x.shape[1]):
+        similarity[tU] += (x.grad[tL, i] - sub_x[tU, i]).norm_sqr()
+
+
+def compute_similarity(x: ti.template(), sub_x: ti.template(), tL: int, uniform_steps: int):
     """
     Compute the cosine similarity between two vectors
     x: [tL, res]
     sub_x: [0:uniform_steps, res]
     Get the cosine similarity between x.grad and sub_x (from 0 to uniform_steps - 1)
     """
-    similarity = ti.field(ti.float32, shape=(uniform_steps + 1,))
+    cosine_field = ti.field(ti.float32, shape=(uniform_steps,))
+    MSE_field = ti.field(ti.float32, shape=(uniform_steps,))
+    cnt = ti.field(ti.float32, shape=(uniform_steps,))
     for tU in range(uniform_steps):
-        compute_cosine_similarity_for_single_step(x, sub_x, similarity, tU, tL)
-    # standard similarity with itself
-    similarity[uniform_steps] = 1.0 * x.shape[1]
-    print(similarity.to_numpy())
+        compute_cosine_similarity_for_single_step(x, sub_x, cosine_field, cnt, tU, tL)
+        compute_MSE_for_single_step(x, sub_x, MSE_field, tU, tL)
+
+    for tU in range(uniform_steps):
+        cosine_field[tU] /= cnt[tU] + 1e-20
+        # MSE_field[tU] /= x.shape[1] + 1e-20
+        # insert in the front of the list
+        if cosine_field[tU] > eps and MSE_field[tU] > eps:
+            cosine_similarity.insert(0, cosine_field[tU])
+            MSE_similarity.insert(0, MSE_field[tU])
+
+    print(f"Cosine similarity: {cosine_similarity}")
+    print(f"MSE similarity: {MSE_similarity}")
