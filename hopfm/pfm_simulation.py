@@ -147,7 +147,7 @@ class Simulator:
         )
 
         # * Save the zero-th checkpoint and initialize the whole system
-        self.pfm_dyn.save_checkpoint(-1, -1, -1, -1)  # save the zero-th checkpoint
+        self.pfm_dyn.save_checkpoint(0, 0, 0, 0)  # save the zero-th checkpoint
 
         # * Output the initial state
         if self.use_visualization and not self.use_gradient_descent:
@@ -485,7 +485,8 @@ class Simulator:
             self.pfm_dyn.save_checkpoint_grad(iC + 1, iU, iL, iS)
 
         # the iU actually should be iU - 1.
-        while iU > 0:
+        propagate_steps = 1
+        for _ in range(propagate_steps):
             jU = (iU - 1) % self.reinit_every
             reinit_long_flag = iU % self.reinit_every == 0
             reinit_short_flag = (jU + 1) % self.reinit_every_grad_m == 0
