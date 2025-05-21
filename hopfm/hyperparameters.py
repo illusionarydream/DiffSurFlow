@@ -11,7 +11,7 @@ config = {
     "res": [256, 256],
     "total_steps": 101,
     "reinit_every": 10,
-    "reinit_every_grad_m": 5,
+    "reinit_every_grad_m": 10,
     "use_midpoint_vel": True,
     "use_APIC": True,
     "use_grad_T": False,
@@ -19,7 +19,7 @@ config = {
     #
     # Time Step and CFL Settings
     "fixed_dt": 0.01,
-    "use_CFL": True,
+    "use_CFL": False,
     "CFL": 1.0,
     #
     # Particle and Grid Initialization Hyperparameters
@@ -39,7 +39,7 @@ config = {
     # "visualize_dt": 0.1,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": True,
+    "use_gradient_descent": False,
     "N_iters": 20,
     "learning_rate": 1e-1,
     "use_intermediate_loss": True,

@@ -314,6 +314,10 @@ class NeuralLevelSet2D:
     def init_levelset(self, mac_bc):
         # calculate the area of obstacle to normalize the area
         self.polar_controller.calculate_area()
+        self.polar_controller.calculate_ratio()
+
+        # ? debug
+        print("Ratio: ", self.polar_controller.ratio)
 
         # phi init
         self.init_phi(self.center)
@@ -338,7 +342,7 @@ class NeuralLevelSet2D:
 
     def init_levelset__grad(self):
         # mac_alpha.grad -> phi.grad
-        self.init_mac_alpha_for_backpropagation.grad()
+        self.init_mac_alpha.grad()
 
         # phi.grad -> radius.grad
         self.init_phi.grad(self.center)
@@ -349,6 +353,7 @@ class NeuralLevelSet2D:
         #     k=self.k,
         # )
 
+        self.polar_controller.calculate_ratio.grad()
         self.polar_controller.calculate_area.grad()
 
     # * Gradient

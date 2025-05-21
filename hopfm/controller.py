@@ -352,6 +352,7 @@ class Polar_Controller:
         """
         self.control_params = ti.field(float, shape=(self.DOFs), needs_grad=self.needs_grad)
         self.area = ti.field(float, shape=(), needs_grad=self.needs_grad)
+        self.ratio = ti.field(float, shape=(), needs_grad=self.needs_grad)
 
     # * initialize weights
     def init_weights(self):
@@ -362,6 +363,9 @@ class Polar_Controller:
 
         self.area.fill(0.0)
         self.area.grad.fill(0.0)
+
+        self.ratio.fill(0.0)
+        self.ratio.grad.fill(0.0)
 
     # * get phi
     @ti.func
@@ -397,7 +401,6 @@ class Polar_Controller:
         theta: interp position, - pi ~ pi
         Get the phi value at theta, apply RBF
         """
-        ratio = ti.sqrt(self.static_area / self.area[None]) * self.target_radius
         weight_sum = 0.0
         radius_sum = 0.0
         for i in ti.static(range(self.DOFs)):
@@ -410,7 +413,7 @@ class Polar_Controller:
             w = self.B_spline(dist)
             weight_sum += w
             # get the control param, here is the sample radius
-            r = self.sigmoid(self.control_params[i], 10) * 2 * ratio
+            r = self.sigmoid(self.control_params[i], 10) * 2 * self.ratio[None]
             # get the value
             radius_sum += w * r
 
@@ -467,6 +470,10 @@ class Polar_Controller:
             r1 = self.sigmoid(self.control_params[i], 10) * 2
             r2 = self.sigmoid(self.control_params[i_], 10) * 2
             self.area[None] += r1 * r2
+
+    @ti.kernel
+    def calculate_ratio(self):
+        self.ratio[None] = ti.sqrt(self.static_area / self.area[None]) * self.target_radius
 
 
 def main_MLP():

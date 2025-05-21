@@ -485,9 +485,7 @@ class Simulator:
             self.pfm_dyn.save_checkpoint_grad(iC + 1, iU, iL, iS)
 
         # the iU actually should be iU - 1.
-        num_to_backprop = iU
-        # num_to_backprop = 2
-        for _ in range(num_to_backprop):
+        while iU > 0:
             jU = (iU - 1) % self.reinit_every
             reinit_long_flag = iU % self.reinit_every == 0
             reinit_short_flag = (jU + 1) % self.reinit_every_grad_m == 0
