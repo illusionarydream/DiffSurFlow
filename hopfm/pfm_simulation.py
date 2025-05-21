@@ -147,7 +147,7 @@ class Simulator:
         )
 
         # * Save the zero-th checkpoint and initialize the whole system
-        self.pfm_dyn.save_checkpoint(0, 0, 0, 0)  # save the zero-th checkpoint
+        self.pfm_dyn.save_checkpoint(-1, -1, -1, -1)  # save the zero-th checkpoint
 
         # * Output the initial state
         if self.use_visualization and not self.use_gradient_descent:
