@@ -39,7 +39,7 @@ config = {
     # "visualize_dt": 0.1,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": False,
+    "use_gradient_descent": True,
     "N_iters": 20,
     "learning_rate": 1e-1,
     "use_intermediate_loss": True,

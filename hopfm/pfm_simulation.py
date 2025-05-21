@@ -69,7 +69,7 @@ class Simulator:
         self.optimizer = AdamOptimizer(
             shape_list=self.pfm_dyn.level_set.get_shape(),
             lr=self.learning_rate,
-            beta1=0.8,
+            beta1=0.9,
             beta2=0.999,
         )
         self.monitor = None
