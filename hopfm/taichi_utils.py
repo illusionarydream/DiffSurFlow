@@ -417,22 +417,31 @@ def curl__grad(vf: ti.template(), cf: ti.template(), dx: float):
 # * Analysis functions * #
 cosine_similarity = []
 MSE_similarity = []
+magnitude_list = []
 
 
 @ti.kernel
-def compute_cosine_similarity_for_single_step(
-    x: ti.template(), sub_x: ti.template(), similarity: ti.template(), cnt: ti.template(), tU: int, tL: int
-):
+def compute_cosine_similarity_for_single_step(x: ti.template(), sub_x: ti.template(), similarity: ti.template(), tU: int, tL: int):
     for i in ti.ndrange(x.shape[1]):
-        if x.grad[tL, i].norm() > 1e-12 and sub_x[tU, i].norm() > 1e-12:
-            cnt[tU] += 1.0
-            similarity[tU] += x.grad[tL, i].dot(sub_x[tU, i]) / (x.grad[tL, i].norm() * sub_x[tU, i].norm() + 1e-20)
+        similarity[tU] += x.grad[tL, i].dot(sub_x[tU, i]) / (x.grad[tL, i].norm() * sub_x[tU, i].norm() + 1e-20) * x.grad[tL, i].norm()
 
 
 @ti.kernel
 def compute_MSE_for_single_step(x: ti.template(), sub_x: ti.template(), similarity: ti.template(), tU: int, tL: int):
     for i in ti.ndrange(x.shape[1]):
         similarity[tU] += (x.grad[tL, i] - sub_x[tU, i]).norm_sqr()
+
+
+@ti.kernel
+def compute_magnitude_for_single_step(sub_x: ti.template(), magnitude: ti.template(), tU: int):
+    for i in ti.ndrange(sub_x.shape[1]):
+        magnitude[tU] += sub_x[tU, i].norm()
+
+
+@ti.kernel
+def compute_magnitude(x: ti.template(), magnitude: ti.template(), tU: int, tL: int):
+    for i in ti.ndrange(x.shape[1]):
+        magnitude[tU] += x.grad[tL, i].norm()
 
 
 def compute_similarity(x: ti.template(), sub_x: ti.template(), tL: int, uniform_steps: int):
@@ -442,20 +451,41 @@ def compute_similarity(x: ti.template(), sub_x: ti.template(), tL: int, uniform_
     sub_x: [0:uniform_steps, res]
     Get the cosine similarity between x.grad and sub_x (from 0 to uniform_steps - 1)
     """
-    cosine_field = ti.field(ti.float32, shape=(uniform_steps,))
-    MSE_field = ti.field(ti.float32, shape=(uniform_steps,))
-    cnt = ti.field(ti.float32, shape=(uniform_steps,))
-    for tU in range(uniform_steps):
-        compute_cosine_similarity_for_single_step(x, sub_x, cosine_field, cnt, tU, tL)
+    cosine_field = ti.field(ti.float32, shape=(uniform_steps + 1,))
+    MSE_field = ti.field(ti.float32, shape=(uniform_steps + 1,))
+    magnitude_field = ti.field(ti.float32, shape=(uniform_steps + 2,))
+    for tU in range(uniform_steps + 1):
+        compute_cosine_similarity_for_single_step(x, sub_x, cosine_field, tU, tL)
         compute_MSE_for_single_step(x, sub_x, MSE_field, tU, tL)
+        compute_magnitude_for_single_step(sub_x, magnitude_field, tU)
+    compute_magnitude(x, magnitude_field, uniform_steps + 1, 0)
 
-    for tU in range(uniform_steps):
-        cosine_field[tU] /= cnt[tU] + 1e-20
-        # MSE_field[tU] /= x.shape[1] + 1e-20
-        # insert in the front of the list
-        if cosine_field[tU] > eps and MSE_field[tU] > eps:
-            cosine_similarity.insert(0, cosine_field[tU])
+    for tU in range(uniform_steps, -1, -1):
+        if magnitude_field[tU] > 1e-20:
+            cosine_similarity.insert(0, cosine_field[tU] / magnitude_field[uniform_steps + 1])
             MSE_similarity.insert(0, MSE_field[tU])
+            magnitude_list.insert(0, magnitude_field[tU])
 
     print(f"Cosine similarity: {cosine_similarity}")
     print(f"MSE similarity: {MSE_similarity}")
+    print(f"Magnitude: {magnitude_list}")
+
+    sub_x.fill(0.0)
+
+
+def compute_single_similarity(m_a: ti.template(), m_aprime: ti.template()):
+    cosine_sim = ti.field(ti.float32, shape=(1,))
+    MSE_sim = ti.field(ti.float32, shape=(1,))
+    magnitude = ti.field(ti.float32, shape=(1,))
+
+    compute_cosine_similarity_for_single_step(m_a, m_aprime, cosine_sim, 0, 0)
+    compute_MSE_for_single_step(m_a, m_aprime, MSE_sim, 0, 0)
+    compute_magnitude(m_a, magnitude, 0, 0)
+
+    cosine_similarity.insert(0, cosine_sim[0] / magnitude[0])
+    MSE_similarity.insert(0, MSE_sim[0])
+    print(f"Cosine similarity: {cosine_similarity}")
+    print(f"MSE similarity: {MSE_similarity}")
+
+    # clear gradients
+    m_aprime.fill(0.0)

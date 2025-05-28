@@ -8,7 +8,7 @@ config = {
     #
     # Simulation Hyperparameters
     "dim": 2,
-    "res": [256, 256],
+    "res": [128, 128],
     "total_steps": 101,
     "reinit_every": 10,
     "reinit_every_grad_m": 10,
@@ -18,7 +18,7 @@ config = {
     "forward_verbose": False,
     #
     # Time Step and CFL Settings
-    "fixed_dt": 0.01,
+    "fixed_dt": 0.02,
     "use_CFL": False,
     "CFL": 1.0,
     #
@@ -39,8 +39,8 @@ config = {
     # "visualize_dt": 0.1,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": True,
-    "N_iters": 100,
+    "use_gradient_descent": False,
+    "N_iters": 10,
     "learning_rate": 5e-2,
     "use_intermediate_loss": True,
     "intermediate_loss_start": 0,

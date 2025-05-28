@@ -29,6 +29,7 @@ class PfmParticle:
 
         # checkpoint
         self.x_ckpt = ti.Vector.field(self.dim, float, shape=(self.steps_shape[3], self.num), needs_grad=needs_grad)
+        self.T_ckpt = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[3], self.num), needs_grad=needs_grad)
         self.m_ckpt = ti.Vector.field(self.dim, float, shape=(self.steps_shape[3], self.num), needs_grad=needs_grad)
         self.grad_m_ckpt = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[3], self.num), needs_grad=needs_grad)
 

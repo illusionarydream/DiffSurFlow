@@ -125,8 +125,11 @@ class Simulator:
         # init x_c, x0
         self.pfm_dyn.init_particles_pos_uniform(self.pfm_dyn.pfm_particle.x_c, tU=0)
         copy_particles_with_time(self.pfm_dyn.pfm_particle.x_c, self.pfm_dyn.pfm_particle.x0, 0, 0)
-        # init T_bc0
+        # init T_bc0, T_ab, T_ac, T_bc
         self.pfm_dyn.pfm_particle.T_bc0.fill(ti.Matrix.diag(self.dim, 1))
+        self.pfm_dyn.pfm_particle.T_ac.fill(ti.Matrix.diag(self.dim, 1))
+        self.pfm_dyn.pfm_particle.T_ab.fill(ti.Matrix.diag(self.dim, 1))
+        self.pfm_dyn.pfm_particle.T_bc.fill(ti.Matrix.diag(self.dim, 1))
         # init grad_m_b
         self.pfm_dyn.init_particles_imp_grad(
             self.pfm_dyn.pfm_particle.x0,
@@ -158,8 +161,8 @@ class Simulator:
     @ti.ad.grad_for(init_scene)
     def init_scene_grad(self):
         # ! Only backpropagate the step after intermediate_loss_start
-        self.pfm_dyn.level_set.init_levelset__grad()
-        return
+        # self.pfm_dyn.level_set.init_levelset__grad()
+        # return
 
         if self.backward_verbose:
             print("[Backprop] Running initialization")
@@ -460,8 +463,8 @@ class Simulator:
     @ti.ad.grad_for(several_steps)
     def several_steps_grad(self, i: int, iC: int, frame_idx: list, iter: int):
         # ! Only backpropagate the step after intermediate_loss_start
-        if i + self.uniform_steps < self.intermediate_loss_start:
-            return
+        # if i + self.uniform_steps < self.intermediate_loss_start:
+        #     return
 
         # * Recover the variables
         iU, iL, iS = 0, 0, 0
@@ -485,7 +488,7 @@ class Simulator:
             self.pfm_dyn.save_checkpoint_grad(iC + 1, iU, iL, iS)
 
         # the iU actually should be iU - 1.
-        propagate_steps = 1
+        propagate_steps = 1 if iU % self.uniform_steps == 0 else iU
         for _ in range(propagate_steps):
             jU = (iU - 1) % self.reinit_every
             reinit_long_flag = iU % self.reinit_every == 0
