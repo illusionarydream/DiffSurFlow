@@ -277,20 +277,20 @@ class NeuralLevelSet2D:
     # * Main function
     def init_levelset(self, mac_bc):
         # calculate the area of obstacle to normalize the area
-        # self.polar_controller.calculate_area()
-        # self.polar_controller.calculate_ratio()
+        self.polar_controller.calculate_area()
+        self.polar_controller.calculate_ratio()
 
         # ? debug
-        # print("Ratio: ", self.polar_controller.ratio)
+        print("Ratio: ", self.polar_controller.ratio)
 
         # phi init
-        # self.init_phi(self.center)
+        self.init_phi(self.center)
         # self.init_amplifier_phi(self.k)
-        self.init_ellipse_phi(
-            center=ti.Vector([0.5, 0.5]),
-            radius=self.radius,
-            k=self.k,
-        )
+        # self.init_ellipse_phi(
+        #     center=ti.Vector([0.5, 0.5]),
+        #     radius=self.radius,
+        #     k=self.k,
+        # )
 
         # mac type init: phi -> mac_type
         self.init_mac_type()

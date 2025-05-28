@@ -184,7 +184,6 @@ class Simulator:
             self.pfm_dyn.pfm_particle.m_ckpt,
             self.pfm_dyn.pfm_particle.x0,
             self.pfm_dyn.pfm_grid.mac_umidprime,
-            self.pfm_dyn.dx,
             tU=0,  # t for x0 and always 0
             tL=-1,  # tL for m_a
             t_in=0,  # t_in for x0
@@ -488,7 +487,7 @@ class Simulator:
             self.pfm_dyn.save_checkpoint_grad(iC + 1, iU, iL, iS)
 
         # the iU actually should be iU - 1.
-        propagate_steps = 1 if iU % self.uniform_steps == 0 else iU
+        propagate_steps = iU // 2 if iU % self.uniform_steps == 0 else iU
         for _ in range(propagate_steps):
             jU = (iU - 1) % self.reinit_every
             reinit_long_flag = iU % self.reinit_every == 0

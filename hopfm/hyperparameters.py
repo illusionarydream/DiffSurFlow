@@ -39,9 +39,9 @@ config = {
     # "visualize_dt": 0.1,
     #
     # Backpropagation and Optimization Settings
-    "use_gradient_descent": False,
-    "N_iters": 10,
-    "learning_rate": 5e-2,
+    "use_gradient_descent": True,
+    "N_iters": 20,
+    "learning_rate": 3e-2,
     "use_intermediate_loss": True,
     "intermediate_loss_start": 0,
     "intermediate_loss_every": 100,  # select a irregular interval
