@@ -42,6 +42,8 @@ class LossFunc:
         # velocity
         for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
             self.U_sum[None] += ((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2 * self.k_vel
+            # if i > 100:
+            #     self.U_sum[None] += ((ux[time_step, i, j] - 0.5) * ux_alpha[i, j]) ** 2 * self.k_vel
 
     @ti.kernel
     def compute_U_MSE3D(

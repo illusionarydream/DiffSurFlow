@@ -402,7 +402,7 @@ class Simulator:
         self.pfm_dyn.particle_to_grid_grad(iU, iL, iS)
 
     @ti.ad.grad_replaced
-    def several_steps(self, i: int, iC: int, frame_idx: list, iter: int):
+    def several_steps(self, i: int, iC: int, frame_idx: list, iter: int, truncated_steps: int):
         """
         Run several steps of the simulation.
         From one checkpoint to the next checkpoint.
@@ -460,10 +460,10 @@ class Simulator:
             print(f"checkpoint {iC + 1} saved at step {i}")
 
     @ti.ad.grad_for(several_steps)
-    def several_steps_grad(self, i: int, iC: int, frame_idx: list, iter: int):
-        # ! Only backpropagate the step after intermediate_loss_start
-        # if i + self.uniform_steps < self.intermediate_loss_start:
-        #     return
+    def several_steps_grad(self, i: int, iC: int, frame_idx: list, iter: int, truncated_steps: int):
+        # Only backpropagate the step after intermediate_loss_start
+        if i + self.uniform_steps < self.intermediate_loss_start:
+            return
 
         # * Recover the variables
         iU, iL, iS = 0, 0, 0
@@ -487,7 +487,7 @@ class Simulator:
             self.pfm_dyn.save_checkpoint_grad(iC + 1, iU, iL, iS)
 
         # the iU actually should be iU - 1.
-        propagate_steps = iU // 2 if iU % self.uniform_steps == 0 else iU
+        propagate_steps = min(truncated_steps, self.uniform_steps) if iU % self.uniform_steps == 0 else iU
         for _ in range(propagate_steps):
             jU = (iU - 1) % self.reinit_every
             reinit_long_flag = iU % self.reinit_every == 0
@@ -529,7 +529,7 @@ class Simulator:
         if self.backward_verbose:
             print(f"[Backprop] Done with the backpropagation of checkpoint {iC}\n")
 
-    def forward(self, iter=-1):
+    def forward(self, iter=-1, truncated_steps=1e6):
         """
         iter: int, iteration number for gradient descent
         """
@@ -542,7 +542,7 @@ class Simulator:
         for iC in range(self.total_steps // self.uniform_steps + 1):
             # * Run several steps of the simulation
             i = iC * self.uniform_steps
-            self.several_steps(i, iC, frame_idx, iter)
+            self.several_steps(i, iC, frame_idx, iter, truncated_steps)
 
             # * Advance the checkpoint index
             iC += 1
@@ -573,7 +573,7 @@ class Simulator:
     ### Main Simulation Loop ###
     ############################
 
-    def run(self):
+    def run(self, truncated_steps=1e6):
         # * FORWARD SIMULATION
         if not self.use_gradient_descent:
             print("[START SIMULATION WITHOUT GRADIENT DESCENT]\n")
@@ -590,7 +590,7 @@ class Simulator:
 
                 with ti.ad.Tape(loss=self.loss_func.loss, validation=False):
                     # * forward simulation
-                    self.forward(iter=iter)
+                    self.forward(iter=iter, truncated_steps=truncated_steps)
 
                     # * compute loss
                     self.compute_loss(verbose=True)
