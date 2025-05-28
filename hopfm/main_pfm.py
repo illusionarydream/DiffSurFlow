@@ -33,18 +33,19 @@ def build_directory(config):
 def parse_args():
     parser = argparse.ArgumentParser(description="Run the PFM simulation with specified configurations.")
     parser.add_argument("--truncated_steps", type=int, default=1e6, help="Number of truncated steps for the simulation.")
+    parser.add_argument("--exp_name", type=str, default="diffpfm", help="Name of the experiment for logging and saving results.")
     args = parser.parse_args()
     return args
 
 
 # main function
 def main():
-
-    # Create necessary directories
-    build_directory(config)
-
     # Parse command line arguments
     args = parse_args()
+
+    # Create necessary directories
+    config = define_config(exp_name=args.exp_name)
+    build_directory(config)
 
     # create simulation objects
     sim = Simulator(config)
