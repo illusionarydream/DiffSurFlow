@@ -29,7 +29,7 @@ def define_config(exp_name="diffpfm"):
         #
         # Time and Visualization Settings
         "use_visualization": True,
-        "visualize_every": 10,
+        "visualize_every": 1,
         "use_save_particles": False,
         "use_save_grid": True,
         "use_save_ckpt": True,
@@ -40,14 +40,14 @@ def define_config(exp_name="diffpfm"):
         # "visualize_dt": 0.1,
         #
         # Backpropagation and Optimization Settings
-        "use_gradient_descent": False,
-        "N_iters": 20,
+        "use_gradient_descent": True,
+        "N_iters": 1,
         "learning_rate": 3e-2,
         "use_intermediate_loss": True,
         "intermediate_loss_start": 0,
         "intermediate_loss_every": 100,  # select a irregular interval
         "use_visualize_loss": True,
-        "use_visualize_grad": False,
+        "use_visualize_grad": True,
         "backward_verbose": False,
         #
         # Directories

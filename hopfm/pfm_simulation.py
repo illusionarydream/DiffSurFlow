@@ -331,11 +331,11 @@ class Simulator:
                 self.pfm_dyn.pfm_particle.x0.to_numpy()[0],
                 {
                     "num": self.pfm_dyn.particle_num,
-                    "x_viz": self.pfm_dyn.pfm_particle.x_viz.to_numpy()[iU],
-                    "m_a": self.pfm_dyn.pfm_particle.m_a.grad.to_numpy()[0],
+                    # "x_viz": self.pfm_dyn.pfm_particle.x_viz.to_numpy()[iU],
+                    # "m_a": self.pfm_dyn.pfm_particle.m_a.grad.to_numpy()[0],
                     "x_c": self.pfm_dyn.pfm_particle.x_c.grad.to_numpy()[iU],
                 },
-                self.backdir + "/x_viz_" + str(i),
+                self.backdir + "/particle_" + str(i),
             )
             print(f"[Grad] Output gradient of frame {i}.\n")
 
