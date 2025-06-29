@@ -489,3 +489,16 @@ def compute_single_similarity(m_a: ti.template(), m_aprime: ti.template()):
 
     # clear gradients
     m_aprime.fill(0.0)
+
+
+# ? debug
+@ti.kernel
+def copy1D_inside(field: ti.template(), src_step: int, dst_step: int):
+    for i in ti.ndrange(field.shape[1]):
+        field[dst_step, i] = field[src_step, i]
+
+
+@ti.kernel
+def copy2D_inside(field: ti.template(), src_step: int, dst_step: int):
+    for i, j in ti.ndrange(field.shape[1], field.shape[2]):
+        field[dst_step, i, j] = field[src_step, i, j]

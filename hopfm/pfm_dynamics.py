@@ -1688,17 +1688,22 @@ class PfmDynamics:
         tU: int,
     ):
         """
-        u' = s * u
-        u.grad = u'.grad / s
+        u' = u / w
+        u.grad = u'.grad / w
+        w.grad = u'.grad * (-u / w^2)
         """
         threshold = 1.0
         for i, j in ti.ndrange(u_x.shape[1], u_x.shape[2]):
             if p2g_weight_x[tU, i, j] > 0:
-                u_x.grad[tU, i, j] /= ti.max(p2g_weight_x[tU, i, j], threshold)
+                w = ti.max(p2g_weight_x[tU, i, j], threshold)
+                p2g_weight_x.grad[tU, i, j] = u_x.grad[tU, i, j] * (-u_x[tU, i, j] / w**2)
+                u_x.grad[tU, i, j] /= w
 
         for i, j in ti.ndrange(u_y.shape[1], u_y.shape[2]):
             if p2g_weight_y[tU, i, j] > 0:
-                u_y.grad[tU, i, j] /= ti.max(p2g_weight_y[tU, i, j], threshold)
+                w = ti.max(p2g_weight_y[tU, i, j], threshold)
+                p2g_weight_y.grad[tU, i, j] = u_y.grad[tU, i, j] * (-u_y[tU, i, j] / w**2)
+                u_y.grad[tU, i, j] /= w
 
     @ti.kernel
     def P2G_normalize_grad3D(
@@ -1712,21 +1717,28 @@ class PfmDynamics:
         tU: int,
     ):
         """
-        u' = s * u
-        u.grad = u'.grad / s
+        u' = u / w
+        u.grad = u'.grad / w
+        w.grad = u'.grad * (-u / w^2)
         """
         threshold = 1.0
         for i, j, k in ti.ndrange(u_x.shape[1], u_x.shape[2], u_x.shape[3]):
             if p2g_weight_x[tU, i, j, k] > 0:
-                u_x.grad[tU, i, j, k] /= ti.max(p2g_weight_x[tU, i, j, k], threshold)
+                w = ti.max(p2g_weight_x[tU, i, j, k], threshold)
+                p2g_weight_x.grad[tU, i, j, k] = u_x.grad[tU, i, j, k] * (-u_x[tU, i, j, k] / w**2)
+                u_x.grad[tU, i, j, k] /= w
 
         for i, j, k in ti.ndrange(u_y.shape[1], u_y.shape[2], u_y.shape[3]):
             if p2g_weight_y[tU, i, j, k] > 0:
-                u_y.grad[tU, i, j, k] /= ti.max(p2g_weight_y[tU, i, j, k], threshold)
+                w = ti.max(p2g_weight_y[tU, i, j, k], threshold)
+                p2g_weight_y.grad[tU, i, j, k] = u_y.grad[tU, i, j, k] * (-u_y[tU, i, j, k] / w**2)
+                u_y.grad[tU, i, j, k] /= w
 
         for i, j, k in ti.ndrange(u_z.shape[1], u_z.shape[2], u_z.shape[3]):
             if p2g_weight_z[tU, i, j, k] > 0:
-                u_z.grad[tU, i, j, k] /= ti.max(p2g_weight_z[tU, i, j, k], threshold)
+                w = ti.max(p2g_weight_z[tU, i, j, k], threshold)
+                p2g_weight_z.grad[tU, i, j, k] = u_z.grad[tU, i, j, k] * (-u_z[tU, i, j, k] / w**2)
+                u_z.grad[tU, i, j, k] /= w
 
     def P2G_normalize__grad(
         self,
@@ -1979,6 +1991,7 @@ class PfmDynamics:
         fill_mac__grad(self.pfm_grid.mac_umidprime, 0.0)
         fill_mac__grad(self.pfm_grid.mac_T, 0.0)
         fill_mac__grad(self.pfm_grid.mac_psi, 0.0)
+        fill_mac__grad(self.pfm_grid.mac_p2g_weight, 0.0)
 
         # Particle phase
         self.pfm_particle.x_c.grad.fill(0)
@@ -1989,6 +2002,9 @@ class PfmDynamics:
         self.pfm_particle.T_ac.grad.fill(0)
         self.pfm_particle.T_ab.grad.fill(0)
         self.pfm_particle.T_bc.grad.fill(0)
+
+        # Visualization phase
+        self.pfm_particle.x_viz.fill(0)
 
     def clear_constant_grad(self):
         self.pfm_particle.x_ckpt.grad.fill(0)
@@ -2020,8 +2036,8 @@ class PfmDynamics:
         # m_a, grad_m_b, x_c, T_bc
         copy_particles_with_time.grad(self.pfm_particle.m_ckpt, self.pfm_particle.m_a, tC, 0)
         copy_particles_with_time.grad(self.pfm_particle.grad_m_ckpt, self.pfm_particle.grad_m_b, tC, 0)
-        copy_particles_with_time.grad(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, 0)
-        copy_particles_with_time.grad(self.pfm_particle.T_ckpt, self.pfm_particle.T_bc, tC, 0)
+        copy_particles_with_time.grad(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, tU)
+        copy_particles_with_time.grad(self.pfm_particle.T_ckpt, self.pfm_particle.T_bc, tC, tU)
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map_grad(self, tU: int, tS: int):
@@ -2041,6 +2057,7 @@ class PfmDynamics:
     def reinit_long_map_grad(self, tU: int, tL: int, tS: int):
         # T_ab=I
         fill_particles_with_time.grad(self.pfm_particle.T_ab, ti.Matrix.diag(self.dim, 1), tS + 1)
+
         # grad_m_b=Interp(x0, mac_u)
         self.init_particles_imp_grad__grad(
             self.pfm_particle.x0,
@@ -2093,6 +2110,7 @@ class PfmDynamics:
                 advect_psi=1,
                 tU=tU,
             )  # update T and x.
+
         if self.use_midpoint_vel:
             # mac_psi, mac_T <- mac_X0, mac_T0, mac_u*
             self.grad_solver.Poisson_grad(
@@ -2101,6 +2119,10 @@ class PfmDynamics:
                 pressure=self.pfm_grid.mac_pmid,
                 t=tU,
             )
+
+            # ? debug
+            self.copy_grad_to_mac_u_viz(self.pfm_grid.mac_u_viz.data[0], self.pfm_grid.mac_umid.data[0], tU)
+            self.copy_grad_to_mac_u_viz(self.pfm_grid.mac_u_viz.data[1], self.pfm_grid.mac_umid.data[1], tU)
 
             self.advect_u__grad(
                 self.pfm_grid.mac_uprime,
@@ -2116,6 +2138,7 @@ class PfmDynamics:
                 self.pfm_grid.mac_T0,
                 self.pfm_grid.mac_uprime,
                 0.5 * dt,
+                # 0.5 * 0.02 * 4,  # ! trick
                 tU=tU,
             )
 
@@ -2128,6 +2151,9 @@ class PfmDynamics:
             pressure=self.pfm_grid.mac_p,
             t=tU,
         )
+
+        # ? debug
+        # self.copy_grad_to_x_viz(self.pfm_particle.x_viz, self.pfm_particle.x_c, tU)
 
         self.P2G_normalize__grad(
             self.pfm_grid.mac_u,
@@ -2143,11 +2169,22 @@ class PfmDynamics:
             tU=tU,
         )
 
+        # ? debug
+        # self.copy_grad_to_x_viz(self.pfm_particle.x_viz1, self.pfm_particle.x_c, tU)
+        # self.minus(self.pfm_particle.x_viz, self.pfm_particle.x_viz1, tU)
+
+        # ? debug
+        # if tU < 9:
+        #     self.copy_x_viz_to_grad(self.pfm_particle.x_viz, self.pfm_particle.x_c, tU)
+
         # grad_m_c=T_bc^T@m_b@T_bc
         self.update_particles_grad.grad(self.pfm_particle.grad_m_c, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, tU=tU, tS=tS)
 
         # ? debug
-        # self.get_m_a_grad(self.pfm_particle.m_c, self.pfm_particle.T_ac, self.pfm_particle.x_viz, tU=tU)
+        # if tU > 9:
+        #     print("tU: ", tU)
+        #     # self.get_m_a_grad(self.pfm_particle.m_c, self.pfm_particle.T_ac, self.pfm_particle.x_viz, tU=tU)
+        #     self.get_m_a_grad_accumulative(self.pfm_particle.m_c, self.pfm_particle.T_ac, self.pfm_particle.x_viz, tU=tU)
 
         # m_c=T_ac^T@m_a
         self.update_particles_imp.grad(self.pfm_particle.m_c, self.pfm_particle.m_a, self.pfm_particle.T_ac, tU=tU, tL=tL)
@@ -2171,3 +2208,42 @@ class PfmDynamics:
     def get_m_a_grad(self, m_c: ti.template(), T_ac: ti.template(), m_a_grad: ti.template(), tU: int):
         for i in ti.ndrange(m_c.shape[1]):
             m_a_grad[tU, i] = T_ac[tU, i] @ m_c.grad[tU, i]
+
+    # ? debug
+    @ti.kernel
+    def get_m_a_grad_accumulative(self, m_c: ti.template(), T_ac: ti.template(), m_a_grad: ti.template(), tU: int):
+        for i in ti.ndrange(m_c.shape[1]):
+            m_a_grad[0, i] += T_ac[tU, i] @ m_c.grad[tU, i]
+
+    # ? debug
+    @ti.kernel
+    def copy_grad_to_x_viz(self, x_viz: ti.template(), x_c: ti.template(), tU: int):
+        for i in ti.ndrange(x_c.shape[1]):
+            x_viz[tU, i] = x_c.grad[tU, i]
+
+    # ? debug
+    @ti.kernel
+    def copy_x_viz_to_grad(self, x_viz: ti.template(), x_c: ti.template(), tU: int):
+        for i in ti.ndrange(x_c.shape[1]):
+            x_c.grad[tU, i] = x_viz[tU, i]
+
+    # ? debug
+    @ti.kernel
+    def minus(self, x: ti.template(), y: ti.template(), tU: int):
+        """
+        y[tu] = y[tu] - x[tu]
+        """
+        for i in ti.ndrange(x.shape[1]):
+            y[tU, i] -= x[tU, i]
+
+    # ? debug
+    @ti.kernel
+    def scale_grad(self, x_viz: ti.template(), tU: int, scale: float):
+        for i in ti.ndrange(x_viz.shape[1]):
+            x_viz.grad[tU, i] *= scale
+
+    # ? debug
+    @ti.kernel
+    def copy_grad_to_mac_u_viz(self, mac_u_viz: ti.template(), mac_u: ti.template(), tU: int):
+        for i, j in ti.ndrange(mac_u.shape[1], mac_u.shape[2]):
+            mac_u_viz.grad[tU, i, j] = mac_u.grad[tU, i, j]

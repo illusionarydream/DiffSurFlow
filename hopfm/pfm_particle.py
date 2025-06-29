@@ -35,3 +35,4 @@ class PfmParticle:
 
         # for visualize
         self.x_viz = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num))
+        self.x_viz1 = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num))

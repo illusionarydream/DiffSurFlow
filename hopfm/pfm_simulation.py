@@ -86,6 +86,9 @@ class Simulator:
         # * Initialize the scene
         self.load_initial_state()
 
+        # ! trick
+        self.use_trick = False
+
     ############################
     ### Initialization Phase ###
     ############################
@@ -320,6 +323,8 @@ class Simulator:
                         "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].grad.to_numpy()[iU],
                         "mac_umid": self.pfm_dyn.pfm_grid.mac_umid.data[d].grad.to_numpy()[iU],
                         "mac_umidprime": self.pfm_dyn.pfm_grid.mac_umidprime.data[d].grad.to_numpy()[iU],
+                        "mac_p2g_weight": self.pfm_dyn.pfm_grid.mac_p2g_weight.data[d].grad.to_numpy()[iU],
+                        "mac_u_viz": self.pfm_dyn.pfm_grid.mac_u_viz.data[d].grad.to_numpy()[iU],
                         "mac_alpha": self.pfm_dyn.level_set.mac_alpha[0].data[d].grad.to_numpy(),
                     }
                     for d in range(self.dim)
@@ -331,12 +336,35 @@ class Simulator:
                 self.pfm_dyn.pfm_particle.x0.to_numpy()[0],
                 {
                     "num": self.pfm_dyn.particle_num,
-                    # "x_viz": self.pfm_dyn.pfm_particle.x_viz.to_numpy()[iU],
-                    # "m_a": self.pfm_dyn.pfm_particle.m_a.grad.to_numpy()[0],
+                    "x_viz": self.pfm_dyn.pfm_particle.x_viz.to_numpy()[0],
+                    # "x_viz1": self.pfm_dyn.pfm_particle.x_viz1.to_numpy()[0],
+                    "m_a": self.pfm_dyn.pfm_particle.m_a.grad.to_numpy()[0],
                     "x_c": self.pfm_dyn.pfm_particle.x_c.grad.to_numpy()[iU],
                 },
                 self.backdir + "/particle_" + str(i),
             )
+
+            # ? debug: calculate average norm of the gradient
+            # grad_info_path = os.path.join(self.backdir, "grad_info.txt")
+            # write_header = not os.path.exists(grad_info_path)
+
+            # viz_info = (
+            #     # np.mean(np.abs(self.pfm_dyn.pfm_grid.mac_u.data[0].grad.to_numpy()[iU])),
+            #     # np.mean(np.abs(self.pfm_dyn.pfm_grid.mac_uprime.data[0].grad.to_numpy()[iU])),
+            #     # np.mean(np.abs(self.pfm_dyn.pfm_grid.mac_u_viz.data[0].grad.to_numpy()[iU])),
+            #     # np.mean(np.abs(self.pfm_dyn.pfm_grid.mac_umidprime.data[0].grad.to_numpy()[iU])),
+            #     # get the average norm of the gradient
+            #     np.mean(np.linalg.norm(self.pfm_dyn.pfm_particle.x_viz.to_numpy()[iU], axis=-1)),
+            #     np.mean(np.linalg.norm(self.pfm_dyn.pfm_particle.x_viz1.to_numpy()[iU], axis=-1)),
+            # )
+
+            # line = "%.9f %.9f\n" % viz_info
+
+            # with open(grad_info_path, "a") as f:
+            #     if write_header:
+            #         f.write("x_viz x_viz1\n")
+            #     f.write(line)
+
             print(f"[Grad] Output gradient of frame {i}.\n")
 
     ############################
@@ -391,6 +419,12 @@ class Simulator:
         """
         if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > self.intermediate_loss_start:
             self.pfm_dyn.compute_intermediate_loss_grad(iU, self.loss_func)
+
+        # ! trick
+        # dt = self.pfm_dyn.curr_dt[iU] * (self.uniform_steps - 1) if not self.pfm_dyn.use_midpoint_vel else self.pfm_dyn.curr_dt[iU]
+        # print("dt:", dt)
+        # self.pfm_dyn.use_midpoint_vel = True
+        # self.pfm_dyn.advection_grad(dt, iU, reinit_long_flag, reinit_short_flag)
 
         self.pfm_dyn.advection_grad(self.pfm_dyn.curr_dt[iU], iU, reinit_long_flag, reinit_short_flag)
 
@@ -486,6 +520,48 @@ class Simulator:
         if iU % self.uniform_steps == 0:
             self.pfm_dyn.save_checkpoint_grad(iC + 1, iU, iL, iS)
 
+        # ! trick
+        # if_trick = False
+        # if iU % self.uniform_steps == 0:
+        #     """
+        #     A trick for backpropagation:
+        #     Step1: regular backward, nU - 1 -> nU
+        #     Step2: backpropagate with (nU - 1) * dt, nU - 2 -> nU - 1
+        #     """
+        #     n = self.uniform_steps
+        #     n_mid = 4
+        #     # x_c, T_bc, T_ac, m_c, grad m_c
+        #     copy1D_inside(self.pfm_dyn.pfm_particle.x_c, 0, n - 2)
+        #     copy1D_inside(self.pfm_dyn.pfm_particle.T_bc, 0, n - 2)
+        #     copy1D_inside(self.pfm_dyn.pfm_particle.T_ac, 0, n - 2)
+        #     copy1D_inside(self.pfm_dyn.pfm_particle.m_c, 0, n - 2)
+        #     copy1D_inside(self.pfm_dyn.pfm_particle.grad_m_c, 0, n - 2)
+
+        #     self.pfm_dyn.RK4_grid__grad(
+        #         self.pfm_dyn.pfm_grid.mac_psi,
+        #         self.pfm_dyn.pfm_grid.mac_T,
+        #         self.pfm_dyn.pfm_grid.mac_X0,
+        #         self.pfm_dyn.pfm_grid.mac_T0,
+        #         self.pfm_dyn.pfm_grid.mac_uprime,
+        #         0.5 * self.fixed_dt * n_mid,
+        #         tU=0,
+        #     )
+
+        #     for d in range(self.dim):
+        #         # mac_u, mac_uprime, mac_p, mac_p2g_weight
+        #         copy2D_inside(self.pfm_dyn.pfm_grid.mac_u.data[d], 0, n - 2)
+        #         copy2D_inside(self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, n - 2)
+        #         copy2D_inside(self.pfm_dyn.pfm_grid.mac_p.data[d], 0, n - 2)
+        #         copy2D_inside(self.pfm_dyn.pfm_grid.mac_p2g_weight.data[d], 0, n - 2)
+        #         # mac_umid, mac_umidprime, mac_pmid, mac_T, mac_psi
+        #         copy2D_inside(self.pfm_dyn.pfm_grid.mac_umid.data[d], n_mid, n - 2)
+        #         copy2D_inside(self.pfm_dyn.pfm_grid.mac_umidprime.data[d], n_mid, n - 2)
+        #         copy2D_inside(self.pfm_dyn.pfm_grid.mac_pmid.data[d], n_mid, n - 2)
+        #         copy2D_inside(self.pfm_dyn.pfm_grid.mac_psi.data[d], 0, n - 2)
+        #         copy2D_inside(self.pfm_dyn.pfm_grid.mac_T.data[d], 0, n - 2)
+
+        #     if_trick = True
+
         # the iU actually should be iU - 1.
         propagate_steps = min(truncated_steps, self.uniform_steps) if iU % self.uniform_steps == 0 else iU
         for _ in range(propagate_steps):
@@ -504,6 +580,10 @@ class Simulator:
                 print(
                     "[Backprop] Running step: ", i + iU, " / U_step: ", iU, " / L_step: ", iL, " / S_step: ", iS, " / C_step: ", iC, "\n", flush=True
                 )
+
+            # ! trick
+            # self.pfm_dyn.use_midpoint_vel = not (if_trick and (iU == self.uniform_steps - 2))
+            # print("use_midpoint_vel:", self.pfm_dyn.use_midpoint_vel)
 
             start_time = time.time()
             self.one_step_grad(i + iU, iU, iL, iS, reinit_long_flag, reinit_short_flag)

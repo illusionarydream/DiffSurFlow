@@ -37,7 +37,7 @@ class PfmGrid:
         self.mac_psi = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
 
         # P2G weight storage
-        self.mac_p2g_weight = MacField(dim, res, steps_shape[0], float, float)
+        self.mac_p2g_weight = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
 
         # velocity storage
         self.mac_u = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
@@ -51,3 +51,6 @@ class PfmGrid:
 
         # boundary conditions
         self.mac_bc = MacBC(dim, res, float, float, needs_grad=needs_grad)
+
+        # for visualization
+        self.mac_u_viz = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
