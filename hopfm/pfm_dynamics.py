@@ -101,7 +101,17 @@ class PfmDynamics:
                 N=self.res,
                 base_level=3,
             )
+            # ! trick
             self.grad_solver = MGPCG_2_grad(
+                boundary_types=self.boundary_types,
+                mac_types=self.level_set.mac_types,
+                mac_alpha=self.level_set.mac_alpha,
+                cell_types=self.level_set.cell_type,
+                mac_usolid=self.level_set.mac_usolid,
+                N=self.res,
+                base_level=3,
+            )
+            self.grad_solver1 = MGPCG_2_grad(
                 boundary_types=self.boundary_types,
                 mac_types=self.level_set.mac_types,
                 mac_alpha=self.level_set.mac_alpha,
@@ -2003,9 +2013,6 @@ class PfmDynamics:
         self.pfm_particle.T_ab.grad.fill(0)
         self.pfm_particle.T_bc.grad.fill(0)
 
-        # Visualization phase
-        self.pfm_particle.x_viz.fill(0)
-
     def clear_constant_grad(self):
         self.pfm_particle.x_ckpt.grad.fill(0)
         self.pfm_particle.m_ckpt.grad.fill(0)
@@ -2038,6 +2045,10 @@ class PfmDynamics:
         copy_particles_with_time.grad(self.pfm_particle.grad_m_ckpt, self.pfm_particle.grad_m_b, tC, 0)
         copy_particles_with_time.grad(self.pfm_particle.x_ckpt, self.pfm_particle.x_c, tC, tU)
         copy_particles_with_time.grad(self.pfm_particle.T_ckpt, self.pfm_particle.T_bc, tC, tU)
+
+        # ! trick
+        # copy_particles_with_time.grad(self.pfm_particle.x_ckpt, self.pfm_particle.x_viz, tC, 9)
+        # copy_particles_with_time.grad(self.pfm_particle.T_ckpt, self.pfm_particle.T_viz, tC, 9)
 
     # * MAIN FUNCTION: Reinitalization of the short map
     def reinit_short_map_grad(self, tU: int, tS: int):
@@ -2078,7 +2089,7 @@ class PfmDynamics:
         )
 
     # * MAIN FUNCTION: Advection -> P2G -> Poisson -> G2P
-    def advection_grad(self, dt: float, tU: int, Lflag: bool, Sflag: bool):
+    def advection_grad(self, dt: float, tU: int, Lflag: bool, Sflag: bool, t: int, use_update_alpha: bool = True):
         # advect x, T_bc
         if Lflag:  # if long reinit, then use the const T_bc0 and const x0 because they are reset.
             self.RK4_particle_at_long_reinit__grad(
@@ -2118,12 +2129,8 @@ class PfmDynamics:
                 self.pfm_grid.mac_umid,
                 pressure=self.pfm_grid.mac_pmid,
                 t=tU,
+                use_update_alpha=use_update_alpha,  # ! trick
             )
-
-            # ? debug
-            self.copy_grad_to_mac_u_viz(self.pfm_grid.mac_u_viz.data[0], self.pfm_grid.mac_umid.data[0], tU)
-            self.copy_grad_to_mac_u_viz(self.pfm_grid.mac_u_viz.data[1], self.pfm_grid.mac_umid.data[1], tU)
-
             self.advect_u__grad(
                 self.pfm_grid.mac_uprime,
                 self.pfm_grid.mac_umid,
@@ -2138,28 +2145,35 @@ class PfmDynamics:
                 self.pfm_grid.mac_T0,
                 self.pfm_grid.mac_uprime,
                 0.5 * dt,
-                # 0.5 * 0.02 * 4,  # ! trick
+                # 0.5 * dt + 0.01,  # ! trick
                 tU=tU,
             )
 
     # * MAIN FUNCTION: Particle2Grid
-    def particle_to_grid_grad(self, tU: int, tL: int, tS: int):
+    def particle_to_grid_grad(self, tU: int, tL: int, tS: int, t: int, use_update_alpha: bool = True):
+
+        # ? debug
+        # if not (tU != 8 and tU != 9 and t < 100):
+        #     print("Apply Poisson!")
+
         # Poisson
-        self.grad_solver.Poisson_grad(
+        self.grad_solver1.Poisson_grad(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
             pressure=self.pfm_grid.mac_p,
             t=tU,
+            use_update_alpha=use_update_alpha,  # ! trick
         )
-
-        # ? debug
-        # self.copy_grad_to_x_viz(self.pfm_particle.x_viz, self.pfm_particle.x_c, tU)
-
         self.P2G_normalize__grad(
             self.pfm_grid.mac_u,
             self.pfm_grid.mac_p2g_weight,
             tU=tU,
         )
+
+        # ? debug
+        # copy_particles_grad_with_time(self.pfm_particle.x_c, self.pfm_particle.x_viz, tU, 1)
+        # copy_particles_grad_with_time(self.pfm_particle.T_bc, self.pfm_particle.T_viz, tU, 1)
+
         self.P2G__grad(
             self.pfm_particle.m_c,
             self.pfm_particle.grad_m_c,
@@ -2170,26 +2184,28 @@ class PfmDynamics:
         )
 
         # ? debug
-        # self.copy_grad_to_x_viz(self.pfm_particle.x_viz1, self.pfm_particle.x_c, tU)
-        # self.minus(self.pfm_particle.x_viz, self.pfm_particle.x_viz1, tU)
-
-        # ? debug
-        # if tU < 9:
-        #     self.copy_x_viz_to_grad(self.pfm_particle.x_viz, self.pfm_particle.x_c, tU)
+        # copy_particles_grad_with_time(self.pfm_particle.m_c, self.pfm_particle.m_viz, tU, 0)
+        # copy_particles_grad_with_time(self.pfm_particle.grad_m_c, self.pfm_particle.grad_m_viz, tU, 0)
+        # if tU == 8:
+        #     copy_particles_grad_with_time(self.pfm_particle.m_c, self.pfm_particle.m_viz, tU, 0)
+        #     copy_particles_grad_with_time(self.pfm_particle.grad_m_c, self.pfm_particle.grad_m_viz, tU, 0)
+        # if tU != 8 and tU != 9 and t < 100:
+        #     copy_particles_grad_with_time(self.pfm_particle.m_viz, self.pfm_particle.m_c, 0, tU)
+        #     copy_particles_grad_with_time(self.pfm_particle.grad_m_viz, self.pfm_particle.grad_m_c, 0, tU)
 
         # grad_m_c=T_bc^T@m_b@T_bc
         self.update_particles_grad.grad(self.pfm_particle.grad_m_c, self.pfm_particle.grad_m_b, self.pfm_particle.T_bc, tU=tU, tS=tS)
 
-        # ? debug
-        # if tU > 9:
-        #     print("tU: ", tU)
-        #     # self.get_m_a_grad(self.pfm_particle.m_c, self.pfm_particle.T_ac, self.pfm_particle.x_viz, tU=tU)
-        #     self.get_m_a_grad_accumulative(self.pfm_particle.m_c, self.pfm_particle.T_ac, self.pfm_particle.x_viz, tU=tU)
-
         # m_c=T_ac^T@m_a
         self.update_particles_imp.grad(self.pfm_particle.m_c, self.pfm_particle.m_a, self.pfm_particle.T_ac, tU=tU, tL=tL)
+
         # T_ac=T_ab@T_bc
         self.update_T.grad(self.pfm_particle.T_ac, self.pfm_particle.T_ab, self.pfm_particle.T_bc, tU=tU, tS=tS)
+
+        # ? debug
+        # if tU != 9 and t < 100:
+        #     copy_particles_grad_with_time(self.pfm_particle.x_viz, self.pfm_particle.x_c, 1, tU)
+        #     copy_particles_grad_with_time(self.pfm_particle.T_viz, self.pfm_particle.T_bc, 1, tU)
 
     # * MAIN FUNCTION: Intermediate Loss
     def compute_intermediate_loss_grad(self, tU: int, loss_func: ti.template()):

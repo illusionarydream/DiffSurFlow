@@ -103,6 +103,7 @@ class Simulator:
 
         # * set initial level set
         self.pfm_dyn.level_set.init_control_params()
+        # self.pfm_dyn.level_set.load_ckpts("logs/diffpfm_10map_10iter_test1/checkpoints/ckpt_25.npz")
         print("[LOAD] Done\n")
 
     @ti.ad.grad_replaced
@@ -336,8 +337,8 @@ class Simulator:
                 self.pfm_dyn.pfm_particle.x0.to_numpy()[0],
                 {
                     "num": self.pfm_dyn.particle_num,
-                    "x_viz": self.pfm_dyn.pfm_particle.x_viz.to_numpy()[0],
-                    # "x_viz1": self.pfm_dyn.pfm_particle.x_viz1.to_numpy()[0],
+                    "x_viz": self.pfm_dyn.pfm_particle.x_viz.grad.to_numpy()[iU],
+                    "m_viz": self.pfm_dyn.pfm_particle.m_viz.grad.to_numpy()[0],
                     "m_a": self.pfm_dyn.pfm_particle.m_a.grad.to_numpy()[0],
                     "x_c": self.pfm_dyn.pfm_particle.x_c.grad.to_numpy()[iU],
                 },
@@ -413,27 +414,80 @@ class Simulator:
         if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > self.intermediate_loss_start:
             self.pfm_dyn.compute_intermediate_loss(iU, self.loss_func)
 
-    def one_step_grad(self, i: int, iU: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag: bool):
+    def one_step_grad(self, i: int, iU: int, iL: int, iS: int, reinit_long_flag: bool, reinit_short_flag: bool, mode: str):
         """
         gradient of iU + 1 -> gradient of iU
         """
-        if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > self.intermediate_loss_start:
-            self.pfm_dyn.compute_intermediate_loss_grad(iU, self.loss_func)
+        if mode == "f1":
+            if self.use_intermediate_loss and i % self.intermediate_loss_every == 0 and i > self.intermediate_loss_start:
+                self.pfm_dyn.compute_intermediate_loss_grad(iU, self.loss_func)
 
-        # ! trick
-        # dt = self.pfm_dyn.curr_dt[iU] * (self.uniform_steps - 1) if not self.pfm_dyn.use_midpoint_vel else self.pfm_dyn.curr_dt[iU]
-        # print("dt:", dt)
-        # self.pfm_dyn.use_midpoint_vel = True
-        # self.pfm_dyn.advection_grad(dt, iU, reinit_long_flag, reinit_short_flag)
+            # ? debug
+            # if i == 49:
+            #     for d in ti.static(range(self.dim)):
+            #         self.pfm_dyn.level_set.mac_alpha[0].data[d].grad.fill(0)
+            #         self.pfm_dyn.level_set.mac_usolid.data[d].grad.fill(0)
 
-        self.pfm_dyn.advection_grad(self.pfm_dyn.curr_dt[iU], iU, reinit_long_flag, reinit_short_flag)
+            # ! trick
+            # dt = self.pfm_dyn.curr_dt[iU] * (self.uniform_steps - 1) if not self.pfm_dyn.use_midpoint_vel else self.pfm_dyn.curr_dt[iU]
+            # print("dt:", dt)
+            # self.pfm_dyn.use_midpoint_vel = True
+            # self.pfm_dyn.advection_grad(dt, iU, reinit_long_flag, reinit_short_flag, i)
 
-        if reinit_long_flag:
-            self.pfm_dyn.reinit_long_map_grad(iU, iL, iS)
-        elif reinit_short_flag:
-            self.pfm_dyn.reinit_short_map_grad(iU, iS)
+            # ? debug
+            # if iU < self.uniform_steps - 1 and 50 <= i < 100:
+            #     copy_particles_grad_with_time(self.pfm_dyn.pfm_particle.x_viz, self.pfm_dyn.pfm_particle.x_c, self.uniform_steps - 1, iU + 1)
+            #     copy_particles_grad_with_time(self.pfm_dyn.pfm_particle.T_viz, self.pfm_dyn.pfm_particle.T_bc, self.uniform_steps - 1, iU + 1)
 
-        self.pfm_dyn.particle_to_grid_grad(iU, iL, iS)
+            self.pfm_dyn.advection_grad(self.pfm_dyn.curr_dt[iU], iU, reinit_long_flag, reinit_short_flag, i)
+
+            if reinit_long_flag:
+                self.pfm_dyn.reinit_long_map_grad(iU, iL, iS)
+            elif reinit_short_flag:
+                self.pfm_dyn.reinit_short_map_grad(iU, iS)
+
+            self.pfm_dyn.particle_to_grid_grad(iU, iL, iS, i)
+
+            # ? debug
+            # if 50 <= i < 100:
+
+            #     if iU < self.uniform_steps - 1:
+            #         add1D_grad_with_time(self.pfm_dyn.pfm_particle.x_viz, self.pfm_dyn.pfm_particle.x_c, self.uniform_steps - 1, iU, -1.0)
+            #         add1D_grad_with_time(self.pfm_dyn.pfm_particle.T_viz, self.pfm_dyn.pfm_particle.T_bc, self.uniform_steps - 1, iU, -1.0)
+
+            #     if iU > 0:
+            #         add1D_grad_inside(self.pfm_dyn.pfm_particle.x_c, iU, 0, 1.0)
+            #         add1D_grad_inside(self.pfm_dyn.pfm_particle.T_bc, iU, 0, 1.0)
+
+            #     copy_particles_grad_with_time(self.pfm_dyn.pfm_particle.x_c, self.pfm_dyn.pfm_particle.x_viz, 0, iU)
+            #     copy_particles_grad_with_time(self.pfm_dyn.pfm_particle.T_bc, self.pfm_dyn.pfm_particle.T_viz, 0, iU)
+
+            #     copy_particles_grad_with_time(self.pfm_dyn.pfm_particle.m_a, self.pfm_dyn.pfm_particle.m_viz, 0, iU)
+            #     copy_particles_grad_with_time(self.pfm_dyn.pfm_particle.grad_m_b, self.pfm_dyn.pfm_particle.grad_m_viz, 0, iU)
+
+        elif mode == "f2":
+            # ? debug
+            if iU < self.uniform_steps - 1 and i < 100:
+                copy_particles_grad_with_time(self.pfm_dyn.pfm_particle.x_viz, self.pfm_dyn.pfm_particle.x_c, iU + 1, iU + 1)
+                copy_particles_grad_with_time(self.pfm_dyn.pfm_particle.T_viz, self.pfm_dyn.pfm_particle.T_bc, iU + 1, iU + 1)
+
+            if iU == self.uniform_steps - 1 and i < 100:
+                add1D_grad_with_time(self.pfm_dyn.pfm_particle.m_viz, self.pfm_dyn.pfm_particle.m_a, iU, 0, 1.0)
+                add1D_grad_with_time(self.pfm_dyn.pfm_particle.grad_m_viz, self.pfm_dyn.pfm_particle.grad_m_b, iU, 0, 1.0)
+
+                copy_particles_grad_with_time(self.pfm_dyn.pfm_particle.x_viz, self.pfm_dyn.pfm_particle.x_c, 0, 0)
+                copy_particles_grad_with_time(self.pfm_dyn.pfm_particle.T_viz, self.pfm_dyn.pfm_particle.T_bc, 0, 0)
+
+                return
+
+            self.pfm_dyn.advection_grad(self.pfm_dyn.curr_dt[iU], iU, reinit_long_flag, reinit_short_flag, i)
+
+            if reinit_long_flag:
+                self.pfm_dyn.reinit_long_map_grad(iU, iL, iS)
+            elif reinit_short_flag:
+                self.pfm_dyn.reinit_short_map_grad(iU, iS)
+
+            self.pfm_dyn.particle_to_grid_grad(iU, iL, iS, i)
 
     @ti.ad.grad_replaced
     def several_steps(self, i: int, iC: int, frame_idx: list, iter: int, truncated_steps: int):
@@ -522,14 +576,14 @@ class Simulator:
 
         # ! trick
         # if_trick = False
-        # if iU % self.uniform_steps == 0:
+        # if iU % self.uniform_steps == 0 and i >= 50:
         #     """
         #     A trick for backpropagation:
         #     Step1: regular backward, nU - 1 -> nU
         #     Step2: backpropagate with (nU - 1) * dt, nU - 2 -> nU - 1
         #     """
         #     n = self.uniform_steps
-        #     n_mid = 4
+        #     n_mid = (self.uniform_steps - 1) // 2
         #     # x_c, T_bc, T_ac, m_c, grad m_c
         #     copy1D_inside(self.pfm_dyn.pfm_particle.x_c, 0, n - 2)
         #     copy1D_inside(self.pfm_dyn.pfm_particle.T_bc, 0, n - 2)
@@ -543,7 +597,7 @@ class Simulator:
         #         self.pfm_dyn.pfm_grid.mac_X0,
         #         self.pfm_dyn.pfm_grid.mac_T0,
         #         self.pfm_dyn.pfm_grid.mac_uprime,
-        #         0.5 * self.fixed_dt * n_mid,
+        #         self.fixed_dt * (n_mid + 0.5),
         #         tU=0,
         #     )
 
@@ -563,7 +617,7 @@ class Simulator:
         #     if_trick = True
 
         # the iU actually should be iU - 1.
-        propagate_steps = min(truncated_steps, self.uniform_steps) if iU % self.uniform_steps == 0 else iU
+        propagate_steps = min(truncated_steps, self.uniform_steps) if iU % self.uniform_steps == 0 and i >= 50 else iU
         for _ in range(propagate_steps):
             jU = (iU - 1) % self.reinit_every
             reinit_long_flag = iU % self.reinit_every == 0
@@ -586,7 +640,7 @@ class Simulator:
             # print("use_midpoint_vel:", self.pfm_dyn.use_midpoint_vel)
 
             start_time = time.time()
-            self.one_step_grad(i + iU, iU, iL, iS, reinit_long_flag, reinit_short_flag)
+            self.one_step_grad(i + iU, iU, iL, iS, reinit_long_flag, reinit_short_flag, mode="f1")
             end_time = time.time()
             if self.backward_verbose:
                 print(f"[Timing] Step execution time: {end_time - start_time:.6f} seconds")
@@ -596,6 +650,22 @@ class Simulator:
             # visualization
             if self.use_visualize_grad:
                 self.visualize_gradient(i + iU, iU)
+
+        # ? debug
+        # if 50 <= i < 100:
+        #     self.pfm_dyn.clear_temporary_grad()
+        #     iU, iL, iS = 0, 0, 0
+        #     while iU < self.uniform_steps and i + iU < self.total_steps:
+        #         jU = iU % self.reinit_every
+        #         reinit_long_flag = (iU + 1) % self.reinit_every == 0
+        #         reinit_short_flag = (jU + 1) % self.reinit_every_grad_m == 0
+        #         self.one_step_grad(i + iU, iU, iL, iS, reinit_long_flag, reinit_short_flag, mode="f2")
+        #         if reinit_long_flag:
+        #             iU, iL, iS = iU + 1, iL + 1, iS + 1
+        #         elif reinit_short_flag:
+        #             iU, iS = iU + 1, iS + 1
+        #         else:
+        #             iU = iU + 1
 
         # ? debug
         # compute_similarity(self.pfm_dyn.pfm_particle.m_a, self.pfm_dyn.pfm_particle.x_viz, 0, self.uniform_steps)

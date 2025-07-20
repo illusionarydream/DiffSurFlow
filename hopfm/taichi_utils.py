@@ -315,6 +315,12 @@ def copy_particles_with_time(source: ti.template(), dest: ti.template(), src_ste
         dest[dst_step, i] = source[src_step, i]
 
 
+@ti.kernel
+def copy_particles_grad_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i in ti.ndrange(source.shape[1]):
+        dest.grad[dst_step, i] = source.grad[src_step, i]
+
+
 # Fill mac grid
 def fill_mac(mac: MacField, value: ti.template()):
     for d in ti.static(range(utils_dim)):
@@ -496,6 +502,30 @@ def compute_single_similarity(m_a: ti.template(), m_aprime: ti.template()):
 def copy1D_inside(field: ti.template(), src_step: int, dst_step: int):
     for i in ti.ndrange(field.shape[1]):
         field[dst_step, i] = field[src_step, i]
+
+
+@ti.kernel
+def add1D_inside(field: ti.template(), src_step: int, dst_step: int, multiplier: float):
+    for i in ti.ndrange(field.shape[1]):
+        field[dst_step, i] += multiplier * field[src_step, i]
+
+
+@ti.kernel
+def copy1D_grad_inside(field: ti.template(), src_step: int, dst_step: int):
+    for i in ti.ndrange(field.shape[1]):
+        field.grad[dst_step, i] = field.grad[src_step, i]
+
+
+@ti.kernel
+def add1D_grad_inside(field: ti.template(), src_step: int, dst_step: int, multiplier: float):
+    for i in ti.ndrange(field.shape[1]):
+        field.grad[dst_step, i] += multiplier * field.grad[src_step, i]
+
+
+@ti.kernel
+def add1D_grad_with_time(src: ti.template(), dest: ti.template(), src_step: int, dest_step: int, multiplier: float):
+    for i in ti.ndrange(src.shape[1]):
+        dest.grad[dest_step, i] += multiplier * src.grad[src_step, i]
 
 
 @ti.kernel

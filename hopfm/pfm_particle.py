@@ -34,5 +34,7 @@ class PfmParticle:
         self.grad_m_ckpt = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[3], self.num), needs_grad=needs_grad)
 
         # for visualize
-        self.x_viz = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num))
-        self.x_viz1 = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num))
+        self.x_viz = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num), needs_grad=needs_grad)
+        self.m_viz = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num), needs_grad=needs_grad)
+        self.T_viz = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[0], self.num), needs_grad=needs_grad)
+        self.grad_m_viz = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[0], self.num), needs_grad=needs_grad)

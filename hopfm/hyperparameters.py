@@ -41,13 +41,13 @@ def define_config(exp_name="diffpfm"):
         #
         # Backpropagation and Optimization Settings
         "use_gradient_descent": True,
-        "N_iters": 1,
+        "N_iters": 10,
         "learning_rate": 3e-2,
         "use_intermediate_loss": True,
         "intermediate_loss_start": 0,
         "intermediate_loss_every": 100,  # select a irregular interval
         "use_visualize_loss": True,
-        "use_visualize_grad": True,
+        "use_visualize_grad": False,
         "backward_verbose": False,
         #
         # Directories

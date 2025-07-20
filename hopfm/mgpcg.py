@@ -80,6 +80,11 @@ class MGPCG:
         self.p[I] = 0
         self.x[I] = 0
 
+        # TODO IMPROVEMENT: r = b - Ax
+        # self.Ap[I] = self.num_fluid_neighbors(self.x, I, 0) * self.x[I] - self.neighbor_sum(self.x, I, 0)
+        # self.r[0][I] = r_I - self.Ap[I]
+        # self.z[0][I] = 0
+
     @ti.kernel
     def init(self, r: ti.template(), k: ti.template()):
         """
@@ -612,6 +617,7 @@ class MGPCG_2_grad(MGPCG):
         pressure_x: ti.template(),
         pressure_y: ti.template(),
         t: int,
+        use_update_alpha: bool,
     ):
         """
         some gradient will be transferred to u_solid in apply_bc step.
@@ -631,7 +637,7 @@ class MGPCG_2_grad(MGPCG):
             u_x.grad[t, i, j] = u_horizontal.grad[t, i, j] - (yr - yl) * self.mac_alpha[0].data[0][i, j]
             self.mac_usolid.data[0].grad[i, j] += (yr - yl) * (1 - self.mac_alpha[0].data[0][i, j])
             # if Fluid-Fluid/Empty: ux_alpha.grad = - grad y * (u - u_solid - grad p)
-            if self.mac_types[0].data[0][i, j] != level_set_utils.SOLID:
+            if self.mac_types[0].data[0][i, j] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[0].grad[i, j] += (u_x[t, i, j] - self.mac_usolid.data[0][i, j] - pressure_x[t, i, j]) * (yl - yr)
 
         for i, j in ti.ndrange(u_vertical.shape[1], u_vertical.shape[2]):
@@ -647,7 +653,7 @@ class MGPCG_2_grad(MGPCG):
             u_y.grad[t, i, j] = u_vertical.grad[t, i, j] - (yt - yb) * self.mac_alpha[0].data[1][i, j]
             self.mac_usolid.data[1].grad[i, j] += (yt - yb) * (1 - self.mac_alpha[0].data[1][i, j])
             # if Fluid-Fluid/Empty: uy_alpha.grad = - grad y * (u - u_solid - grad p)
-            if self.mac_types[0].data[1][i, j] != level_set_utils.SOLID:
+            if self.mac_types[0].data[1][i, j] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[1].grad[i, j] += (u_y[t, i, j] - self.mac_usolid.data[1][i, j] - pressure_y[t, i, j]) * (yb - yt)
 
     def solve_pressure_MGPCG_grad(self, verbose):
@@ -655,7 +661,7 @@ class MGPCG_2_grad(MGPCG):
         self.solve(max_iters=400, verbose=verbose, tol=1.0e-12)
         self.get_result(self.y)
 
-    def Poisson_grad(self, mac_uprime, mac_u, pressure, t, verbose=False):
+    def Poisson_grad(self, mac_uprime, mac_u, pressure, t, use_update_alpha=True, verbose=False):
         """
         u_prime.grad -> u.grad
         u_prime.grad -> u_alpha.grad
@@ -684,6 +690,7 @@ class MGPCG_2_grad(MGPCG):
             pressure.data[0],
             pressure.data[1],
             t,
+            use_update_alpha=use_update_alpha,
         )
         # u.grad -> u_solid.grad
         self.apply_bc_grad(
@@ -969,77 +976,6 @@ class MGPCG_3_grad(MGPCG):
         p.div = div u*.grad
         assume u_solid.grad = 0.0
         """
-        for i, j in self.p_div:
-            if self.cell_types[0][i, j] == level_set_utils.FLUID:
-                vl = u_horizontal.grad[t, i, j]
-                vr = u_horizontal.grad[t, i + 1, j]
-                vb = u_vertical.grad[t, i, j]
-                vt = u_vertical.grad[t, i, j + 1]
-                vn = u_depth.grad[t, i, j]
-                vf = u_depth.grad[t, i, j + 1]
-                self.p_div[i, j] = vr - vl + vt - vb + vf - vn
-
-
-class MGPCG_3_grad(MGPCG):
-
-    def __init__(self, boundary_types, mac_types, mac_alpha, cell_types, mac_usolid, N, base_level=3, real=float):
-        super().__init__(
-            boundary_types,
-            mac_types,
-            mac_alpha,
-            cell_types,
-            N,
-            dim=3,
-            base_level=base_level,
-            real=real,
-        )
-
-        self.p_div = ti.field(float, shape=N)
-        self.y = ti.field(float, shape=N)
-        self.mac_usolid = mac_usolid  # single level
-
-    @ti.kernel
-    def apply_bc_grad(
-        self,
-        u_horizontal: ti.template(),
-        u_vertical: ti.template(),
-        u_depth: ti.template(),
-        t: int,
-    ):
-        """
-        Neumann boundary conditions:
-        mac_types == SOLID =>
-        u.grad = 0.0;
-        u_solid.grad = u.grad.
-        ! Maybe only useful for Neumann BC.
-        """
-        for i, j, k in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2], u_horizontal.shape[3]):
-            if self.mac_types[0].data[0][i, j, k] == level_set_utils.SOLID:
-                self.mac_usolid.data[0].grad[i, j, k] += u_horizontal.grad[t, i, j, k]
-                u_horizontal.grad[t, i, j, k] = 0.0
-
-        for i, j, k in ti.ndrange(u_vertical.shape[1], u_vertical.shape[2], u_vertical.shape[3]):
-            if self.mac_types[0].data[1][i, j, k] == level_set_utils.SOLID:
-                self.mac_usolid.data[1].grad[i, j, k] += u_vertical.grad[t, i, j, k]
-                u_vertical.grad[t, i, j, k] = 0.0
-
-        for i, j, k in ti.ndrange(u_depth.shape[1], u_depth.shape[2], u_depth.shape[3]):
-            if self.mac_types[0].data[2][i, j, k] == level_set_utils.SOLID:
-                self.mac_usolid.data[2].grad[i, j, k] += u_depth.grad[t, i, j, k]
-                u_depth.grad[t, i, j, k] = 0.0
-
-    @ti.kernel
-    def divergence_grad(
-        self,
-        u_horizontal: ti.template(),
-        u_vertical: ti.template(),
-        u_depth: ti.template(),
-        t: int,
-    ):
-        """
-        p.div = div u*.grad
-        assume u_solid.grad = 0.0
-        """
         for i, j, k in self.p_div:
             if self.cell_types[0][i, j, k] == level_set_utils.FLUID:
                 vl = u_horizontal.grad[t, i, j, k]
@@ -1063,6 +999,7 @@ class MGPCG_3_grad(MGPCG):
         pressure_y: ti.template(),
         pressure_z: ti.template(),
         t: int,
+        use_update_alpha: bool,
     ):
         """
         some gradient will be transferred to u_solid in apply_bc step.
@@ -1082,7 +1019,7 @@ class MGPCG_3_grad(MGPCG):
             u_x.grad[t, i, j, k] = u_horizontal.grad[t, i, j, k] - (yr - yl) * self.mac_alpha[0].data[0][i, j, k]
             self.mac_usolid.data[0].grad[i, j, k] += (yr - yl) * (1 - self.mac_alpha[0].data[0][i, j, k])
             # if Fluid-Fluid/Empty: ux_alpha.grad = - grad y * (u - u_solid - grad p)
-            if self.mac_types[0].data[0][i, j, k] != level_set_utils.SOLID:
+            if self.mac_types[0].data[0][i, j, k] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[0].grad[i, j, k] += (u_x[t, i, j, k] - self.mac_usolid.data[0][i, j, k] - pressure_x[t, i, j, k]) * (yl - yr)
 
         for i, j, k in ti.ndrange(u_vertical.shape[1], u_vertical.shape[2], u_vertical.shape[3]):
@@ -1098,7 +1035,7 @@ class MGPCG_3_grad(MGPCG):
             u_y.grad[t, i, j, k] = u_vertical.grad[t, i, j, k] - (yt - yb) * self.mac_alpha[0].data[1][i, j, k]
             self.mac_usolid.data[1].grad[i, j, k] += (yt - yb) * (1 - self.mac_alpha[0].data[1][i, j, k])
             # if Fluid-Fluid/Empty: uy_alpha.grad = - grad y * (u - u_solid - grad p)
-            if self.mac_types[0].data[1][i, j, k] != level_set_utils.SOLID:
+            if self.mac_types[0].data[1][i, j, k] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[1].grad[i, j, k] += (u_y[t, i, j, k] - self.mac_usolid.data[1][i, j, k] - pressure_y[t, i, j, k]) * (yb - yt)
 
         for i, j, k in ti.ndrange(u_depth.shape[1], u_depth.shape[2], u_depth.shape[3]):
@@ -1114,7 +1051,7 @@ class MGPCG_3_grad(MGPCG):
             u_z.grad[t, i, j, k] = u_depth.grad[t, i, j, k] - (yf - yn) * self.mac_alpha[0].data[2][i, j, k]
             self.mac_usolid.data[2].grad[i, j, k] += (yf - yn) * (1 - self.mac_alpha[0].data[2][i, j, k])
             # if Fluid-Fluid/Empty: uz_alpha.grad = - grad y * (u - u_solid - grad p)
-            if self.mac_types[0].data[2][i, j, k] != level_set_utils.SOLID:
+            if self.mac_types[0].data[2][i, j, k] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[2].grad[i, j, k] += (u_z[t, i, j, k] - self.mac_usolid.data[2][i, j, k] - pressure_z[t, i, j, k]) * (yn - yf)
 
     def solve_pressure_MGPCG_grad(self, verbose):
@@ -1122,17 +1059,12 @@ class MGPCG_3_grad(MGPCG):
         self.solve(max_iters=400, verbose=verbose, tol=1.0e-12)
         self.get_result(self.y)
 
-    def Poisson_grad(self, mac_uprime, mac_u, pressure, t, verbose=False):
+    def Poisson_grad(self, mac_uprime, mac_u, pressure, t, use_update_alpha=True, verbose=False):
         """
         u_prime.grad -> u.grad
         u_prime.grad -> u_alpha.grad
         u_alpha.grad -> u_solid.grad
         """
-        # ?debug
-        # for d in range(3):
-        # print(mac_uprime.data[d].shape, mac_u.data[d].shape, pressure.data[d].shape)
-        # print(mac_uprime.data[d].grad.shape, mac_u.data[d].grad.shape)
-
         # u*.grad -> u_solid.grad
         self.apply_bc_grad(
             mac_uprime.data[0],
@@ -1161,6 +1093,7 @@ class MGPCG_3_grad(MGPCG):
             pressure.data[1],
             pressure.data[2],
             t,
+            use_update_alpha=use_update_alpha,
         )
         # u.grad -> u_solid.grad
         self.apply_bc_grad(
