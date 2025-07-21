@@ -1,0 +1,46 @@
+import taichi as ti
+import numpy as np
+
+from mac_field import MacField
+
+
+@ti.data_oriented
+class PfmGrid:
+    def __init__(self, dim, res, steps_shape, needs_grad=False):
+        self.dim = dim
+        self.res = res
+        self.steps_shape = steps_shape
+        self.needs_grad = needs_grad
+        self.mac_res = (
+            [[res[0] + 1, res[1]], [res[0], res[1] + 1]]
+            if dim == 2
+            else [[res[0] + 1, res[1], res[2]], [res[0], res[1] + 1, res[2]], [res[0], res[1], res[2] + 1]]
+        )
+        self.dx = 1.0 / res[1]
+
+        print("PfmGrid:", self.dim, self.res, self.steps_shape, self.mac_res, self.dx)
+
+        vecr = ti.math.vec2
+        matr = ti.math.mat2
+        if self.dim == 3:
+            vecr = ti.math.vec3
+            matr = ti.math.mat3
+
+        # undeformed coordinates (cell center and faces)
+        self.ctr_X0 = ti.Vector.field(dim, float, shape=res)
+        self.mac_X0 = MacField(dim, res, None, vecr, float)
+        self.mac_T0 = MacField(dim, res, None, vecr, float)
+
+        # P2G weight storage
+        self.mac_p2g_weight = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
+
+        # velocity storage
+        self.mac_u = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
+        self.mac_uprime = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
+
+        # pressure storage: use for pressure projection gradient computation
+        self.mac_p = MacField(dim, res, steps_shape[0], float, float)
+
+        # auxiliary fields
+        self.grid_u = ti.Vector.field(self.dim, float, shape=self.res)  # velocity for visualization
+        self.grid_w = ti.field(float, shape=self.res)  # vorticity for visualization, 1d scalar
