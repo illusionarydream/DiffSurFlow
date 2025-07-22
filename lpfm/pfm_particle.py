@@ -18,3 +18,7 @@ class PfmParticle:
         # back flow map
         self.x = ti.Vector.field(self.dim, float, shape=(self.steps_shape[0], self.num), needs_grad=needs_grad)
         self.T = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[0], self.num), needs_grad=needs_grad)
+
+        # ? debug
+        # self.x_viz = ti.Vector.field(self.dim, float, shape=(2, 1))
+        # self.x_viz[0, 0] = ti.Vector([0.5, 0.25])

@@ -1,2 +1,2 @@
-CUDA_VISIBLE_DEVICES=0 python main_pfm.py \
+CUDA_VISIBLE_DEVICES=3 python main_pfm.py \
     --exp_name difflpfm_20map_test 

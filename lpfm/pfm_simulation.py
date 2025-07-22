@@ -46,7 +46,6 @@ class Simulator:
                 "protected_region": self.protected_region,
                 # Methods
                 "use_gradient_descent": self.use_gradient_descent,
-                "use_midpoint_vel": self.use_midpoint_vel,
                 "use_APIC": self.use_APIC,
             }
         )
@@ -102,8 +101,9 @@ class Simulator:
             control=ti.Vector(
                 [x_pos, 0.62, -0.5, decay_rate, x_pos, 0.38, 0.5, decay_rate, x_pos, 0.74, -0.5, decay_rate, x_pos, 0.26, 0.5, decay_rate]
             ),
-            # control=ti.Vector([0.5, 0.5, 0.5, -3.22]),
             control_num=4,
+            # control=ti.Vector([0.5, 0.5, 0.5, -3.22]),
+            # control_num=1,
         )
 
         # grid_u -> mac_u 0(0)
@@ -188,35 +188,39 @@ class Simulator:
             )
 
             # mac pressure
-            write_mac_grid_vtk(
-                self.pfm_dyn.pfm_grid.res,
-                self.pfm_dyn.pfm_grid.dx,
-                [
-                    {
-                        "p": self.pfm_dyn.pfm_grid.mac_p.data[d].to_numpy()[inner_idx],
-                    }
-                    for d in range(self.dim)
-                ],
-                [self.griddir + f"/pressure{d}_" + str(frame_idx) for d in range(self.dim)],
-            )
+            # write_mac_grid_vtk(
+            #     self.pfm_dyn.pfm_grid.res,
+            #     self.pfm_dyn.pfm_grid.dx,
+            #     [
+            #         {
+            #             "p": self.pfm_dyn.pfm_grid.mac_p.data[d].to_numpy()[inner_idx],
+            #         }
+            #         for d in range(self.dim)
+            #     ],
+            #     [self.griddir + f"/pressure{d}_" + str(frame_idx) for d in range(self.dim)],
+            # )
 
             # mac velocity
-            write_mac_grid_vtk(
-                self.pfm_dyn.pfm_grid.res,
-                self.pfm_dyn.pfm_grid.dx,
-                [
-                    {
-                        "mac_u": self.pfm_dyn.pfm_grid.mac_u.data[d].to_numpy()[inner_idx],
-                        "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].to_numpy()[inner_idx],
-                    }
-                    for d in range(self.dim)
-                ],
-                [self.griddir + f"/mac{d}_" + str(frame_idx) for d in range(self.dim)],
-            )
+            # write_mac_grid_vtk(
+            #     self.pfm_dyn.pfm_grid.res,
+            #     self.pfm_dyn.pfm_grid.dx,
+            #     [
+            #         {
+            #             "mac_u": self.pfm_dyn.pfm_grid.mac_u.data[d].to_numpy()[inner_idx],
+            #             "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].to_numpy()[inner_idx],
+            #         }
+            #         for d in range(self.dim)
+            #     ],
+            #     [self.griddir + f"/mac{d}_" + str(frame_idx) for d in range(self.dim)],
+            # )
 
         # * output the checkpoint: mac velocity
         if self.use_save_ckpt:
-            pass
+            # save grid_u
+            np.save(
+                os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npy"),
+                self.pfm_dyn.pfm_grid.grid_u.to_numpy(),
+            )
 
         # * output the phi (SDF) field
         if self.use_save_levelset:
@@ -224,6 +228,16 @@ class Simulator:
                 base_dir=self.levelsetdir,
                 idx=frame_idx,
             )
+
+        # ? debug
+        # x_viz_np = self.pfm_dyn.pfm_particle.x_viz.to_numpy()[0, 0]
+        # x_viz_file = os.path.join(self.particlesdir, "x_viz.npy")
+        # if os.path.exists(x_viz_file):
+        #     existing = np.load(x_viz_file)
+        #     combined = np.concatenate([existing, x_viz_np], axis=0)
+        #     np.save(x_viz_file, combined)
+        # else:
+        #     np.save(x_viz_file, x_viz_np)
 
         if self.use_gradient_descent:
             print("[Visualize] Output Iteration: ", frame_idx, "\n", flush=True)
@@ -283,28 +297,27 @@ class Simulator:
         """
         G2P -> Advect(1~n-1) -> P2G
         """
-        # * G2P: mac_uprime 0(0) -> mac_uprime 0.5(1), x, T 1(1)
-        dt = self.fixed_dt
-        if self.use_CFL:
-            self.pfm_dyn.calc_max_speed2D(tU=0)
-            dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[0]
+
+        def visualize_inner(inner_idx: int):
+            total_idx = episode_idx * self.reinit_every + inner_idx
+            print(f"[Forward] Start episode {episode_idx}, total idx {total_idx}, inner steps {inner_idx}.\n")
+            if self.use_visualization and total_idx % self.visualize_every == 0:
+                self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
+                frame_idx[0] += 1
+
+        # * CFL Condition: inner step in the same episode uses the same dt
+        dt = self.fixed_dt if not self.use_CFL else self.pfm_dyn.calculate_CFL(tU=0, CFL=self.CFL)
+
+        # * G2P: mac_uprime 0(0) -> mac_uprime 1.5(2), x, T 2(2), first two steps.
         self.pfm_dyn.G2P(dt=dt)
 
-        # Visualization
-        total_idx = episode_idx * self.reinit_every
-        print(f"[Forward] Start episode {episode_idx}, total idx {total_idx}, inner steps {0}.\n")
-        if self.use_visualization and total_idx % self.visualize_every == 0:
-            self.visualize_forward(frame_idx=frame_idx[0], inner_idx=0)
-            frame_idx[0] += 1
+        # Visualization for the first two steps
+        for inner_idx in range(2):
+            visualize_inner(inner_idx)
 
-        # * Advect: 1~n-1, total n-1 steps
+        # * Advect: 2~n-1, total n-2 steps
         inner_steps = min(self.reinit_every, self.total_steps - episode_idx * self.reinit_every)
-        for inner_idx in range(1, inner_steps):
-            dt = self.fixed_dt
-            if self.use_CFL:
-                self.pfm_dyn.calc_max_speed2D(tU=inner_idx)
-                dt = self.CFL * self.pfm_dyn.dx / self.pfm_dyn.max_speed[inner_idx]
-
+        for inner_idx in range(2, inner_steps):
             self.pfm_dyn.advection(
                 dt=dt,
                 tU=inner_idx,
@@ -312,11 +325,7 @@ class Simulator:
             )
 
             # Visualization
-            total_idx = episode_idx * self.reinit_every + inner_idx
-            print(f"[Forward] Start episode {episode_idx}, total idx {total_idx}, inner steps {inner_idx}.\n")
-            if self.use_visualization and total_idx % self.visualize_every == 0:
-                self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
-                frame_idx[0] += 1
+            visualize_inner(inner_idx)
 
         # * P2G: mac_uprime n-0.5(n), x, T n(n) -> mac_uprime n(0)
         if inner_steps == self.reinit_every:
@@ -335,12 +344,12 @@ class Simulator:
 
         frame_idx = [0]  # for visualization and reference pass
 
-        start_time = time.time()
         for episode_idx in range(self.episodes_num):
             # * Run several steps of the simulation
+            start_time = time.time()
             self.one_episode(episode_idx=episode_idx, frame_idx=frame_idx)
-        end_time = time.time()
-        print(f"[Forward] Simulation completed in {end_time - start_time:.2f} seconds.")
+            end_time = time.time()
+            print(f"[Forward] Episode {episode_idx} took {end_time - start_time:.2f} seconds.\n")
 
     def clear_grad(self):
         # clear the temporary gradient of dynamics

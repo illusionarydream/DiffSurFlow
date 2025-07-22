@@ -342,6 +342,56 @@ class PfmDynamics:
             psi_x_out[tU, i, j, k] = psi_x_in[0, i, j, k] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
             T_x_out[tU, i, j, k] = T_x_in[0, i, j, k] + neg_dt * 1.0 / 6 * (dT_x_dt1 + 2 * dT_x_dt2 + 2 * dT_x_dt3 + dT_x_dt4)  # advance full
 
+    # RK4 particle position
+    @ti.kernel
+    def RK4_particle_psi2D(
+        self,
+        psi: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        tP: int,
+        tU: int,
+    ):
+        # advance the particles psi and T using RK4 method.
+        for i in ti.ndrange(psi.shape[1]):
+            # first
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi[tP, i],
+                tU,
+            )
+            # prepare second
+            psi1 = psi[tP, i] + 0.5 * dt * u1  # advance 0.5 steps
+            # second
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi1,
+                tU,
+            )
+            # prepare third
+            psi_x2 = psi[tP, i] + 0.5 * dt * u2  # advance 0.5 again
+            # third
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x2,
+                tU,
+            )
+            # prepare fourth
+            psi_x3 = psi[tP, i] + 1.0 * dt * u3
+            # fourth
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x3,
+                tU,
+            )
+            # final advance
+            psi[tP + 1, i] = psi[tP, i] + dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
+
     # RK4 particle position and deformation map
     @ti.kernel
     def RK4_particle2D(
@@ -969,14 +1019,24 @@ class PfmDynamics:
     #######################################################
     ################## FORWARD VERSION ####################
     #######################################################
+    # * MAIN FUNCTION: CFL
+    def calculate_CFL(self, tU: int, CFL: float):
+        self.calc_max_speed2D(
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            self.max_speed,
+            tU=tU,
+        )
+        return CFL * self.dx / self.max_speed[tU]
+
     # * MAIN FUNCTION: Advection
     def advection(self, dt: float, tU: int, tP: int):
         """
+        From inner step 2 ~ n-1:
         Step1: Advect mac_uprime t-0.5 -> mac_u t+0.5, Poisson solve to get mac_uprime t+0.5
         Step2: Advect x, T t -> t+1 by uprime_{t+0.5}
         """
         # mac_uprime t-0.5(t) -> mac_u t+0.5(t+1), apply Leapfrog RK4 advection
-        delta_t = 1.5 * dt if tU == 1 else 2 * dt
         self.Leapfrog_RK4_advect2D(
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],
@@ -986,7 +1046,7 @@ class PfmDynamics:
             self.pfm_grid.mac_X0.data[1],
             self.pfm_grid.mac_T0.data[0],
             self.pfm_grid.mac_T0.data[1],
-            dt=delta_t,
+            dt=2 * dt,  # leapfrog dt = 2 * dt
             tU=tU,  # tU -> tU + 1
         )
 
@@ -1011,13 +1071,28 @@ class PfmDynamics:
             tU=tU + 1,
         )
 
+        # ? debug: RK4 x_viz
+        # self.RK4_particle_psi2D(
+        #     self.pfm_particle.x_viz,
+        #     self.pfm_grid.mac_uprime.data[0],
+        #     self.pfm_grid.mac_uprime.data[1],
+        #     dt,
+        #     tP=0,
+        #     tU=tU + 1,
+        # )
+        # self.pfm_particle.x_viz[0, 0] = self.pfm_particle.x_viz[1, 0]
+
     # * MAIN FUNCTION: Grid2Particle
     def G2P(self, dt: float):
         """
         Step1: init x0(uniform redistributed), T0(I)
         Step2: mac_uprime 0 -> G2P -> m, grad_m 0
+        # ** Inner step 0 ** #
         Step3: mac_uprime 0 -> RK4 -> mac_u 0.5, Poisson solve to get mac_uprime 0.5
         Step4: x, T 0 -> RK4 -> x, T 1
+        # ** Inner step 1 ** #
+        Step5: mac_uprime 0.5 -> RK4 -> mac_u 1.5, Poisson solve to get mac_uprime 1.5
+        Step4: x, T 1 -> RK4 -> x, T 2
         """
         # x0 uniform redistributed
         self.init_particles_pos_uniform2D(
@@ -1044,40 +1119,56 @@ class PfmDynamics:
             tU=0,
         )
 
-        # mac_uprime 0(0) -> RK4 -> mac_u 0.5(1)
-        self.RK4_advect2D(
-            self.pfm_grid.mac_u.data[0],
-            self.pfm_grid.mac_u.data[1],
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            self.pfm_grid.mac_X0.data[0],
-            self.pfm_grid.mac_X0.data[1],
-            self.pfm_grid.mac_T0.data[0],
-            self.pfm_grid.mac_T0.data[1],
-            dt / 2,
-            tU=0,  # 0 -> 1
-        )
+        # * Advect two special steps, which cannot be applied the leapfrog RK4 advection method
+        for i in range(2):
+            # inner step 0: mac_uprime 0(0) -> RK4(dt/2) -> mac_u 0.5(1)
+            # inner step 1: mac_uprime 0.5(1) -> RK4(dt) -> mac_u 1.5(2)
+            self.RK4_advect2D(
+                self.pfm_grid.mac_u.data[0],
+                self.pfm_grid.mac_u.data[1],
+                self.pfm_grid.mac_uprime.data[0],
+                self.pfm_grid.mac_uprime.data[1],
+                self.pfm_grid.mac_X0.data[0],
+                self.pfm_grid.mac_X0.data[1],
+                self.pfm_grid.mac_T0.data[0],
+                self.pfm_grid.mac_T0.data[1],
+                0.5 * dt * (i + 1),  # * dt/2 for i=0, dt for i=1
+                tU=i,  # i -> i + 1
+            )
 
-        # Poisson solve to get mac_uprime 0.5(1)
-        copy2D_with_time(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0], 1, 1)
-        copy2D_with_time(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1], 1, 1)
-        self.solver.Poisson(
-            self.pfm_grid.mac_uprime,
-            self.pfm_grid.mac_p,
-            t=1,
-        )
+            # Poisson solve to get mac_uprime 0.5(1)
+            # Poisson solve to get mac_uprime 1.5(2)
+            copy2D_with_time(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0], i + 1, i + 1)
+            copy2D_with_time(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1], i + 1, i + 1)
+            self.solver.Poisson(
+                self.pfm_grid.mac_uprime,
+                self.pfm_grid.mac_p,
+                t=i + 1,
+            )
 
-        # x0(0), T0(0) -> RK4 -> x1(1), T1(1)
-        self.RK4_particle2D(
-            self.pfm_particle.x,
-            self.pfm_particle.T,
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            dt,
-            advect_psi=1,
-            tP=0,
-            tU=1,
-        )
+            # x0(0), T0(0) -> RK4 -> x1(1), T1(1)
+            # x1(1), T1(1) -> RK4 -> x2(2), T2(2)
+            self.RK4_particle2D(
+                self.pfm_particle.x,
+                self.pfm_particle.T,
+                self.pfm_grid.mac_uprime.data[0],
+                self.pfm_grid.mac_uprime.data[1],
+                dt,
+                advect_psi=1,
+                tP=i,
+                tU=i + 1,
+            )
+
+        # ? debug: RK4 x_viz
+        # self.RK4_particle_psi2D(
+        #     self.pfm_particle.x_viz,
+        #     self.pfm_grid.mac_uprime.data[0],
+        #     self.pfm_grid.mac_uprime.data[1],
+        #     dt,
+        #     tP=0,
+        #     tU=1,
+        # )
+        # self.pfm_particle.x_viz[0, 0] = self.pfm_particle.x_viz[1, 0]
 
     # * MAIN FUNCTION: Particle2Grid
     def P2G(self, N: int):

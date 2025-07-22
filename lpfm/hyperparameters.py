@@ -10,32 +10,30 @@ def define_config(exp_name="diffpfm"):
         # Simulation Hyperparameters
         "dim": 2,
         "res": [1024, 256],
-        "total_steps": 8001,
+        "total_steps": 13001,
         "reinit_every": 10,
-        "use_midpoint_vel": True,
         "use_APIC": True,
         "forward_verbose": False,
         #
         # Time Step and CFL Settings
         "fixed_dt": 0.02,
-        "use_CFL": False,
+        "use_CFL": True,
         "CFL": 1.0,
         #
         # Particle and Grid Initialization Hyperparameters
-        "particles_per_cell_axis": 4,
+        "particles_per_cell_axis": 1,
         "protected_region": 0,
         #
         # Time and Visualization Settings
         "use_visualization": True,
-        "visualize_every": 10,
-        "use_save_particles": True,
+        "visualize_every": 100,
+        "use_save_particles": False,
         "use_save_grid": True,
         "use_save_ckpt": True,
-        "use_save_levelset": True,
+        "use_save_levelset": False,
         "use_plot_particles": False,  # if plot particles when visualize vorticity
         "use_wandb": False,
         "dpi_vor": 512 if False else 512 // 8,
-        # "visualize_dt": 0.1,
         #
         # Backpropagation and Optimization Settings
         "use_gradient_descent": False,
