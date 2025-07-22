@@ -44,3 +44,6 @@ class PfmGrid:
         # auxiliary fields
         self.grid_u = ti.Vector.field(self.dim, float, shape=self.res)  # velocity for visualization
         self.grid_w = ti.field(float, shape=self.res)  # vorticity for visualization, 1d scalar
+
+        # ckpt fields
+        self.mac_uprime_ckpt = MacField(dim, res, steps_shape[1], float, float, needs_grad=needs_grad)

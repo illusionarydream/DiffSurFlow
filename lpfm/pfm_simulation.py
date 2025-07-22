@@ -123,6 +123,9 @@ class Simulator:
             t=0,
         )
 
+        # Save to the checkpoint: mac_uprime 0(0) -> mac_uprime_ckpt 0(0)
+        self.pfm_dyn.save_checkpoint(tU=0, tC=0)
+
         # * Output the initial state
         if self.use_visualization and not self.use_gradient_descent:
             print("[INIT] Output the initial state")
@@ -305,6 +308,9 @@ class Simulator:
                 self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
                 frame_idx[0] += 1
 
+        # Load the checkpoint: mac_uprime_ckpt episode_idx -> mac_uprime 0(0)
+        self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx)
+
         # * CFL Condition: inner step in the same episode uses the same dt
         dt = self.fixed_dt if not self.use_CFL else self.pfm_dyn.calculate_CFL(tU=0, CFL=self.CFL)
 
@@ -327,9 +333,12 @@ class Simulator:
             # Visualization
             visualize_inner(inner_idx)
 
-        # * P2G: mac_uprime n-0.5(n), x, T n(n) -> mac_uprime n(0)
+        # * P2G: mac_uprime n-0.5(n), x, T n(n) -> mac_uprime n(n+1)
         if inner_steps == self.reinit_every:
             self.pfm_dyn.P2G(N=self.reinit_every)
+
+            # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
+            self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
     @ti.ad.grad_for(one_episode)
     def one_episode_grad(self, episode_idx: int, frame_idx: list):

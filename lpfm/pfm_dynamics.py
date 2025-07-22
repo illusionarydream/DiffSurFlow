@@ -1174,8 +1174,8 @@ class PfmDynamics:
     def P2G(self, N: int):
         """
         Step1: m, grad_m 0, T n -> m, grad_m 1
-        Step2: m, grad_m 1, x n -> P2G -> mac_u, mac_p2g 0, and normalize.
-        Step3: Poisson solve to get mac_uprime 0
+        Step2: m, grad_m 1, x n -> P2G -> mac_u, mac_p2g n+1, and normalize.
+        Step3: Poisson solve to get mac_uprime n+1
         """
         # m, grad_m 0(0), T n(N) -> m, grad_m 1(1)
         self.update_particles_imp_and_grad(
@@ -1186,7 +1186,7 @@ class PfmDynamics:
             tP=N,
         )
 
-        # m, grad_m 1(1), x n(N) -> P2G -> mac_u, mac_p2g 0(0), and normalize.
+        # m, grad_m 1(1), x n(N) -> P2G -> mac_u, mac_p2g n+1(N+1), and normalize.
         self.pfm_grid.mac_p2g_weight.data[0].fill(0.0)
         self.pfm_grid.mac_p2g_weight.data[1].fill(0.0)
         self.pfm_grid.mac_u.data[0].fill(0.0)
@@ -1201,26 +1201,41 @@ class PfmDynamics:
             self.pfm_grid.mac_p2g_weight.data[1],
             tM=1,
             tP=N,
-            tU=0,  # because n+1 is equal to 0
+            tU=N + 1,
         )
 
-        # normalize mac_u, mac_p2g_weight 0(0)
+        # normalize mac_u, mac_p2g_weight n+1(N+1)
         self.P2G_normalize2D(
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],
             self.pfm_grid.mac_p2g_weight.data[0],
             self.pfm_grid.mac_p2g_weight.data[1],
-            tU=0,
+            tU=N + 1,
         )
 
-        # Poisson solve to get mac_uprime 0(0)
-        copy2D_with_time(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0], 0, 0)
-        copy2D_with_time(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1], 0, 0)
+        # Poisson solve to get mac_uprime n+1(N+1)
+        copy2D_with_time(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0], N + 1, N + 1)
+        copy2D_with_time(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1], N + 1, N + 1)
         self.solver.Poisson(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_p,
-            t=0,
+            t=N + 1,
         )
+
+    # * MAIN FUNCTION: save and load checkpoints
+    def save_checkpoint(self, tU: int, tC: int):
+        """
+        mac_uprime tU -> store -> mac_uprime_ckpt tC
+        """
+        copy2D_with_time(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_uprime_ckpt.data[0], tU, tC)
+        copy2D_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_uprime_ckpt.data[1], tU, tC)
+
+    def load_checkpoint(self, tU: int, tC: int):
+        """
+        mac_uprime_ckpt tC -> load -> mac_uprime 0
+        """
+        copy2D_with_time(self.pfm_grid.mac_uprime_ckpt.data[0], self.pfm_grid.mac_uprime.data[0], tC, tU)
+        copy2D_with_time(self.pfm_grid.mac_uprime_ckpt.data[1], self.pfm_grid.mac_uprime.data[1], tC, tU)
 
     ########################################################
     ################## BACKWARD VERSION ####################
