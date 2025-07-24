@@ -35,15 +35,11 @@ class LossFunc:
         self,
         ux: ti.template(),
         uy: ti.template(),
-        ux_alpha: ti.template(),
-        uy_alpha: ti.template(),
         time_step: ti.i32,
     ):
         # velocity
         for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
-            self.U_sum[None] += ((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2 * self.k_vel
-            # if i > 100:
-            #     self.U_sum[None] += ((ux[time_step, i, j] - 0.5) * ux_alpha[i, j]) ** 2 * self.k_vel
+            self.U_sum[None] += (ux[time_step, i, j] ** 2 + uy[time_step, i, j] ** 2) * self.k_vel
 
     @ti.kernel
     def compute_U_MSE3D(
@@ -59,62 +55,6 @@ class LossFunc:
         # velocity
         for i, j, k in ti.ndrange(ux.shape[1], ux.shape[2], ux.shape[3]):
             self.U_sum[None] += ((ux[time_step, i, j, k] - 0.2) * ux_alpha[i, j, k]) ** 2 * self.k_vel
-
-    def compute_U_MSE(
-        self,
-        mac_u,
-        mac_alpha,
-        time_step,
-    ):
-        """
-        Compute the MSE loss for the velocity field
-        """
-        if ti.static(self.dim == 2):
-            self.compute_U_MSE2D(
-                mac_u.data[0],
-                mac_u.data[1],
-                mac_alpha.data[0],
-                mac_alpha.data[1],
-                time_step,
-            )
-        elif ti.static(self.dim == 3):
-            self.compute_U_MSE3D(
-                mac_u.data[0],
-                mac_u.data[1],
-                mac_u.data[2],
-                mac_alpha.data[0],
-                mac_alpha.data[1],
-                mac_alpha.data[2],
-                time_step,
-            )
-
-    def compute_U_MSE__grad(
-        self,
-        mac_u,
-        mac_alpha,
-        time_step,
-    ):
-        """
-        Compute the MSE loss for the velocity field
-        """
-        if ti.static(self.dim == 2):
-            self.compute_U_MSE2D.grad(
-                mac_u.data[0],
-                mac_u.data[1],
-                mac_alpha.data[0],
-                mac_alpha.data[1],
-                time_step,
-            )
-        elif ti.static(self.dim == 3):
-            self.compute_U_MSE3D.grad(
-                mac_u.data[0],
-                mac_u.data[1],
-                mac_u.data[2],
-                mac_alpha.data[0],
-                mac_alpha.data[1],
-                mac_alpha.data[2],
-                time_step,
-            )
 
     @ti.kernel
     def compute_param_L2(

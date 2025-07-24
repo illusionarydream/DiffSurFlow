@@ -29,8 +29,8 @@ class Simulator:
         # Interval steps between two checkpoints
         self.episodes_num = self.total_steps // self.reinit_every + 1
         self.steps_shape = (
-            self.reinit_every + 1,
-            self.episodes_num + 1,
+            self.reinit_every + 2,  # +2 for robustness
+            self.episodes_num + 2,
         )
         print("Total steps:", self.total_steps, "inner steps num:", self.reinit_every, "episodes num:", self.episodes_num)
 
@@ -247,6 +247,36 @@ class Simulator:
         else:
             print("[Visualize] Output frame: ", frame_idx, "\n", flush=True)
 
+    def visualize_gradient(self, i: int, inner_idx: int):
+
+        write_mac_grid_vtk(
+            self.pfm_dyn.pfm_grid.res,
+            self.pfm_dyn.pfm_grid.dx,
+            [
+                {
+                    "mac_u": self.pfm_dyn.pfm_grid.mac_u.data[d].grad.to_numpy()[inner_idx],
+                    "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].grad.to_numpy()[inner_idx],
+                    "mac_alpha": self.pfm_dyn.level_set.mac_alpha[0].data[d].grad.to_numpy(),
+                }
+                for d in range(self.dim)
+            ],
+            [self.backdir + f"/mac_grad{d}_" + str(i) for d in range(self.dim)],
+        )
+
+        # write_particle_vtk(
+        #     self.pfm_dyn.pfm_particle.x0.to_numpy()[0],
+        #     {
+        #         "num": self.pfm_dyn.particle_num,
+        #         "x_viz": self.pfm_dyn.pfm_particle.x_viz.grad.to_numpy()[iU],
+        #         "m_viz": self.pfm_dyn.pfm_particle.m_viz.grad.to_numpy()[0],
+        #         "m_a": self.pfm_dyn.pfm_particle.m_a.grad.to_numpy()[0],
+        #         "x_c": self.pfm_dyn.pfm_particle.x_c.grad.to_numpy()[iU],
+        #     },
+        #     self.backdir + "/particle_" + str(i),
+        # )
+
+        print(f"[Grad] Output gradient of frame {i}.\n")
+
     def visualize_loss(self):
         plt.figure()
         plt.plot(self.loss_list, label="Loss")
@@ -255,42 +285,6 @@ class Simulator:
         plt.title("Loss over Iterations")
         plt.legend()
         plt.savefig(os.path.join(self.lossdir, "loss.png"))
-
-    def visualize_gradient(self, i: int, inner_idx: int):
-
-        if i % self.visualize_every == 0:
-            # TODO
-            # write_mac_grid_vtk(
-            #     self.pfm_dyn.pfm_grid.res,
-            #     self.pfm_dyn.pfm_grid.dx,
-            #     [
-            #         {
-            #             "mac_u": self.pfm_dyn.pfm_grid.mac_u.data[d].grad.to_numpy()[iU],
-            #             "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].grad.to_numpy()[iU],
-            #             "mac_umid": self.pfm_dyn.pfm_grid.mac_umid.data[d].grad.to_numpy()[iU],
-            #             "mac_umidprime": self.pfm_dyn.pfm_grid.mac_umidprime.data[d].grad.to_numpy()[iU],
-            #             "mac_p2g_weight": self.pfm_dyn.pfm_grid.mac_p2g_weight.data[d].grad.to_numpy()[iU],
-            #             "mac_u_viz": self.pfm_dyn.pfm_grid.mac_u_viz.data[d].grad.to_numpy()[iU],
-            #             "mac_alpha": self.pfm_dyn.level_set.mac_alpha[0].data[d].grad.to_numpy(),
-            #         }
-            #         for d in range(self.dim)
-            #     ],
-            #     [self.backdir + f"/mac_grad{d}_" + str(i) for d in range(self.dim)],
-            # )
-
-            # write_particle_vtk(
-            #     self.pfm_dyn.pfm_particle.x0.to_numpy()[0],
-            #     {
-            #         "num": self.pfm_dyn.particle_num,
-            #         "x_viz": self.pfm_dyn.pfm_particle.x_viz.grad.to_numpy()[iU],
-            #         "m_viz": self.pfm_dyn.pfm_particle.m_viz.grad.to_numpy()[0],
-            #         "m_a": self.pfm_dyn.pfm_particle.m_a.grad.to_numpy()[0],
-            #         "x_c": self.pfm_dyn.pfm_particle.x_c.grad.to_numpy()[iU],
-            #     },
-            #     self.backdir + "/particle_" + str(i),
-            # )
-
-            print(f"[Grad] Output gradient of frame {i}.\n")
 
     ############################
     ### Simulation Phase ###
@@ -304,7 +298,16 @@ class Simulator:
         def visualize_inner(inner_idx: int):
             total_idx = episode_idx * self.reinit_every + inner_idx
             print(f"[Forward] Start episode {episode_idx}, total idx {total_idx}, inner steps {inner_idx}.\n")
-            if self.use_visualization and total_idx % self.visualize_every == 0:
+
+            if not self.use_visualization:
+                return
+
+            # Mode1: Backward simulation
+            if self.use_gradient_descent and total_idx == self.total_steps:
+                self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
+
+            # Mode2: Forward simulation
+            if not self.use_gradient_descent and total_idx % self.visualize_every == 0:
                 self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
                 frame_idx[0] += 1
 
@@ -333,7 +336,7 @@ class Simulator:
             # Visualization
             visualize_inner(inner_idx)
 
-        # * P2G: mac_uprime n-0.5(n), x, T n(n) -> mac_uprime n(n+1)
+        # * P2G: m, grad_m 0(0), x, T n(n) -> mac_uprime n(n+1)
         if inner_steps == self.reinit_every:
             self.pfm_dyn.P2G(N=self.reinit_every)
 
@@ -342,7 +345,59 @@ class Simulator:
 
     @ti.ad.grad_for(one_episode)
     def one_episode_grad(self, episode_idx: int, frame_idx: list):
-        pass
+
+        def visualize_inner_grad(inner_idx: int):
+            total_idx = episode_idx * self.reinit_every + inner_idx
+            print(f"[Backprop] Start episode {episode_idx}, total idx {total_idx}, inner steps {inner_idx}.\n")
+            if self.use_visualize_grad and total_idx % self.visualize_every == 0:
+                self.visualize_gradient(i=total_idx, inner_idx=inner_idx)
+
+        # dt should be fixed for the whole episode
+        assert self.use_CFL is False, "CFL condition should be disabled for backward optimization."
+        dt = self.fixed_dt
+
+        # * Recover intermediate state
+        self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx)
+        self.pfm_dyn.G2P(dt=dt)
+        inner_steps = min(self.reinit_every, self.total_steps - episode_idx * self.reinit_every)
+        for inner_idx in range(2, inner_steps):
+            self.pfm_dyn.advection(
+                dt=dt,
+                tU=inner_idx,
+                tP=inner_idx,
+            )
+        if inner_steps == self.reinit_every:
+            self.pfm_dyn.P2G(N=self.reinit_every)
+
+        # * Backpropagation of the dynamics
+        if inner_steps == self.reinit_every:
+            # mac_uprime_ckpt.grad episode_idx+1 -> mac_uprime n(n+1)
+            self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
+
+            self.pfm_dyn.P2G_grad(N=self.reinit_every)
+
+        # n-1 ~ 2 steps, total n-2 steps
+        for inner_idx in range(inner_steps - 1, 1, -1):
+            self.pfm_dyn.advection_grad(
+                dt=dt,
+                tU=inner_idx,
+                tP=inner_idx,
+            )
+
+            # Visualization
+            visualize_inner_grad(inner_idx)
+
+        self.pfm_dyn.G2P_grad(dt=dt)
+
+        # Visualization for the first two steps
+        for inner_idx in range(2):
+            visualize_inner_grad(inner_idx)
+
+        # mac_uprime.grad 0(0) -> mac_uprime_ckpt.grad episode_idx
+        self.pfm_dyn.load_checkpoint_grad(tU=0, tC=episode_idx)
+
+        # * Clear the temporary gradient of dynamics
+        self.pfm_dyn.clear_temporary_grad()
 
     def forward(self, iter=-1):
         """
@@ -351,27 +406,33 @@ class Simulator:
         # * Initialize the scene
         self.init_scene()
 
-        frame_idx = [0]  # for visualization and reference pass
+        frame_idx = [0] if iter == -1 else [iter]  # use iter as frame_idx for backward simulation
 
         for episode_idx in range(self.episodes_num):
             # * Run several steps of the simulation
             start_time = time.time()
-            self.one_episode(episode_idx=episode_idx, frame_idx=frame_idx)
+            self.one_episode(
+                episode_idx,
+                frame_idx,
+            )
             end_time = time.time()
             print(f"[Forward] Episode {episode_idx} took {end_time - start_time:.2f} seconds.\n")
 
     def clear_grad(self):
-        # clear the temporary gradient of dynamics
-        # self.pfm_dyn.clear_temporary_grad()
-
-        # clear the constant gradient of dynamics
-        # self.pfm_dyn.clear_constant_grad()
+        # clear the global gradient of dynamics
+        self.pfm_dyn.clear_global_grad()
 
         # optimizer
         self.optimizer.zero_grad(params_list=[])  # TODO: Need to be set each time
 
     def compute_loss(self, verbose=False):
-        # * Compute loss
+        self.loss_func.compute_U_MSE2D(
+            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+            time_step=self.episodes_num - 1,
+        )
+
+        # compute the final loss
         self.loss_func.compute_loss(
             param_list=[],  # TODO: Need to be set each time
             verbose=verbose,

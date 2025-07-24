@@ -1016,6 +1016,27 @@ class PfmDynamics:
             if p2g_weight_z[tU, i, j, k] > 0:
                 u_z[tU, i, j, k] /= p2g_weight_z[tU, i, j, k] + eps
 
+    @ti.kernel
+    def P2G_normalize2D_grad(
+        self,
+        u_x: ti.template(),
+        u_y: ti.template(),
+        p2g_weight_x: ti.template(),
+        p2g_weight_y: ti.template(),
+        tU: int,
+    ):
+        for i, j in ti.ndrange(u_x.shape[1], u_x.shape[2]):
+            if p2g_weight_x[tU, i, j] > 0:
+                w = ti.max(p2g_weight_x[tU, i, j], eps)
+                u_x.grad[tU, i, j] /= w
+                p2g_weight_x.grad[tU, i, j] = u_x.grad[tU, i, j] * (-u_x[tU, i, j] / w**2)
+
+        for i, j in ti.ndrange(u_y.shape[1], u_y.shape[2]):
+            if p2g_weight_y[tU, i, j] > 0:
+                w = ti.max(p2g_weight_y[tU, i, j], eps)
+                u_y.grad[tU, i, j] /= w
+                p2g_weight_y.grad[tU, i, j] = u_y.grad[tU, i, j] * (-u_y[tU, i, j] / w**2)
+
     #######################################################
     ################## FORWARD VERSION ####################
     #######################################################
@@ -1085,7 +1106,7 @@ class PfmDynamics:
     # * MAIN FUNCTION: Grid2Particle
     def G2P(self, dt: float):
         """
-        Step1: init x0(uniform redistributed), T0(I)
+        Step1: init x0(uniform redistributed), T0(I), mac_u/mac_p2g(0)
         Step2: mac_uprime 0 -> G2P -> m, grad_m 0
         # ** Inner step 0 ** #
         Step3: mac_uprime 0 -> RK4 -> mac_u 0.5, Poisson solve to get mac_uprime 0.5
@@ -1106,6 +1127,12 @@ class PfmDynamics:
 
         # T0 identity
         reset_identity2D(self.pfm_particle.T)
+
+        # mac_u/mac_p2g(0)
+        self.pfm_grid.mac_p2g_weight.data[0].fill(0.0)
+        self.pfm_grid.mac_p2g_weight.data[1].fill(0.0)
+        self.pfm_grid.mac_u.data[0].fill(0.0)
+        self.pfm_grid.mac_u.data[1].fill(0.0)
 
         # mac_uprime 0(0) -> G2P -> m, grad_m 0(0)
         self.init_particles_imp_and_grad2D(
@@ -1187,10 +1214,6 @@ class PfmDynamics:
         )
 
         # m, grad_m 1(1), x n(N) -> P2G -> mac_u, mac_p2g n+1(N+1), and normalize.
-        self.pfm_grid.mac_p2g_weight.data[0].fill(0.0)
-        self.pfm_grid.mac_p2g_weight.data[1].fill(0.0)
-        self.pfm_grid.mac_u.data[0].fill(0.0)
-        self.pfm_grid.mac_u.data[1].fill(0.0)
         self.P2G2D(
             self.pfm_particle.m,
             self.pfm_particle.grad_m,
@@ -1232,7 +1255,7 @@ class PfmDynamics:
 
     def load_checkpoint(self, tU: int, tC: int):
         """
-        mac_uprime_ckpt tC -> load -> mac_uprime 0
+        mac_uprime_ckpt tC -> load -> mac_uprime tU
         """
         copy2D_with_time(self.pfm_grid.mac_uprime_ckpt.data[0], self.pfm_grid.mac_uprime.data[0], tC, tU)
         copy2D_with_time(self.pfm_grid.mac_uprime_ckpt.data[1], self.pfm_grid.mac_uprime.data[1], tC, tU)
@@ -1240,3 +1263,180 @@ class PfmDynamics:
     ########################################################
     ################## BACKWARD VERSION ####################
     ########################################################
+
+    # * MAIN FUNCTION: Advection
+    def advection_grad(self, dt: float, tU: int, tP: int):
+        # x.grad, T.grad t+1(tP+1) -> x.grad, T.grad t(tP), mac_uprime.grad t+0.5(tU+1)
+        self.RK4_particle2D.grad(
+            self.pfm_particle.x,
+            self.pfm_particle.T,
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            dt,
+            advect_psi=1,
+            tP=tP,
+            tU=tU + 1,
+        )
+
+        # Poisson solve to get mac_u.grad t+0.5(t+1)
+        self.grad_solver.Poisson_grad(
+            self.pfm_grid.mac_uprime,
+            self.pfm_grid.mac_u,
+            self.pfm_grid.mac_p,
+            t=tU + 1,
+            use_update_alpha=False,  # TODO: whether update alpha?
+        )
+
+        # mac_u.grad t+0.5(t+1) -> mac_uprime.grad t-0.5(t) t-1.5(t-1), apply Leapfrog RK4 advection
+        self.Leapfrog_RK4_advect2D.grad(
+            self.pfm_grid.mac_u.data[0],
+            self.pfm_grid.mac_u.data[1],
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            self.pfm_grid.mac_X0.data[0],
+            self.pfm_grid.mac_X0.data[1],
+            self.pfm_grid.mac_T0.data[0],
+            self.pfm_grid.mac_T0.data[1],
+            dt=2 * dt,  # leapfrog dt = 2 * dt
+            tU=tU,  # tU -> tU + 1
+        )
+
+    # * MAIN FUNCTION: Grid2Particle
+    def G2P_grad(self, dt: float):
+        # * Advect two special steps, which cannot be applied the leapfrog RK4 advection method
+        for i in range(1, -1, -1):  # i = 1, 0
+            # x.grad, T.grad t+1 -> x.grad, T.grad t, mac_uprime.grad t+0.5(t+1)
+            self.RK4_particle2D.grad(
+                self.pfm_particle.x,
+                self.pfm_particle.T,
+                self.pfm_grid.mac_uprime.data[0],
+                self.pfm_grid.mac_uprime.data[1],
+                dt,
+                advect_psi=1,
+                tP=i,
+                tU=i + 1,
+            )
+
+            # Poisson solve to get mac_u.grad t+0.5(t+1)
+            self.grad_solver.Poisson_grad(
+                self.pfm_grid.mac_uprime,
+                self.pfm_grid.mac_u,
+                self.pfm_grid.mac_p,
+                t=i + 1,
+                use_update_alpha=False,  # TODO: whether update alpha?
+            )
+
+            # mac_u.grad t+0.5(t+1) -> mac_uprime.grad t-0.5(t), apply uniform RK4 advection
+            self.RK4_advect2D.grad(
+                self.pfm_grid.mac_u.data[0],
+                self.pfm_grid.mac_u.data[1],
+                self.pfm_grid.mac_uprime.data[0],
+                self.pfm_grid.mac_uprime.data[1],
+                self.pfm_grid.mac_X0.data[0],
+                self.pfm_grid.mac_X0.data[1],
+                self.pfm_grid.mac_T0.data[0],
+                self.pfm_grid.mac_T0.data[1],
+                0.5 * dt * (i + 1),  # * dt/2 for i=0, dt for i=1
+                tU=i,  # i -> i + 1
+            )
+
+        # m.grad, grad_m.grad 0 -> mac_uprime.grad 0
+        self.init_particles_imp_and_grad2D.grad(
+            self.pfm_particle.m,
+            self.pfm_particle.x,
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            self.pfm_particle.grad_m,
+            tM=0,
+            tP=0,
+            tU=0,
+        )
+
+    # * MAIN FUNCTION: Particle2Grid
+    def P2G_grad(self, N: int):
+        # Poisson solve to get mac_u.grad n+1(N+1)
+        self.grad_solver.Poisson_grad(
+            self.pfm_grid.mac_uprime,
+            self.pfm_grid.mac_u,
+            self.pfm_grid.mac_p,
+            t=N + 1,
+        )
+
+        # normalize mac_u.grad, mac_p2g_weight.grad n+1(N+1)
+        self.P2G_normalize2D_grad(
+            self.pfm_grid.mac_u.data[0],
+            self.pfm_grid.mac_u.data[1],
+            self.pfm_grid.mac_p2g_weight.data[0],
+            self.pfm_grid.mac_p2g_weight.data[1],
+            tU=N + 1,
+        )
+
+        # mac_u.grad, mac_p2g_weight.grad n+1(N+1) -> m.grad, grad_m.grad 1(1), x.grad n(N)
+        self.P2G2D.grad(
+            self.pfm_particle.m,
+            self.pfm_particle.grad_m,
+            self.pfm_particle.x,
+            self.pfm_grid.mac_u.data[0],
+            self.pfm_grid.mac_u.data[1],
+            self.pfm_grid.mac_p2g_weight.data[0],
+            self.pfm_grid.mac_p2g_weight.data[1],
+            tM=1,
+            tP=N,
+            tU=N + 1,
+        )
+
+        # m.grad, grad_m.grad 1(1) -> m.grad, grad_m.grad 0(0), T n(N)
+        self.update_particles_imp_and_grad.grad(
+            self.pfm_particle.m,
+            self.pfm_particle.grad_m,
+            self.pfm_particle.T,
+            tM=0,  # 0 -> 1
+            tP=N,
+        )
+
+    # * MAIN FUNCTION: save and load checkpoints
+    def save_checkpoint_grad(self, tU: int, tC: int):
+        copy2D_with_time.grad(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_uprime_ckpt.data[0], tU, tC)
+        copy2D_with_time.grad(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_uprime_ckpt.data[1], tU, tC)
+
+    def load_checkpoint_grad(self, tU: int, tC: int):
+        copy2D_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[0], self.pfm_grid.mac_uprime.data[0], tC, tU)
+        copy2D_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[1], self.pfm_grid.mac_uprime.data[1], tC, tU)
+
+    # * MAIN FUNCTION: clear gradients
+    def clear_temporary_grad(self):
+        # grid
+        self.pfm_grid.mac_uprime.data[0].grad.fill(0.0)
+        self.pfm_grid.mac_uprime.data[1].grad.fill(0.0)
+        self.pfm_grid.mac_u.data[0].grad.fill(0.0)
+        self.pfm_grid.mac_u.data[1].grad.fill(0.0)
+        self.pfm_grid.mac_p2g_weight.data[0].grad.fill(0.0)
+        self.pfm_grid.mac_p2g_weight.data[1].grad.fill(0.0)
+
+        # particles
+        self.pfm_particle.x.grad.fill(0.0)
+        self.pfm_particle.T.grad.fill(0.0)
+        self.pfm_particle.m.grad.fill(0.0)
+        self.pfm_particle.grad_m.grad.fill(0.0)
+
+    def clear_global_grad(self):
+        # grid
+        self.pfm_grid.mac_uprime.data[0].grad.fill(0.0)
+        self.pfm_grid.mac_uprime.data[1].grad.fill(0.0)
+        self.pfm_grid.mac_uprime_ckpt.data[0].grad.fill(0.0)
+        self.pfm_grid.mac_uprime_ckpt.data[1].grad.fill(0.0)
+        self.pfm_grid.mac_u.data[0].grad.fill(0.0)
+        self.pfm_grid.mac_u.data[1].grad.fill(0.0)
+        self.pfm_grid.mac_p2g_weight.data[0].grad.fill(0.0)
+        self.pfm_grid.mac_p2g_weight.data[1].grad.fill(0.0)
+        self.pfm_grid.grid_u.grad.fill(0.0)
+        self.pfm_grid.grid_w.grad.fill(0.0)
+
+        # particles
+        self.pfm_particle.x.grad.fill(0.0)
+        self.pfm_particle.T.grad.fill(0.0)
+        self.pfm_particle.m.grad.fill(0.0)
+        self.pfm_particle.grad_m.grad.fill(0.0)
+
+        # levelset
+        self.level_set.clear_grad()
