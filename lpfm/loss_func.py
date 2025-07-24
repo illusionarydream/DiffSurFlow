@@ -57,6 +57,20 @@ class LossFunc:
             self.U_sum[None] += ((ux[time_step, i, j, k] - 0.2) * ux_alpha[i, j, k]) ** 2 * self.k_vel
 
     @ti.kernel
+    def compute_UV_MSE2D(
+        self,
+        ux: ti.template(),
+        uy: ti.template(),
+        vx: ti.template(),
+        vy: ti.template(),
+        u_step: ti.i32,
+        v_step: ti.i32,
+    ):
+        # velocity
+        for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
+            self.U_sum[None] += ((ux[u_step, i, j] - vx[v_step, i, j]) ** 2 + (uy[u_step, i, j] - vy[v_step, i, j]) ** 2) * self.k_vel
+
+    @ti.kernel
     def compute_param_L2(
         self,
         param: ti.template(),

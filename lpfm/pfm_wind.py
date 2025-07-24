@@ -20,6 +20,8 @@ class PfmWind:
     # * reset
     def reset(self):
         self.grid_init_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.needs_grad)
+        self.grid_goal_u = ti.Vector.field(self.dim, float, shape=self.res)
+        self.mac_goal_u = MacField(self.dim, self.res, 1, float, float)
 
     # * gradient
     def clear_grad(self):
@@ -66,12 +68,29 @@ class PfmWind:
 
     # * Main functions:
     def init_initial_velocity(self, ctr_X0):
+        # * initial wind
         # leapfrog velocity initialization
         init_func.leapfrog_vel_func(
             self.grid_init_u,
             ctr_X0,
             control=self.vorticity_control,
             control_num=self.vorticity_control.shape[0] // 4,
+        )
+
+        # * goal wind
+        init_func.leapfrog_vel_func(
+            self.grid_goal_u,
+            ctr_X0,
+            control=ti.Vector([0.5, 0.5, 0.8, -3.92]),
+            control_num=1,
+        )
+
+        # grid_goal_u -> mac_goal_u
+        split_central_vector2D_with_time(
+            central=self.grid_goal_u,
+            horizontal=self.mac_goal_u.data[0],
+            vertical=self.mac_goal_u.data[1],
+            t=0,
         )
 
     def init_initial_velocity_grad(self, ctr_X0):

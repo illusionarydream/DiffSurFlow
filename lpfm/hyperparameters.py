@@ -37,8 +37,8 @@ def define_config(exp_name="diffpfm"):
         #
         # Backpropagation and Optimization Settings
         "use_gradient_descent": True,
-        "N_iters": 10,
-        "learning_rate": 3e-1,
+        "N_iters": 20,
+        "learning_rate": 1e-1,
         "use_intermediate_loss": True,
         "intermediate_loss_start": 0,
         "intermediate_loss_every": 100,  # select a irregular interval

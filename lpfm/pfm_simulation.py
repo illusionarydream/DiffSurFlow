@@ -157,7 +157,7 @@ class Simulator:
             mac_u=self.pfm_dyn.pfm_grid.mac_u,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
             t=0,
-            use_update_alpha=False,  # TODO: Need to be set each time
+            use_update_alpha=False,  # TODO: whether update alpha?
         )
 
         # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
@@ -253,11 +253,18 @@ class Simulator:
 
         # * output the checkpoint: mac velocity
         if self.use_save_ckpt:
-            # save grid_u
-            np.save(
-                os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npy"),
-                self.pfm_dyn.pfm_grid.grid_u.to_numpy(),
-            )
+
+            if self.use_gradient_descent:
+                # save control parameters
+                self.pfm_dyn.pfm_wind.save_ckpts(
+                    os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npy"),
+                )
+            else:
+                # save grid_u
+                np.save(
+                    os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npy"),
+                    self.pfm_dyn.pfm_grid.grid_u.to_numpy(),
+                )
 
         # * output the phi (SDF) field
         if self.use_save_levelset:
@@ -265,16 +272,6 @@ class Simulator:
                 base_dir=self.levelsetdir,
                 idx=frame_idx,
             )
-
-        # ? debug
-        # x_viz_np = self.pfm_dyn.pfm_particle.x_viz.to_numpy()[0, 0]
-        # x_viz_file = os.path.join(self.particlesdir, "x_viz.npy")
-        # if os.path.exists(x_viz_file):
-        #     existing = np.load(x_viz_file)
-        #     combined = np.concatenate([existing, x_viz_np], axis=0)
-        #     np.save(x_viz_file, combined)
-        # else:
-        #     np.save(x_viz_file, x_viz_np)
 
         if self.use_gradient_descent:
             print("[Visualize] Output Iteration: ", frame_idx, "\n", flush=True)
@@ -410,22 +407,30 @@ class Simulator:
 
             self.pfm_dyn.P2G_grad(N=self.reinit_every)
 
-        # n-1 ~ 2 steps, total n-2 steps
-        for inner_idx in range(inner_steps - 1, 1, -1):
-            self.pfm_dyn.advection_grad(
-                dt=dt,
-                tU=inner_idx,
-                tP=inner_idx,
-            )
+        if inner_steps == self.reinit_every:
+            # ! Special mode
+            self.pfm_dyn.Overload_grad(N=self.reinit_every, dt=dt)
 
             # Visualization
-            visualize_inner_grad(inner_idx)
+            visualize_inner_grad(0)
+        else:
+            # ! Uniform mode
+            # n-1 ~ 2 steps, total n-2 steps
+            for inner_idx in range(inner_steps - 1, 1, -1):
+                self.pfm_dyn.advection_grad(
+                    dt=dt,
+                    tU=inner_idx,
+                    tP=inner_idx,
+                )
 
-        self.pfm_dyn.G2P_grad(dt=dt)
+                # Visualization
+                visualize_inner_grad(inner_idx)
 
-        # Visualization for the first two steps
-        for inner_idx in range(2):
-            visualize_inner_grad(inner_idx)
+            self.pfm_dyn.G2P_grad(dt=dt)
+
+            # Visualization for the first two steps
+            for inner_idx in range(2):
+                visualize_inner_grad(inner_idx)
 
         # mac_uprime.grad 0(0) -> mac_uprime_ckpt.grad episode_idx
         self.pfm_dyn.load_checkpoint_grad(tU=0, tC=episode_idx)
@@ -462,10 +467,18 @@ class Simulator:
         )  # TODO: Need to be set each time
 
     def compute_loss(self, verbose=False):
-        self.loss_func.compute_U_MSE2D(
-            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-            time_step=self.episodes_num - 1,
+        # self.loss_func.compute_U_MSE2D(
+        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+        #     time_step=self.episodes_num - 1,
+        # )
+        self.loss_func.compute_UV_MSE2D(
+            ux=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+            uy=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+            vx=self.pfm_dyn.pfm_wind.mac_goal_u.data[0],
+            vy=self.pfm_dyn.pfm_wind.mac_goal_u.data[1],
+            u_step=self.episodes_num - 1,
+            v_step=0,
         )
 
         # compute the final loss
