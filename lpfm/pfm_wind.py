@@ -1,0 +1,97 @@
+import taichi as ti
+import numpy as np
+import init_func
+from mac_field import MacField
+from taichi_utils import *
+
+
+@ti.data_oriented
+class PfmWind:
+    def __init__(self, dim, res, needs_grad=False):
+        self.dim = dim
+        self.res = tuple(res)
+        self.needs_grad = needs_grad
+
+        self.reset()
+
+        # * controller
+        self.vorticity_control = ti.field(float, shape=(16,), needs_grad=self.needs_grad)
+
+    # * reset
+    def reset(self):
+        self.grid_init_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.needs_grad)
+
+    # * gradient
+    def clear_grad(self):
+        # field
+        self.grid_init_u.grad.fill(0.0)
+
+        # controller
+        self.vorticity_control.grad.fill(0.0)
+
+    def get_shape(self):
+        # return [self.grid_init_u.shape]
+        return [self.vorticity_control.shape]
+
+    def get_parameter(self):
+        # return [self.grid_init_u]
+        return [self.vorticity_control]
+
+    # * initialization
+    def init_control_params(self):
+        # fmt: off
+        self.vorticity_control.from_numpy(
+            np.array(
+                [
+                    0.25, 0.25, 0.5, -3.22,  # control 1
+                    0.25, 0.75, -0.5, -3.22,  # control 2
+                    0.75, 0.25, 0.5, -3.22,  # control 3
+                    0.75, 0.75, -0.5, -3.22   # control 4
+                ],
+                dtype=np.float32,
+            )
+        )
+        # fmt: on
+
+        # fmt: off
+        # self.vorticity_control.from_numpy(
+        #     np.array(
+        #         [
+        #             0.5, 0.5, 0.5, -3.22,  # control 1
+        #         ],
+        #         dtype=np.float32,
+        #     )
+        # )
+        # fmt: on
+
+    # * Main functions:
+    def init_initial_velocity(self, ctr_X0):
+        # leapfrog velocity initialization
+        init_func.leapfrog_vel_func(
+            self.grid_init_u,
+            ctr_X0,
+            control=self.vorticity_control,
+            control_num=self.vorticity_control.shape[0] // 4,
+        )
+
+    def init_initial_velocity_grad(self, ctr_X0):
+        # leapfrog velocity initialization with gradient
+        init_func.leapfrog_vel_func.grad(
+            self.grid_init_u,
+            ctr_X0,
+            control=self.vorticity_control,
+            control_num=self.vorticity_control.shape[0] // 4,
+        )
+
+    # * load and save control parameters
+    def load_ckpts(self, ckpt_path):
+        ckpt = np.load(ckpt_path)
+        self.vorticity_control.from_numpy(ckpt["vorticity_control"])
+        print("PfmWind control parameters loaded from", ckpt_path)
+
+    def save_ckpts(self, ckpt_path):
+        ckpt = {
+            "vorticity_control": self.vorticity_control.to_numpy(),
+        }
+        np.savez(ckpt_path, **ckpt)
+        print("PfmWind control parameters saved to", ckpt_path)

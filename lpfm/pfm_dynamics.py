@@ -10,6 +10,7 @@ from pfm_particle import PfmParticle
 from pfm_grid import PfmGrid
 from intp import GridInterpolator
 from level_set import NeuralLevelSet2D, NeuralLevelSet3D
+from pfm_wind import PfmWind
 
 
 @ti.data_oriented
@@ -58,6 +59,13 @@ class PfmDynamics:
             dx=self.dx,
             boundary_types=self.boundary_types,
             base_level=3,
+            needs_grad=self.use_gradient_descent,
+        )
+
+        # * Initialize the wind
+        self.pfm_wind = PfmWind(
+            dim=self.dim,
+            res=self.res,
             needs_grad=self.use_gradient_descent,
         )
 
@@ -1440,3 +1448,6 @@ class PfmDynamics:
 
         # levelset
         self.level_set.clear_grad()
+
+        # wind
+        self.pfm_wind.clear_grad()

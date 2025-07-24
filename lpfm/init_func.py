@@ -96,6 +96,7 @@ def leapfrog_vel_func(vf: ti.template(), pf: ti.template(), control: ti.template
     """
     for i, j in vf:
         # transform control to vector
+        sum = ti.Vector([0.0, 0.0])
         for k in ti.static(range(control_num)):
             cs = ti.Vector([control[k * 4], control[k * 4 + 1]])
             ws = control[k * 4 + 2]
@@ -104,7 +105,9 @@ def leapfrog_vel_func(vf: ti.template(), pf: ti.template(), control: ti.template
             p = pf[i, j] - cs
             r = ti.sqrt(p.x * p.x + p.y * p.y)
             addition = angular_vel_func(r, ds, -0.01) * ws * ti.Vector([-p.y, p.x])
-            vf[i, j] += addition
+            sum += addition
+
+        vf[i, j] = sum
 
 
 @ti.kernel

@@ -54,7 +54,7 @@ class Simulator:
         self.loss_list = []
         self.loss_func = LossFunc(dim=self.dim)
         self.optimizer = AdamOptimizer(
-            shape_list=[],  # TODO: Need to be set each time
+            shape_list=self.pfm_dyn.pfm_wind.get_shape(),  # TODO: Need to be set each time
             lr=self.learning_rate,
             beta1=0.9,
             beta2=0.999,
@@ -80,6 +80,7 @@ class Simulator:
     def load_initial_state(self):
         print("[LOAD] Loading the initial state")
         # * set initial velocity controller
+        self.pfm_dyn.pfm_wind.init_control_params()
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
@@ -92,23 +93,14 @@ class Simulator:
         self.pfm_dyn.level_set.init_levelset()
 
         # * Initialize the velocity
-        # leapfrog velocity initialization
-        x_pos = 0.25
-        decay_rate = -3.912
-        init_func.leapfrog_vel_func(
-            self.pfm_dyn.pfm_grid.grid_u,
-            self.pfm_dyn.pfm_grid.ctr_X0,
-            control=ti.Vector(
-                [x_pos, 0.62, -0.5, decay_rate, x_pos, 0.38, 0.5, decay_rate, x_pos, 0.74, -0.5, decay_rate, x_pos, 0.26, 0.5, decay_rate]
-            ),
-            control_num=4,
-            # control=ti.Vector([0.5, 0.5, 0.5, -3.22]),
-            # control_num=1,
+        # init grid_init_u
+        self.pfm_dyn.pfm_wind.init_initial_velocity(
+            ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
 
-        # grid_u -> mac_u 0(0)
+        # grid_init_u -> mac_u 0(0)
         split_central_vector2D_with_time(
-            central=self.pfm_dyn.pfm_grid.grid_u,
+            central=self.pfm_dyn.pfm_wind.grid_init_u,
             horizontal=self.pfm_dyn.pfm_grid.mac_u.data[0],
             vertical=self.pfm_dyn.pfm_grid.mac_u.data[1],
             t=0,
@@ -137,7 +129,49 @@ class Simulator:
         if self.backward_verbose:
             print("[Backprop] Running initialization")
 
-        # TODO
+        # * Recover the initial state
+        self.pfm_dyn.pfm_wind.init_initial_velocity(
+            ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
+        )
+        split_central_vector2D_with_time(
+            central=self.pfm_dyn.pfm_wind.grid_init_u,
+            horizontal=self.pfm_dyn.pfm_grid.mac_u.data[0],
+            vertical=self.pfm_dyn.pfm_grid.mac_u.data[1],
+            t=0,
+        )
+        copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_uprime.data[0], 0, 0)
+        copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_uprime.data[1], 0, 0)
+        self.pfm_dyn.solver.Poisson(
+            mac_u=self.pfm_dyn.pfm_grid.mac_uprime,
+            pressure=self.pfm_dyn.pfm_grid.mac_p,
+            t=0,
+        )
+
+        # * Backpropagation of the initial state
+        # mac_uprime_ckpt.grad 0(0) -> mac_uprime 0(0)
+        self.pfm_dyn.save_checkpoint_grad(tU=0, tC=0)
+
+        # mac_uprime.grad 0(0) -> mac_u 0(0)
+        self.pfm_dyn.grad_solver.Poisson_grad(
+            mac_uprime=self.pfm_dyn.pfm_grid.mac_uprime,
+            mac_u=self.pfm_dyn.pfm_grid.mac_u,
+            pressure=self.pfm_dyn.pfm_grid.mac_p,
+            t=0,
+            use_update_alpha=False,  # TODO: Need to be set each time
+        )
+
+        # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
+        split_central_vector2D_with_time.grad(
+            central=self.pfm_dyn.pfm_wind.grid_init_u,
+            horizontal=self.pfm_dyn.pfm_grid.mac_u.data[0],
+            vertical=self.pfm_dyn.pfm_grid.mac_u.data[1],
+            t=0,
+        )
+
+        # grid_init_u.grad 0(0) -> controller.grad
+        self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
+            ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
+        )
 
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
@@ -423,7 +457,9 @@ class Simulator:
         self.pfm_dyn.clear_global_grad()
 
         # optimizer
-        self.optimizer.zero_grad(params_list=[])  # TODO: Need to be set each time
+        self.optimizer.zero_grad(
+            params_list=self.pfm_dyn.pfm_wind.get_parameter(),
+        )  # TODO: Need to be set each time
 
     def compute_loss(self, verbose=False):
         self.loss_func.compute_U_MSE2D(
@@ -434,10 +470,10 @@ class Simulator:
 
         # compute the final loss
         self.loss_func.compute_loss(
-            param_list=[],  # TODO: Need to be set each time
+            param_list=self.pfm_dyn.pfm_wind.get_parameter(),
             verbose=verbose,
             save_path=self.lossdir,
-        )
+        )  # TODO: Need to be set each time
 
         self.loss_list.append(self.loss_func.loss[None])
         if self.use_visualize_loss and self.use_wandb:
@@ -470,7 +506,7 @@ class Simulator:
                     self.compute_loss(verbose=True)
 
                 # * gradient descent
-                self.optimizer.step([])  # TODO: Need to be set each time
+                self.optimizer.step(self.pfm_dyn.pfm_wind.get_parameter())  # TODO: Need to be set each time
 
                 # * clear the gradient
                 self.clear_grad()
