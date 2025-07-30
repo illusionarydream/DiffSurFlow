@@ -550,5 +550,12 @@ class Simulator:
             if self.use_visualize_loss:
                 self.visualize_loss()
 
+        # ? debug
+        # print("Grid RK4:", self.pfm_dyn.time_list["Grid RK4"])
+        # print("Particle RK4:", self.pfm_dyn.time_list["Particle RK4"])
+        # print("Pressure Project:", self.pfm_dyn.time_list["Pressure Project"])
+        # print("G2P:", self.pfm_dyn.time_list["G2P"])
+        # print("P2G:", self.pfm_dyn.time_list["P2G"])
+
     def grid_search(self):
         pass
