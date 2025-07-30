@@ -250,7 +250,7 @@ class NeuralLevelSet2D:
         """
         for I in ti.grouped(self.mac_usolid.data[0]):
             if I[0] < 1 and self.boundary_types[0, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[0][I] = 0
+                self.mac_usolid.data[0][I] = 0.2  # TODO: need to be changed
             elif I[0] > self.res[0] - 1 and self.boundary_types[0, 1] == level_set_utils.SOLID:
                 self.mac_usolid.data[0][I] = 0
             else:
@@ -276,15 +276,15 @@ class NeuralLevelSet2D:
     # * Main function
     def init_levelset(self):
         # calculate the area of obstacle to normalize the area
-        # self.polar_controller.calculate_area()
-        # self.polar_controller.calculate_ratio()
+        self.polar_controller.calculate_area()
+        self.polar_controller.calculate_ratio()
 
         # ? debug
-        # print("Ratio: ", self.polar_controller.ratio)
+        print("Ratio: ", self.polar_controller.ratio)
 
         # phi init
-        # self.init_phi(self.center)
-        self.init_constant_phi(1.0)
+        self.init_phi(self.center)
+        # self.init_constant_phi(1.0)
         # self.init_amplifier_phi(self.k)
         # self.init_ellipse_phi(
         #     center=ti.Vector([0.5, 0.5]),
@@ -304,21 +304,21 @@ class NeuralLevelSet2D:
         # mac_usolid init
         self.init_mac_usolid()
 
-    # def init_levelset__grad(self):
-    #     # mac_alpha.grad -> phi.grad
-    #     self.init_mac_alpha.grad()
+    def init_levelset_grad(self):
+        # mac_alpha.grad -> phi.grad
+        self.init_mac_alpha.grad()
 
-    #     # phi.grad -> radius.grad
-    #     self.init_phi.grad(self.center)
-    #     # self.init_amplifier_phi.grad(self.k)
-    #     # self.init_ellipse_phi.grad(
-    #     #     center=ti.Vector([0.5, 0.5]),
-    #     #     radius=self.radius,
-    #     #     k=self.k,
-    #     # )
+        # phi.grad -> radius.grad
+        self.init_phi.grad(self.center)
+        # self.init_amplifier_phi.grad(self.k)
+        # self.init_ellipse_phi.grad(
+        #     center=ti.Vector([0.5, 0.5]),
+        #     radius=self.radius,
+        #     k=self.k,
+        # )
 
-    #     self.polar_controller.calculate_ratio.grad()
-    #     self.polar_controller.calculate_area.grad()
+        self.polar_controller.calculate_ratio.grad()
+        self.polar_controller.calculate_area.grad()
 
     # * Gradient
     def clear_grad(self):

@@ -3,6 +3,7 @@ import time
 import numpy as np
 
 from taichi_utils import *
+from write_vtk import write_grid_vtk, write_mac_grid_vtk
 import level_set_utils
 
 

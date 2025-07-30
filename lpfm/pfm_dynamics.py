@@ -51,7 +51,8 @@ class PfmDynamics:
 
         # * Initialize level set
         # AIR = Dirichlet, SOLID = Neumann
-        self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)
+        # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
+        self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
 
         self.level_set = NeuralLevelSet2D(
             dim=self.dim,
@@ -765,7 +766,9 @@ class PfmDynamics:
         T_x0: ti.template(),  # constant, (res[0], res[1])
         T_y0: ti.template(),  # constant, (res[0], res[1])
         dt: float,
-        tU: int,
+        tU_in: int,
+        tU_mid: int,
+        tU_out: int,
     ):
         """
         Leapfrog midpoint RK4 advection method.
@@ -779,7 +782,7 @@ class PfmDynamics:
                 u_x0,
                 u_y0,
                 psi_x0[i, j],
-                tU,
+                tU_mid,
             )
             dT_x_dt1 = grad_u_at_psi @ T_x0[i, j]  # time derivative of T
             # prepare second
@@ -790,7 +793,7 @@ class PfmDynamics:
                 u_x0,
                 u_y0,
                 psi_x1,
-                tU,
+                tU_mid,
             )
             dT_x_dt2 = grad_u_at_psi @ T_x1  # time derivative of T
             # prepare third
@@ -801,7 +804,7 @@ class PfmDynamics:
                 u_x0,
                 u_y0,
                 psi_x2,
-                tU,
+                tU_mid,
             )
             dT_x_dt3 = grad_u_at_psi @ T_x2  # time derivative of T
             # prepare fourth
@@ -812,7 +815,7 @@ class PfmDynamics:
                 u_x0,
                 u_y0,
                 psi_x3,
-                tU,
+                tU_mid,
             )
             dT_x_dt4 = grad_u_at_psi @ T_x3  # time derivative of T
 
@@ -825,9 +828,9 @@ class PfmDynamics:
                 u_x0,
                 u_y0,
                 psi_x_out,
-                tU - 1,  # Leapfrog origin velocity at tU-1
+                tU_in,  # Leapfrog origin velocity at tU-1
             )
-            u_x1[tU + 1, i, j] = T_x_out.dot(u_x_out)
+            u_x1[tU_out, i, j] = T_x_out.dot(u_x_out)
 
         # kernel fusion: RK4 + Advect u_y
         for i, j in ti.ndrange(u_y0.shape[1], u_y0.shape[2]):
@@ -837,7 +840,7 @@ class PfmDynamics:
                 u_x0,
                 u_y0,
                 psi_y0[i, j],
-                tU,
+                tU_mid,
             )
             dT_y_dt1 = grad_u_at_psi @ T_y0[i, j]  # time derivative of T
             # prepare second
@@ -848,7 +851,7 @@ class PfmDynamics:
                 u_x0,
                 u_y0,
                 psi_y1,
-                tU,
+                tU_mid,
             )
             dT_y_dt2 = grad_u_at_psi @ T_y1  # time derivative of T
             # prepare third
@@ -859,7 +862,7 @@ class PfmDynamics:
                 u_x0,
                 u_y0,
                 psi_y2,
-                tU,
+                tU_mid,
             )
             dT_y_dt3 = grad_u_at_psi @ T_y2  # time derivative of T
             # prepare fourth
@@ -870,7 +873,7 @@ class PfmDynamics:
                 u_x0,
                 u_y0,
                 psi_y3,
-                tU,
+                tU_mid,
             )
             dT_y_dt4 = grad_u_at_psi @ T_y3  # time derivative of T
 
@@ -883,9 +886,9 @@ class PfmDynamics:
                 u_x0,
                 u_y0,
                 psi_y_out,
-                tU - 1,  # Leapfrog origin velocity at tU-1
+                tU_in,  # Leapfrog origin velocity at tU-1
             )
-            u_y1[tU + 1, i, j] = T_y_out.dot(u_y_out)
+            u_y1[tU_out, i, j] = T_y_out.dot(u_y_out)
 
     # Calculate particle velocity gradient (2D/3D)
     @ti.kernel
@@ -994,13 +997,17 @@ class PfmDynamics:
         p2g_weight_y: ti.template(),
         tU: int,
     ):
+        # TODO: May have numerical issues with zero weights
+        threshold = 1.0
         for i, j in ti.ndrange(u_x.shape[1], u_x.shape[2]):
             if p2g_weight_x[tU, i, j] > 0:
-                u_x[tU, i, j] /= p2g_weight_x[tU, i, j] + eps
+                w = ti.max(p2g_weight_x[tU, i, j], threshold)
+                u_x[tU, i, j] /= w
 
         for i, j in ti.ndrange(u_y.shape[1], u_y.shape[2]):
             if p2g_weight_y[tU, i, j] > 0:
-                u_y[tU, i, j] /= p2g_weight_y[tU, i, j] + eps
+                w = ti.max(p2g_weight_y[tU, i, j], threshold)
+                u_y[tU, i, j] /= w
 
     @ti.kernel
     def P2G_normalize3D(
@@ -1035,17 +1042,23 @@ class PfmDynamics:
         p2g_weight_y: ti.template(),
         tU: int,
     ):
+        """
+        u' = u / w
+        u.grad = u'.grad / w
+        w.grad = u'.grad * (-u / w^2)
+        """
+        threshold = 1.0
         for i, j in ti.ndrange(u_x.shape[1], u_x.shape[2]):
             if p2g_weight_x[tU, i, j] > 0:
-                w = ti.max(p2g_weight_x[tU, i, j], eps)
-                u_x.grad[tU, i, j] /= w
+                w = ti.max(p2g_weight_x[tU, i, j], threshold)
                 p2g_weight_x.grad[tU, i, j] = u_x.grad[tU, i, j] * (-u_x[tU, i, j] / w**2)
+                u_x.grad[tU, i, j] /= w
 
         for i, j in ti.ndrange(u_y.shape[1], u_y.shape[2]):
             if p2g_weight_y[tU, i, j] > 0:
-                w = ti.max(p2g_weight_y[tU, i, j], eps)
-                u_y.grad[tU, i, j] /= w
+                w = ti.max(p2g_weight_y[tU, i, j], threshold)
                 p2g_weight_y.grad[tU, i, j] = u_y.grad[tU, i, j] * (-u_y[tU, i, j] / w**2)
+                u_y.grad[tU, i, j] /= w
 
     #######################################################
     ################## FORWARD VERSION ####################
@@ -1063,23 +1076,44 @@ class PfmDynamics:
     # * MAIN FUNCTION: Advection
     def advection(self, dt: float, tU: int, tP: int):
         """
-        From inner step 2 ~ n-1:
+        From inner step 0 ~ n-1
         Step1: Advect mac_uprime t-0.5 -> mac_u t+0.5, Poisson solve to get mac_uprime t+0.5
         Step2: Advect x, T t -> t+1 by uprime_{t+0.5}
+        NOTE: 0, 1 steps are special
         """
-        # mac_uprime t-0.5(t) -> mac_u t+0.5(t+1), apply Leapfrog RK4 advection
-        self.Leapfrog_RK4_advect2D(
-            self.pfm_grid.mac_u.data[0],
-            self.pfm_grid.mac_u.data[1],
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            self.pfm_grid.mac_X0.data[0],
-            self.pfm_grid.mac_X0.data[1],
-            self.pfm_grid.mac_T0.data[0],
-            self.pfm_grid.mac_T0.data[1],
-            dt=2 * dt,  # leapfrog dt = 2 * dt
-            tU=tU,  # tU -> tU + 1
-        )
+        if tU >= 2:
+            # 2~n-1 steps, apply Leapfrog RK4 advection
+            # mac_uprime t-0.5(t) -> mac_u t+0.5(t+1), apply Leapfrog RK4 advection
+            self.Leapfrog_RK4_advect2D(
+                self.pfm_grid.mac_u.data[0],
+                self.pfm_grid.mac_u.data[1],
+                self.pfm_grid.mac_uprime.data[0],
+                self.pfm_grid.mac_uprime.data[1],
+                self.pfm_grid.mac_X0.data[0],
+                self.pfm_grid.mac_X0.data[1],
+                self.pfm_grid.mac_T0.data[0],
+                self.pfm_grid.mac_T0.data[1],
+                dt=2 * dt,  # leapfrog dt = 2 * dt
+                tU_in=tU - 1,  # i -> i + 1
+                tU_mid=tU,
+                tU_out=tU + 1,
+            )
+        else:
+            # 0, 1 steps, apply uniform RK4 advection
+            # dt = 0.5 * dt for i=0, dt for i=1
+            self.RK4_advect2D(
+                self.pfm_grid.mac_u.data[0],
+                self.pfm_grid.mac_u.data[1],
+                self.pfm_grid.mac_uprime.data[0],
+                self.pfm_grid.mac_uprime.data[1],
+                self.pfm_grid.mac_X0.data[0],
+                self.pfm_grid.mac_X0.data[1],
+                self.pfm_grid.mac_T0.data[0],
+                self.pfm_grid.mac_T0.data[1],
+                dt=0.5 * dt * (tU + 1),  # * dt/2 for i=0, dt for i=1
+                tU_in=tU,  # i -> i + 1
+                tU_out=tU + 1,
+            )
 
         # Poisson solve to get mac_uprime t+0.5(t+1)
         copy2D_with_time(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0], tU + 1, tU + 1)
@@ -1115,16 +1149,10 @@ class PfmDynamics:
         # self.pfm_particle.x_viz[0, 0] = self.pfm_particle.x_viz[1, 0]
 
     # * MAIN FUNCTION: Grid2Particle
-    def G2P(self, dt: float):
+    def G2P(self):
         """
         Step1: init x0(uniform redistributed), T0(I), mac_u/mac_p2g(0)
         Step2: mac_uprime 0 -> G2P -> m, grad_m 0
-        # ** Inner step 0 ** #
-        Step3: mac_uprime 0 -> RK4 -> mac_u 0.5, Poisson solve to get mac_uprime 0.5
-        Step4: x, T 0 -> RK4 -> x, T 1
-        # ** Inner step 1 ** #
-        Step5: mac_uprime 0.5 -> RK4 -> mac_u 1.5, Poisson solve to get mac_uprime 1.5
-        Step4: x, T 1 -> RK4 -> x, T 2
         """
         # x0 uniform redistributed
         self.init_particles_pos_uniform2D(
@@ -1156,59 +1184,6 @@ class PfmDynamics:
             tP=0,
             tU=0,
         )
-
-        # * Advect two special steps, which cannot be applied the leapfrog RK4 advection method
-        for i in range(2):
-            # inner step 0: mac_uprime 0(0) -> RK4(dt/2) -> mac_u 0.5(1)
-            # inner step 1: mac_uprime 0.5(1) -> RK4(dt) -> mac_u 1.5(2)
-            self.RK4_advect2D(
-                self.pfm_grid.mac_u.data[0],
-                self.pfm_grid.mac_u.data[1],
-                self.pfm_grid.mac_uprime.data[0],
-                self.pfm_grid.mac_uprime.data[1],
-                self.pfm_grid.mac_X0.data[0],
-                self.pfm_grid.mac_X0.data[1],
-                self.pfm_grid.mac_T0.data[0],
-                self.pfm_grid.mac_T0.data[1],
-                0.5 * dt * (i + 1),  # * dt/2 for i=0, dt for i=1
-                tU_in=i,  # i -> i + 1
-                tU_out=i + 1,
-            )
-
-            # Poisson solve to get mac_uprime 0.5(1)
-            # Poisson solve to get mac_uprime 1.5(2)
-            copy2D_with_time(self.pfm_grid.mac_u.data[0], self.pfm_grid.mac_uprime.data[0], i + 1, i + 1)
-            copy2D_with_time(self.pfm_grid.mac_u.data[1], self.pfm_grid.mac_uprime.data[1], i + 1, i + 1)
-            self.solver.Poisson(
-                self.pfm_grid.mac_uprime,
-                self.pfm_grid.mac_p,
-                t=i + 1,
-            )
-
-            # x0(0), T0(0) -> RK4 -> x1(1), T1(1)
-            # x1(1), T1(1) -> RK4 -> x2(2), T2(2)
-            self.RK4_particle2D(
-                self.pfm_particle.x,
-                self.pfm_particle.T,
-                self.pfm_grid.mac_uprime.data[0],
-                self.pfm_grid.mac_uprime.data[1],
-                dt,
-                advect_psi=1,
-                tP_in=i,
-                tP_out=i + 1,
-                tU=i + 1,
-            )
-
-        # ? debug: RK4 x_viz
-        # self.RK4_particle_psi2D(
-        #     self.pfm_particle.x_viz,
-        #     self.pfm_grid.mac_uprime.data[0],
-        #     self.pfm_grid.mac_uprime.data[1],
-        #     dt,
-        #     tP=0,
-        #     tU=1,
-        # )
-        # self.pfm_particle.x_viz[0, 0] = self.pfm_particle.x_viz[1, 0]
 
     # * MAIN FUNCTION: Particle2Grid
     def P2G(self, N: int):
@@ -1298,50 +1273,28 @@ class PfmDynamics:
             self.pfm_grid.mac_u,
             self.pfm_grid.mac_p,
             t=tU + 1,
-            use_update_alpha=False,  # TODO: whether update alpha?
+            use_update_alpha=True,  # TODO: whether update alpha?
         )
 
-        # mac_u.grad t+0.5(t+1) -> mac_uprime.grad t-0.5(t) t-1.5(t-1), apply Leapfrog RK4 advection
-        self.Leapfrog_RK4_advect2D.grad(
-            self.pfm_grid.mac_u.data[0],
-            self.pfm_grid.mac_u.data[1],
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            self.pfm_grid.mac_X0.data[0],
-            self.pfm_grid.mac_X0.data[1],
-            self.pfm_grid.mac_T0.data[0],
-            self.pfm_grid.mac_T0.data[1],
-            dt=2 * dt,  # leapfrog dt = 2 * dt
-            tU=tU,  # tU -> tU + 1
-        )
-
-    # * MAIN FUNCTION: Grid2Particle
-    def G2P_grad(self, dt: float):
-        # * Advect two special steps, which cannot be applied the leapfrog RK4 advection method
-        for i in range(1, -1, -1):  # i = 1, 0
-            # x.grad, T.grad t+1 -> x.grad, T.grad t, mac_uprime.grad t+0.5(t+1)
-            self.RK4_particle2D.grad(
-                self.pfm_particle.x,
-                self.pfm_particle.T,
+        if tU >= 2:
+            # 2~n-1 steps, apply Leapfrog RK4 advection
+            # mac_u.grad t+0.5(t+1) -> mac_uprime.grad t-0.5(t) t-1.5(t-1), apply Leapfrog RK4 advection
+            self.Leapfrog_RK4_advect2D.grad(
+                self.pfm_grid.mac_u.data[0],
+                self.pfm_grid.mac_u.data[1],
                 self.pfm_grid.mac_uprime.data[0],
                 self.pfm_grid.mac_uprime.data[1],
-                dt,
-                advect_psi=1,
-                tP_in=i,
-                tP_out=i + 1,
-                tU=i + 1,
+                self.pfm_grid.mac_X0.data[0],
+                self.pfm_grid.mac_X0.data[1],
+                self.pfm_grid.mac_T0.data[0],
+                self.pfm_grid.mac_T0.data[1],
+                dt=2 * dt,  # leapfrog dt = 2 * dt
+                tU_in=tU - 1,  # i -> i + 1
+                tU_mid=tU,
+                tU_out=tU + 1,
             )
-
-            # Poisson solve to get mac_u.grad t+0.5(t+1)
-            self.grad_solver.Poisson_grad(
-                self.pfm_grid.mac_uprime,
-                self.pfm_grid.mac_u,
-                self.pfm_grid.mac_p,
-                t=i + 1,
-                use_update_alpha=False,  # TODO: whether update alpha?
-            )
-
-            # mac_u.grad t+0.5(t+1) -> mac_uprime.grad t-0.5(t), apply uniform RK4 advection
+        elif tU == 1 or tU == 0:
+            # 0, 1 step, apply uniform RK4 advection
             self.RK4_advect2D.grad(
                 self.pfm_grid.mac_u.data[0],
                 self.pfm_grid.mac_u.data[1],
@@ -1351,10 +1304,16 @@ class PfmDynamics:
                 self.pfm_grid.mac_X0.data[1],
                 self.pfm_grid.mac_T0.data[0],
                 self.pfm_grid.mac_T0.data[1],
-                0.5 * dt * (i + 1),  # * dt/2 for i=0, dt for i=1
-                tU_in=i,  # i -> i + 1
-                tU_out=i + 1,
+                dt=0.5 * dt * (tU + 1),  # * dt/2 for i=0, dt for i=1
+                tU_in=tU,  # i -> i + 1
+                tU_out=tU + 1,
             )
+
+    # * MAIN FUNCTION: Grid2Particle
+    def G2P_grad(self):
+        # ? debug:
+        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_u.data[0], 0, 0)
+        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_u.data[1], 0, 0)
 
         # m.grad, grad_m.grad 0 -> mac_uprime.grad 0
         self.init_particles_imp_and_grad2D.grad(
@@ -1376,6 +1335,7 @@ class PfmDynamics:
             self.pfm_grid.mac_u,
             self.pfm_grid.mac_p,
             t=N + 1,
+            use_update_alpha=True,  # TODO: whether update alpha?
         )
 
         # normalize mac_u.grad, mac_p2g_weight.grad n+1(N+1)
@@ -1412,55 +1372,90 @@ class PfmDynamics:
 
     # ! SPECIAL FUNCTIONS
     def Overload_grad(self, N: int, dt: float):
-        # * Two leap approximation
-        # check if N % 4 == 2
-        assert N % 4 == 2, "N must be of the form 4k + 2 for the overload gradient method."
+        # check if N % 2 == 0
+        assert N % 2 == 0, "N must be of the form 2k, where k is an integer."
 
-        n14, n24, n34, n44 = N // 4 + 1, N // 2, N // 4 * 3 + 1, N
+        truncated_num = N // 2 + 1
 
-        # x.grad, T.grad n44 -> x.grad, T.grad 24, mac_uprime.grad n34
-        # x.grad, T.grad n24 -> x.grad, T.grad 0, mac_uprime.grad n14
-        idx_list_xT = [(n24, n44, n34), (0, n24, n14)]  # (tP_in, tP_out, tU)
+        # * x, T advect gradient
+        # (tP_in, tP_out, tU, dt)
+        idx_list_xT = [(0, N, truncated_num, N)]
         for idx in idx_list_xT:
             self.RK4_particle2D.grad(
                 self.pfm_particle.x,
                 self.pfm_particle.T,
                 self.pfm_grid.mac_uprime.data[0],
                 self.pfm_grid.mac_uprime.data[1],
-                dt * n24,
+                dt * idx[3],
                 advect_psi=1,
                 tP_in=idx[0],
                 tP_out=idx[1],
                 tU=idx[2],
             )
 
-        # Poisson solve to get mac_u.grad n34
-        # mac_u.grad n34 -> mac_uprime.grad n14, apply uniform RK4 advection
-        # Poisson solve to get mac_u.grad n14
-        # mac_u.grad n14 -> mac_uprime.grad 0, apply uniform RK4 advection
-        idx_list_mac_u = [(n14, n34, n24), (0, n14, n14)]  # (tU_in, tU_out, dt)
+        # * Poisson solve gradient and mac_u advect gradient
+        # (tU_in, tU_out, dt, use_Poisson, use_Leapfrog, tU_mid)
+        # NOTE: the first two steps need Poisson solve, and the last step needs Poisson solve.
+        idx_list_mac_u = [
+            *[(i - 2, i, 2, (i >= truncated_num - 1), True, i - 1) for i in range(truncated_num, 2, -1)],
+            # first two special steps
+            (1, 2, 1, False, False, -1),
+            (0, 1, 0.5, True, False, -1),
+        ]
+        # idx_list_mac_u = [
+        #     *[(i - 2, i, 2, True, True, i - 1) for i in range(truncated_num, 2, -1)],
+        #     # first two special steps
+        #     (1, 2, 1, True, False, -1),
+        #     (0, 1, 0.5, True, False, -1),
+        # ]
         for idx in idx_list_mac_u:
-            self.grad_solver.Poisson_grad(
-                self.pfm_grid.mac_uprime,
-                self.pfm_grid.mac_u,
-                self.pfm_grid.mac_p,
-                t=idx[1],  # tU_out
-                use_update_alpha=False,  # TODO: whether update alpha?
-            )
+            # Poisson solve gradient/ Copy mac_uprime
+            if idx[3]:
+                self.grad_solver.Poisson_grad(
+                    self.pfm_grid.mac_uprime,
+                    self.pfm_grid.mac_u,
+                    self.pfm_grid.mac_p,
+                    t=idx[1],  # tU_out
+                    use_update_alpha=True,  # TODO: whether update alpha?
+                )
+            else:
+                copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_u.data[0], idx[1], idx[1])
+                copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_u.data[1], idx[1], idx[1])
 
-            self.RK4_advect2D.grad(
-                self.pfm_grid.mac_u.data[0],
-                self.pfm_grid.mac_u.data[1],
-                self.pfm_grid.mac_uprime.data[0],
-                self.pfm_grid.mac_uprime.data[1],
-                self.pfm_grid.mac_X0.data[0],
-                self.pfm_grid.mac_X0.data[1],
-                self.pfm_grid.mac_T0.data[0],
-                self.pfm_grid.mac_T0.data[1],
-                dt * idx[2],
-                tU_in=idx[0],
-                tU_out=idx[1],
-            )
+            # Leapfrog RK4 advection gradient/ Uniform RK4 advection gradient
+            if idx[4]:
+                self.Leapfrog_RK4_advect2D.grad(
+                    self.pfm_grid.mac_u.data[0],
+                    self.pfm_grid.mac_u.data[1],
+                    self.pfm_grid.mac_uprime.data[0],
+                    self.pfm_grid.mac_uprime.data[1],
+                    self.pfm_grid.mac_X0.data[0],
+                    self.pfm_grid.mac_X0.data[1],
+                    self.pfm_grid.mac_T0.data[0],
+                    self.pfm_grid.mac_T0.data[1],
+                    dt * idx[2],
+                    tU_in=idx[0],
+                    tU_mid=idx[5],  # tU_mid
+                    tU_out=idx[1],
+                )
+            else:
+                self.RK4_advect2D.grad(
+                    self.pfm_grid.mac_u.data[0],
+                    self.pfm_grid.mac_u.data[1],
+                    self.pfm_grid.mac_uprime.data[0],
+                    self.pfm_grid.mac_uprime.data[1],
+                    self.pfm_grid.mac_X0.data[0],
+                    self.pfm_grid.mac_X0.data[1],
+                    self.pfm_grid.mac_T0.data[0],
+                    self.pfm_grid.mac_T0.data[1],
+                    dt * idx[2],
+                    tU_in=idx[0],
+                    tU_out=idx[1],
+                )
+
+        # ? debug:
+        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_u.data[0], 0, 0)
+        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_u.data[1], 0, 0)
 
         # G2P grad: m.grad, grad_m.grad 0 -> mac_uprime.grad 0
         self.init_particles_imp_and_grad2D.grad(
@@ -1523,3 +1518,53 @@ class PfmDynamics:
 
         # wind
         self.pfm_wind.clear_grad()
+
+
+# * HELP FUNCTIONS
+def grad_info_extract(grad_field: ti.template(), tU: int):
+    """
+    field -> numpy_array
+    extract the information from numpy_array
+    """
+    field_np = grad_field.grad.to_numpy()[tU]
+    grad_field_info = {
+        "min": float(np.min(field_np)),
+        "max": float(np.max(field_np)),
+        "mean": float(np.mean(field_np)),
+        "std": float(np.std(field_np)),
+    }
+    return grad_field_info
+
+
+@ti.kernel
+def align_grad2D_normal_with_time(
+    grad_field: ti.template(),
+    mean: float,
+    std: float,
+    mean_tgt: float,
+    std_tgt: float,
+    tU: int,
+):
+    """
+    Apply affine transformation to align gradient field at time tU to target mean and std.
+    """
+    for i, j in ti.ndrange(grad_field.shape[1], grad_field.shape[2]):
+        grad_field.grad[tU, i, j] = (grad_field.grad[tU, i, j] - mean) * std_tgt / std + mean_tgt
+
+
+@ti.kernel
+def align_grad2D_minmax_with_time(
+    grad_field: ti.template(),
+    min_val: float,
+    max_val: float,
+    min_tgt: float,
+    max_tgt: float,
+    tU: int,
+):
+    """
+    Rescale grad_field.grad at time tU such that its min and max match target.
+    """
+    scale = (max_tgt - min_tgt) / (max_val - min_val + 1e-8)  # 避免除零
+    for i, j in ti.ndrange(grad_field.shape[1], grad_field.shape[2]):
+        v = grad_field.grad[tU, i, j]
+        grad_field.grad[tU, i, j] = (v - min_val) * scale + min_tgt

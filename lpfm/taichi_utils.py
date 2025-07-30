@@ -8,10 +8,24 @@ data_type = ti.f32
 torch_type = torch.float32
 
 
+# scale field
 @ti.kernel
 def scale_field(a: ti.template(), alpha: float, result: ti.template()):
     for i, j in result:
         result[i, j] = alpha * a[i, j]
+
+
+@ti.kernel
+def scale_field2D_with_time(a: ti.template(), alpha: float, t: int):
+    for i, j in ti.ndrange(a.shape[1], a.shape[2]):
+        a[t, i, j] = alpha * a[t, i, j]
+
+
+# scale gradient
+@ti.kernel
+def scale_grad2D_with_time(a: ti.template(), alpha: float, t: int):
+    for i, j in ti.ndrange(a.shape[1], a.shape[2]):
+        a.grad[t, i, j] = alpha * a.grad[t, i, j]
 
 
 @ti.kernel
@@ -289,6 +303,44 @@ def copy2D_with_time(source: ti.template(), dest: ti.template(), src_step: int, 
 def copy3D_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
     for i, j, k in ti.ndrange(source.shape[1], source.shape[2], source.shape[3]):
         dest[dst_step, i, j, k] = source[src_step, i, j, k]
+
+
+# Copy grad with time
+@ti.kernel
+def copy1D_grad_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i in ti.ndrange(source.shape[1]):
+        dest.grad[dst_step, i] = source.grad[src_step, i]
+
+
+@ti.kernel
+def copy2D_grad_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i, j in ti.ndrange(source.shape[1], source.shape[2]):
+        dest.grad[dst_step, i, j] = source.grad[src_step, i, j]
+
+
+@ti.kernel
+def copy3D_grad_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i, j, k in ti.ndrange(source.shape[1], source.shape[2], source.shape[3]):
+        dest.grad[dst_step, i, j, k] = source.grad[src_step, i, j, k]
+
+
+# Add grad with time: accumulate gradient from source to destination
+@ti.kernel
+def add1D_grad_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i in ti.ndrange(source.shape[1]):
+        dest.grad[dst_step, i] += source.grad[src_step, i]
+
+
+@ti.kernel
+def add2D_grad_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i, j in ti.ndrange(source.shape[1], source.shape[2]):
+        dest.grad[dst_step, i, j] += source.grad[src_step, i, j]
+
+
+@ti.kernel
+def add3D_grad_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i, j, k in ti.ndrange(source.shape[1], source.shape[2], source.shape[3]):
+        dest.grad[dst_step, i, j, k] += source.grad[src_step, i, j, k]
 
 
 # Fill mac grid with time

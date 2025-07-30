@@ -38,6 +38,8 @@ class PfmGrid:
         self.mac_u = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
         self.mac_uprime = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
 
+        self.mac_u_viz = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)  # for visualization
+
         # pressure storage: use for pressure projection gradient computation
         self.mac_p = MacField(dim, res, steps_shape[0], float, float)
 

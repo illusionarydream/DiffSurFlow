@@ -97,7 +97,8 @@ def leapfrog_vel_func(vf: ti.template(), pf: ti.template(), control: ti.template
     for i, j in vf:
         # transform control to vector
         sum = ti.Vector([0.0, 0.0])
-        for k in ti.static(range(control_num)):
+        # for k in ti.static(range(control_num)): # static range
+        for k in range(control_num):  # dynamic range
             cs = ti.Vector([control[k * 4], control[k * 4 + 1]])
             ws = control[k * 4 + 2]
             ds = ti.exp(control[k * 4 + 3])
