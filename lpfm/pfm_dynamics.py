@@ -89,7 +89,7 @@ class PfmDynamics:
             N=self.res,
             base_level=3,
         )
-        self.grad_solver = MGPCG_2_grad(
+        self.solver_adjoint = MGPCG_2_adjoint(
             boundary_types=self.boundary_types,
             mac_types=self.level_set.mac_types,
             mac_alpha=self.level_set.mac_alpha,
@@ -200,7 +200,29 @@ class PfmDynamics:
     ):
         """Kernel fusion of init_particles_imp2D and init_particles_imp_grad2D"""
         for i in ti.ndrange(particles_pos.shape[1]):
-            particles_init_imp[tM, i], C[tM, i] = self.grid_intp.interp_u_MAC_grad(
+            particles_init_imp[tM, i], C[tM, i] = self.grid_intp.interp_u_MAC_grad2D(
+                u_x,
+                u_y,
+                particles_pos[tP, i],
+                tU,
+            )
+
+    @ti.kernel
+    def init_particles_imp_and_grad2D_adjoint(
+        self,
+        particles_init_imp: ti.template(),
+        particles_pos: ti.template(),
+        u_x: ti.template(),
+        u_y: ti.template(),
+        C: ti.template(),
+        tM: int,
+        tP: int,
+        tU: int,
+    ):
+        for i in ti.ndrange(particles_pos.shape[1]):
+            particles_pos.grad[tP, i] += self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                particles_init_imp.grad[tM, i],
+                C.grad[tM, i],
                 u_x,
                 u_y,
                 particles_pos[tP, i],
@@ -951,6 +973,45 @@ class PfmDynamics:
             self.grid_intp.interp_P2G(u_y, x[tP, i], m[tM, i], grad_m[tM, i], p2g_weight_y, tU, 0.5, 0.0, 1)
 
     @ti.kernel
+    def P2G2D_adjoint(
+        self,
+        m: ti.template(),
+        grad_m: ti.template(),
+        x: ti.template(),
+        u_x: ti.template(),
+        u_y: ti.template(),
+        p2g_weight_x: ti.template(),
+        p2g_weight_y: ti.template(),
+        tM: int,
+        tP: int,
+        tU: int,
+    ):
+        """
+        Input: u_x.adj, u_y.adj, p2g_weight.adj
+        Output: m.adj(returned), grad_m.adj(returned), x.adj(returned)
+        """
+        for i in ti.ndrange(m.shape[1]):
+            p_adj1, p_adj2, m_adj, grad_m_adj = (
+                ti.Vector([0.0, 0.0]),
+                ti.Vector([0.0, 0.0]),
+                ti.Vector([0.0, 0.0]),
+                ti.Matrix([[0.0, 0.0], [0.0, 0.0]]),
+            )
+            # horizontal impulse
+            p_adj1, m_adj[0], grad_m_adj[0, :] = self.grid_intp.interp_P2G2D_adjoint(
+                u_x, x[tP, i], m[tM, i], grad_m[tM, i], p2g_weight_x, tU, 0.0, 0.5, 0
+            )
+            # vertical impulse
+            p_adj2, m_adj[1], grad_m_adj[1, :] = self.grid_intp.interp_P2G2D_adjoint(
+                u_y, x[tP, i], m[tM, i], grad_m[tM, i], p2g_weight_y, tU, 0.5, 0.0, 1
+            )
+
+            # accumulate the adjoint
+            m.grad[tM, i] += m_adj
+            grad_m.grad[tM, i] += grad_m_adj
+            x.grad[tP, i] += p_adj1 + p_adj2
+
+    @ti.kernel
     def P2G3D(
         self,
         m: ti.template(),
@@ -1034,7 +1095,7 @@ class PfmDynamics:
                 u_z[tU, i, j, k] /= p2g_weight_z[tU, i, j, k] + eps
 
     @ti.kernel
-    def P2G_normalize2D_grad(
+    def P2G_normalize2D_adjoint(
         self,
         u_x: ti.template(),
         u_y: ti.template(),
@@ -1268,7 +1329,7 @@ class PfmDynamics:
         )
 
         # Poisson solve to get mac_u.grad t+0.5(t+1)
-        self.grad_solver.Poisson_grad(
+        self.solver_adjoint.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
             self.pfm_grid.mac_p,
@@ -1316,7 +1377,19 @@ class PfmDynamics:
         # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_u.data[1], 0, 0)
 
         # m.grad, grad_m.grad 0 -> mac_uprime.grad 0
-        self.init_particles_imp_and_grad2D.grad(
+        # self.init_particles_imp_and_grad2D.grad(
+        #     self.pfm_particle.m,
+        #     self.pfm_particle.x,
+        #     self.pfm_grid.mac_uprime.data[0],
+        #     self.pfm_grid.mac_uprime.data[1],
+        #     self.pfm_particle.grad_m,
+        #     tM=0,
+        #     tP=0,
+        #     tU=0,
+        # )
+
+        # m.grad, grad_m.grad 0 -> mac_uprime.grad 0
+        self.init_particles_imp_and_grad2D_adjoint(
             self.pfm_particle.m,
             self.pfm_particle.x,
             self.pfm_grid.mac_uprime.data[0],
@@ -1330,7 +1403,7 @@ class PfmDynamics:
     # * MAIN FUNCTION: Particle2Grid
     def P2G_grad(self, N: int):
         # Poisson solve to get mac_u.grad n+1(N+1)
-        self.grad_solver.Poisson_grad(
+        self.solver_adjoint.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
             self.pfm_grid.mac_p,
@@ -1339,7 +1412,7 @@ class PfmDynamics:
         )
 
         # normalize mac_u.grad, mac_p2g_weight.grad n+1(N+1)
-        self.P2G_normalize2D_grad(
+        self.P2G_normalize2D_adjoint(
             self.pfm_grid.mac_u.data[0],
             self.pfm_grid.mac_u.data[1],
             self.pfm_grid.mac_p2g_weight.data[0],
@@ -1348,7 +1421,7 @@ class PfmDynamics:
         )
 
         # mac_u.grad, mac_p2g_weight.grad n+1(N+1) -> m.grad, grad_m.grad 1(1), x.grad n(N)
-        self.P2G2D.grad(
+        self.P2G2D_adjoint(
             self.pfm_particle.m,
             self.pfm_particle.grad_m,
             self.pfm_particle.x,
@@ -1411,7 +1484,7 @@ class PfmDynamics:
         for idx in idx_list_mac_u:
             # Poisson solve gradient/ Copy mac_uprime
             if idx[3]:
-                self.grad_solver.Poisson_grad(
+                self.solver_adjoint.Poisson_adjoint(
                     self.pfm_grid.mac_uprime,
                     self.pfm_grid.mac_u,
                     self.pfm_grid.mac_p,

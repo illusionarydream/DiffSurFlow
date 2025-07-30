@@ -154,7 +154,7 @@ class Simulator:
         self.pfm_dyn.save_checkpoint_grad(tU=0, tC=0)
 
         # mac_uprime.grad 0(0) -> mac_u 0(0)
-        self.pfm_dyn.grad_solver.Poisson_grad(
+        self.pfm_dyn.solver_adjoint.Poisson_adjoint(
             mac_uprime=self.pfm_dyn.pfm_grid.mac_uprime,
             mac_u=self.pfm_dyn.pfm_grid.mac_u,
             pressure=self.pfm_dyn.pfm_grid.mac_p,

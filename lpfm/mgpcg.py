@@ -547,7 +547,7 @@ class MGPCG_2(MGPCG):
         )
 
 
-class MGPCG_2_grad(MGPCG):
+class MGPCG_2_adjoint(MGPCG):
 
     def __init__(self, boundary_types, mac_types, mac_alpha, cell_types, mac_usolid, N, base_level=3, real=float):
         super().__init__(
@@ -566,7 +566,7 @@ class MGPCG_2_grad(MGPCG):
         self.mac_usolid = mac_usolid  # single level
 
     @ti.kernel
-    def apply_bc_grad(
+    def apply_bc_adjoint(
         self,
         u_horizontal: ti.template(),
         u_vertical: ti.template(),
@@ -590,7 +590,7 @@ class MGPCG_2_grad(MGPCG):
                 u_vertical.grad[t, i, j] = 0.0
 
     @ti.kernel
-    def divergence_grad(
+    def divergence_adjoint(
         self,
         u_horizontal: ti.template(),
         u_vertical: ti.template(),
@@ -609,7 +609,7 @@ class MGPCG_2_grad(MGPCG):
                 self.p_div[i, j] = vr - vl + vt - vb
 
     @ti.kernel
-    def subtract_y_grad(
+    def subtract_y_adjoint(
         self,
         u_horizontal: ti.template(),
         u_vertical: ti.template(),
@@ -657,33 +657,33 @@ class MGPCG_2_grad(MGPCG):
             if self.mac_types[0].data[1][i, j] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[1].grad[i, j] += (u_y[t, i, j] - self.mac_usolid.data[1][i, j] - pressure_y[t, i, j]) * (yb - yt)
 
-    def solve_pressure_MGPCG_grad(self, verbose):
+    def solve_pressure_MGPCG_adjoint(self, verbose):
         self.init(self.p_div, -1)
         self.solve(max_iters=400, verbose=verbose, tol=1.0e-12)
         self.get_result(self.y)
 
-    def Poisson_grad(self, mac_uprime, mac_u, pressure, t, use_update_alpha=True, verbose=False):
+    def Poisson_adjoint(self, mac_uprime, mac_u, pressure, t, use_update_alpha=True, verbose=False):
         """
         u_prime.grad -> u.grad
         u_prime.grad -> u_alpha.grad
         u_alpha.grad -> u_solid.grad
         """
         # u*.grad -> u_solid.grad
-        self.apply_bc_grad(
+        self.apply_bc_adjoint(
             mac_uprime.data[0],
             mac_uprime.data[1],
             t,
         )
         # div_p = div alpha * u*.grad
-        self.divergence_grad(
+        self.divergence_adjoint(
             mac_uprime.data[0],
             mac_uprime.data[1],
             t,
         )
         # laplacian alpha * y = div_p, get scalar field y.
-        self.solve_pressure_MGPCG_grad(verbose=verbose)
+        self.solve_pressure_MGPCG_adjoint(verbose=verbose)
         # u*.grad -> u.grad, alpha.grad, u_solid.grad
-        self.subtract_y_grad(
+        self.subtract_y_adjoint(
             mac_uprime.data[0],
             mac_uprime.data[1],
             mac_u.data[0],
@@ -694,7 +694,7 @@ class MGPCG_2_grad(MGPCG):
             use_update_alpha=use_update_alpha,
         )
         # u.grad -> u_solid.grad
-        self.apply_bc_grad(
+        self.apply_bc_adjoint(
             mac_u.data[0],
             mac_u.data[1],
             t,

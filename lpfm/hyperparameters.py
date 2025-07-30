@@ -10,8 +10,8 @@ def define_config(exp_name="diffpfm"):
         # Simulation Hyperparameters
         "dim": 2,
         "res": [128, 128],
-        "total_steps": 501,
-        "reinit_every": 14,
+        "total_steps": 201,
+        "reinit_every": 10,
         "use_APIC": True,
         "forward_verbose": False,
         #
@@ -37,13 +37,13 @@ def define_config(exp_name="diffpfm"):
         #
         # Backpropagation and Optimization Settings
         "use_gradient_descent": True,
-        "N_iters": 30,
+        "N_iters": 1,
         "learning_rate": 1e-1,
         "use_intermediate_loss": True,
         "intermediate_loss_start": 0,
         "intermediate_loss_every": 100,  # select a irregular interval
         "use_visualize_loss": True,
-        "use_visualize_grad": False,
+        "use_visualize_grad": True,
         "backward_verbose": False,
         #
         # Directories
