@@ -939,6 +939,27 @@ class PfmDynamics:
             m[tM + 1, i] = T[tP, i].transpose() @ m[tM, i]
             grad_m[tM + 1, i] = T[tP, i].transpose() @ (grad_m[tM, i] @ T[tP, i])
 
+    @ti.kernel
+    def update_particles_imp_and_grad_adjoint(
+        self,
+        m: ti.template(),
+        grad_m: ti.template(),
+        T: ti.template(),
+        tM: int,
+        tP: int,
+    ):
+        """kernel fusion: update particles impulse and gradient adjoint"""
+        for i in ti.ndrange(m.shape[1]):
+            m0, grad_m0, T0 = m[tM, i], grad_m[tM, i], T[tP, i]
+
+            # m'.adj -> m.adj, T.adj
+            m.grad[tM, i] += T0 @ m.grad[tM + 1, i]
+            T.grad[tP, i] += m0.outer_product(m.grad[tM + 1, i])
+
+            # grad_m'.adj -> grad_m.adj, T.adj
+            grad_m.grad[tM, i] += T0 @ (grad_m.grad[tM + 1, i] @ T0.transpose())
+            T.grad[tP, i] += grad_m0 @ T0 @ grad_m.grad[tM + 1, i].transpose() + grad_m0.transpose() @ T0 @ grad_m.grad[tM + 1, i]
+
     # Particle to grid interpolation
     @ti.kernel
     def P2G2D(
@@ -1377,18 +1398,6 @@ class PfmDynamics:
         # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_u.data[1], 0, 0)
 
         # m.grad, grad_m.grad 0 -> mac_uprime.grad 0
-        # self.init_particles_imp_and_grad2D.grad(
-        #     self.pfm_particle.m,
-        #     self.pfm_particle.x,
-        #     self.pfm_grid.mac_uprime.data[0],
-        #     self.pfm_grid.mac_uprime.data[1],
-        #     self.pfm_particle.grad_m,
-        #     tM=0,
-        #     tP=0,
-        #     tU=0,
-        # )
-
-        # m.grad, grad_m.grad 0 -> mac_uprime.grad 0
         self.init_particles_imp_and_grad2D_adjoint(
             self.pfm_particle.m,
             self.pfm_particle.x,
@@ -1435,7 +1444,7 @@ class PfmDynamics:
         )
 
         # m.grad, grad_m.grad 1(1) -> m.grad, grad_m.grad 0(0), T n(N)
-        self.update_particles_imp_and_grad.grad(
+        self.update_particles_imp_and_grad_adjoint(
             self.pfm_particle.m,
             self.pfm_particle.grad_m,
             self.pfm_particle.T,
