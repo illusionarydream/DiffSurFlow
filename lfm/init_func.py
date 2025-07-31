@@ -1,0 +1,245 @@
+import taichi as ti
+import level_set_utils
+from PIL import Image
+import numpy as np
+
+
+@ti.func
+def angular_vel_func(r, rad, strength):
+    r = r + 1e-6
+    linear_vel = strength * 1.0 / r * (1.0 - ti.exp(-(r**2) / (rad**2)))
+    return 1.0 / r * linear_vel
+
+
+@ti.kernel
+def stripe_func(qf: ti.template(), pf: ti.template(), start: ti.template(), end: ti.template()):
+    for i, j in qf:
+        if start.x <= pf[i, j].x <= end.x and start.y <= pf[i, j].y <= end.y:
+            qf[i, j] = ti.Vector([0.0, 0.0, 0.0])
+        else:
+            qf[i, j] = ti.Vector([1.0, 1.0, 1.0])
+
+
+@ti.kernel
+def sphere_func(qf: ti.template(), pf: ti.template(), center: ti.template(), radius: float):
+    for i, j in qf:
+        r = (pf[i, j] - center).norm()
+        if r <= radius:
+            # col = 1.0 - r / radius
+            col = 1.0
+            qf[i, j] += ti.Vector([col, col, col])
+
+
+@ti.kernel
+def two_sphere_func(qf: ti.template(), pf: ti.template(), center1: ti.template(), center2: ti.template(), radius: float):
+    for i, j in qf:
+        r1 = (pf[i, j] - center1).norm()
+        r2 = (pf[i, j] - center2).norm()
+        if r1 <= radius or r2 <= radius:
+            # col = 1.0 - r / radius
+            col = 1.0
+            qf[i, j] += ti.Vector([col, col, col])
+
+
+@ti.kernel
+def ellipse_func(qf: ti.template(), pf: ti.template(), center: ti.template(), radius_x: float, radius_y: float):
+    for i, j in qf:
+        d = pf[i, j] - center
+        if (d.x / radius_x) ** 2 + (d.y / radius_y) ** 2 <= 1:
+            # col = 1.0 - (d.x / radius_x) ** 2 - (d.y / radius_y) ** 2
+            col = 1.0
+            qf[i, j] += ti.Vector([col, col, col])
+
+
+@ti.kernel
+def square_func(qf: ti.template(), pf: ti.template(), center: ti.template(), size_x: float, size_y: float):
+    for i, j in qf:
+        d = pf[i, j] - center
+        if -size_x / 2 <= d.x <= size_x / 2 and -size_y / 2 <= d.y <= size_y / 2:
+            # col = 1.0 - d.norm() / size
+            col = 1.0
+            qf[i, j] += ti.Vector([col, col, col])
+
+
+def load_smoke_from_image(qf, img_path):
+    res_x, res_y = qf.shape[0], qf.shape[1]
+
+    # Load image using PIL and convert to RGB
+    img = Image.open(img_path).convert("RGB")
+    img = img.resize((res_x, res_y), Image.BILINEAR)  # (width, height)
+
+    # Convert to numpy and normalize to [0, 1]
+    img_npy = np.asarray(img).astype(np.float32) / 255.0  # shape: (res[0], res[1], 3)
+
+    # Check shape
+    if img_npy.shape != (res_x, res_y, 3):
+        raise ValueError(f"Image shape mismatch: expected {(res_x, res_y, 3)}, but got {img_npy.shape}")
+
+    qf.from_numpy(img_npy)  # Copy data to the field
+
+
+@ti.kernel
+def constant_vel_func(vf: ti.template(), value: ti.template()):
+    for I in ti.grouped(vf):
+        vf[I] = value
+
+
+@ti.kernel
+def leapfrog_vel_func(vf: ti.template(), pf: ti.template(), control: ti.template(), control_num: ti.template()):
+    """
+    Each vortex core is defined as 4-dim vector:
+    cs: [x, y].
+    ws: [angular velocity].
+    ds: [decay rate].
+
+    Input control is a 4K-dim vector, where K is the number of vortex cores.
+    """
+    for i, j in vf:
+        # transform control to vector
+        sum = ti.Vector([0.0, 0.0])
+        # for k in ti.static(range(control_num)): # static range
+        for k in range(control_num):  # dynamic range
+            cs = ti.Vector([control[k * 4], control[k * 4 + 1]])
+            ws = control[k * 4 + 2]
+            ds = ti.exp(control[k * 4 + 3])
+
+            p = pf[i, j] - cs
+            r = ti.sqrt(p.x * p.x + p.y * p.y)
+            addition = angular_vel_func(r, ds, -0.01) * ws * ti.Vector([-p.y, p.x])
+            sum += addition
+
+        vf[i, j] = sum
+
+
+@ti.kernel
+def single_vortex_vel_func(vf: ti.template(), pf: ti.template()):
+    for i, j in vf:
+        p = pf[i, j]
+        vx = 2 * ti.sin(ti.math.pi * p.x) * ti.sin(ti.math.pi * p.x) * ti.sin(ti.math.pi * p.y) * ti.cos(ti.math.pi * p.y)
+        vy = -2 * ti.sin(ti.math.pi * p.x) * ti.cos(ti.math.pi * p.x) * ti.sin(ti.math.pi * p.y) * ti.sin(ti.math.pi * p.y)
+        vf[i, j] = [vx, vy]
+
+
+@ti.kernel
+def leveque_sphere_level_set_func(x: ti.template(), phi: ti.template(), grad_phi: ti.template()):
+    center = ti.Vector([0.5, 0.75])
+    radius = 0.15
+    for I in ti.grouped(x):
+        r = x[I] - center
+        _phi = r.norm() - radius
+        phi[I] = _phi
+        grad_phi[I] = r.normalized()
+
+
+@ti.func
+def distance_of_aabb(x, x0, x1):
+    phi = ti.cast(0, float)
+    if all(x > x0) and all(x < x1):  # (inside)
+        phi = (ti.max(x0 - x, x - x1)).max()
+    else:  # (outside)
+        # Find the closest point (p,q,r) on the surface of the box
+        p = ti.zero(x)
+        for k in ti.static(range(x.n)):
+            if x[k] < x0[k]:
+                p[k] = x0[k]
+            elif x[k] > x1[k]:
+                p[k] = x1[k]
+            else:
+                p[k] = x[k]
+        phi = (x - p).norm()
+
+    return phi
+
+
+@ti.kernel
+def cubic_droplet_level_set_func(x: ti.template(), phi: ti.template(), cell_type: ti.template()):
+    x_min = ti.Vector([0.25, 0.25])
+    x_max = ti.Vector([0.75, 0.75])
+
+    # one_vec=ti.Vector([1.]*dim)
+
+    # xx_min=one_vec*x_min
+    # xx_max=one_vec*x_max
+
+    for I in ti.grouped(x):
+        if all(x[I] >= x_min) and all(x[I] < x_max):
+            cell_type[I] = level_set_utils.FLUID
+        else:
+            cell_type[I] = level_set_utils.AIR
+
+        phi[I] = distance_of_aabb(x[I], x_min, x_max)
+
+
+@ti.kernel
+def spherical_droplet_level_set_func(x: ti.template(), phi: ti.template(), cell_type: ti.template()):
+
+    center = ti.Vector([0.5, 0.5])
+    radius = 0.25
+
+    for I in ti.grouped(x):
+        d = (x[I] - center).norm() - radius
+
+        if d < 0:
+            cell_type[I] = level_set_utils.FLUID
+        else:
+            cell_type[I] = level_set_utils.AIR
+
+        phi[I] = d
+
+
+@ti.kernel
+def droplet_bridge_level_set_func(x: ti.template(), phi: ti.template(), cell_type: ti.template()):
+
+    center0 = ti.Vector([0.275, 0.5])
+    center1 = ti.Vector([0.725, 0.5])
+    radius = 0.175
+
+    half_thick = 0.08
+
+    # one_vec=ti.Vector([1.]*dim)
+
+    # xx_min=one_vec*x_min
+    # xx_max=one_vec*x_max
+
+    for I in ti.grouped(x):
+        d0 = (x[I] - center0).norm() - radius
+        d1 = (x[I] - center1).norm() - radius
+        d2 = ti.abs(x[I][1] - 0.5) - half_thick
+        if x[I][0] < center0[0] or x[I][0] > center1[0]:
+            d2 = 1e2
+
+        if d0 < 0 or d1 < 0 or d2 < 0:
+            cell_type[I] = level_set_utils.FLUID
+        else:
+            cell_type[I] = level_set_utils.AIR
+
+        phi[I] = min(min(d0, d1), d2)
+
+
+@ti.kernel
+def capsule_droplet_level_set_func(x: ti.template(), phi: ti.template(), cell_type: ti.template()):
+    head = ti.Vector([0.4, 0.5])
+    tail = ti.Vector([0.6, 0.5])
+    radius = 0.2
+
+    vt = (tail - head).normalized()
+    ll = (tail - head).norm()
+
+    for I in ti.grouped(x):
+        rel = x[I] - head
+        lt = rel.dot(vt)
+        n = rel - lt * vt
+        vn = n.normalized()
+        ln = n.norm()
+
+        if lt < 0:
+            phi[I] = (x[I] - head).norm() - radius
+        elif lt <= ll:
+            phi[I] = ln - radius
+        else:
+            phi[I] = (x[I] - tail).norm() - radius
+
+        if phi[I] <= 0:
+            cell_type[I] = level_set_utils.FLUID
+        else:
+            cell_type[I] = level_set_utils.AIR
