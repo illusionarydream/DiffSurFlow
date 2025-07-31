@@ -408,7 +408,7 @@ class Simulator:
 
             self.pfm_dyn.P2G_grad(N=self.reinit_every)
 
-        Trick_flag = False
+        Trick_flag = True
         if Trick_flag and inner_steps == self.reinit_every:
             # ! Special mode
             self.pfm_dyn.Overload_grad(N=self.reinit_every, dt=dt)

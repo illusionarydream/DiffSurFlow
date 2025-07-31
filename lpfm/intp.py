@@ -467,11 +467,14 @@ class GridInterpolator:
 
                     # vf.adj -> m.adj, grad_m.adj, p.adj
                     m_adj += vf.grad[time_step, ii, jj] * w_xy
-                    grad_m_adj += vf.grad[time_step, ii, jj] * w_xy * dpos
-                    p_adj += (
-                        vf.grad[time_step, ii, jj] * ti.Vector([w_dxy, w_xdy]) * (m[D_idx] + grad_m[D_idx, :].dot(dpos)) * inv_dx
-                        - vf.grad[time_step, ii, jj] * w_xy * grad_m[D_idx, :]
-                    )
+                    if self.use_APIC:
+                        grad_m_adj += vf.grad[time_step, ii, jj] * w_xy * dpos
+                        p_adj += (
+                            vf.grad[time_step, ii, jj] * ti.Vector([w_dxy, w_xdy]) * (m[D_idx] + grad_m[D_idx, :].dot(dpos)) * inv_dx
+                            - vf.grad[time_step, ii, jj] * w_xy * grad_m[D_idx, :]
+                        )
+                    else:
+                        p_adj += vf.grad[time_step, ii, jj] * ti.Vector([w_dxy, w_xdy]) * m[D_idx] * inv_dx
 
         return p_adj, m_adj, grad_m_adj
 
@@ -557,7 +560,7 @@ class GridInterpolator:
         u_z_p, grad_u_z_p = self.interp_macu_2_grad3D(u_z, self.mac_alpha[0].data[2], p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0)
         return ti.Vector([u_x_p, u_y_p, u_z_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p, grad_u_z_p])
 
-    def __init__(self, dim, dx, mac_alpha, use_APIC=True):
+    def __init__(self, dim, dx, mac_alpha, use_APIC):
         self.dim = dim
         self.dx = dx
         self.mac_alpha = mac_alpha

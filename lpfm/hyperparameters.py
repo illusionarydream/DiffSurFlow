@@ -10,8 +10,8 @@ def define_config(exp_name="diffpfm"):
         # Simulation Hyperparameters
         "dim": 2,
         "res": [128, 128],
-        "total_steps": 201,
-        "reinit_every": 10,
+        "total_steps": 501,
+        "reinit_every": 20,
         "use_APIC": True,
         "forward_verbose": False,
         #
@@ -36,8 +36,8 @@ def define_config(exp_name="diffpfm"):
         "dpi_vor": 512 if False else 512 // 8,
         #
         # Backpropagation and Optimization Settings
-        "use_gradient_descent": True,
-        "N_iters": 1,
+        "use_gradient_descent": False,
+        "N_iters": 10,
         "learning_rate": 1e-1,
         "use_intermediate_loss": True,
         "intermediate_loss_start": 0,
