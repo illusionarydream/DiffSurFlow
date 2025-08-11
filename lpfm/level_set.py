@@ -1,6 +1,7 @@
 import taichi as ti
 
 import level_set_utils
+import taichi_utils
 from mac_field import MacField
 from controller import Polar_Controller
 
@@ -29,10 +30,16 @@ class NeuralLevelSet2D:
         self.reset()
 
         # * Controll
+        # ellipse parameters
         self.center = ti.field(dtype=real, shape=(2))
         self.radius = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
         self.k = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
+
+        # polar controller
         self.polar_controller = Polar_Controller(DOFs=8, needs_grad=needs_grad)
+
+        # amplifier parameters
+        self.amplifier_p1_p2_p3y = ti.field(dtype=real, shape=(5), needs_grad=needs_grad)  # p1, p2, p3y
 
     # * Reset
     def reset(self):
@@ -101,12 +108,16 @@ class NeuralLevelSet2D:
             self.phi[I] = (x / r0) ** 2 + (y / r1) ** 2 - 1
 
     @ti.kernel
-    def init_amplifier_phi(self, k: ti.template()):
+    def init_amplifier_phi(self, control: ti.template()):
         for I in ti.grouped(self.phi):
-            x = I[0] * self.dx
+            x = I[0] * self.dx  # max 1
             y = I[1] * self.dx
-            d2b = y - x * k[0]
-            d2t = (1 - x * k[0]) - y
+
+            c_b = ti.Vector([0, 0, control[0], control[1], control[2], control[3], 1, control[4]])
+            c_t = ti.Vector([0, 1, control[0], 1 - control[1], control[2], 1 - control[3], 1, 1 - control[4]])
+
+            d2b = y - taichi_utils.interp_cubic_bezier(c_b, x)[1]
+            d2t = taichi_utils.interp_cubic_bezier(c_t, x)[1] - y
 
             self.phi[I] = ti.min(d2b, d2t)
 
@@ -123,6 +134,7 @@ class NeuralLevelSet2D:
             radius = ti.sqrt(x**2 + y**2)
             self.phi[I] = self.polar_controller.get_phi(theta, radius)
 
+    # * Initialization from SDF
     @ti.kernel
     def init_mac_type(self):
         """
@@ -268,24 +280,30 @@ class NeuralLevelSet2D:
     ############################
 
     def init_control_params(self, radius=0.1, k=1.0):
+        # ellipse parameters
         self.radius.fill(radius)
         self.k.fill(k)
         self.center.from_numpy(np.array([0.25, 0.5]).astype(np.float32))
+
+        # polar controller
         self.polar_controller.init_weights()
+
+        # amplifier parameters
+        self.amplifier_p1_p2_p3y.from_numpy(np.array([0.3, 0.1, 0.7, 0.1, 0.2]))
 
     # * Main function
     def init_levelset(self):
         # calculate the area of obstacle to normalize the area
-        self.polar_controller.calculate_area()
-        self.polar_controller.calculate_ratio()
+        # self.polar_controller.calculate_area()
+        # self.polar_controller.calculate_ratio()
 
         # ? debug
-        print("Ratio: ", self.polar_controller.ratio)
+        # print("Ratio: ", self.polar_controller.ratio)
 
         # phi init
-        self.init_phi(self.center)
+        # self.init_phi(self.center)
         # self.init_constant_phi(1.0)
-        # self.init_amplifier_phi(self.k)
+        self.init_amplifier_phi(self.amplifier_p1_p2_p3y)
         # self.init_ellipse_phi(
         #     center=ti.Vector([0.5, 0.5]),
         #     radius=self.radius,
@@ -309,16 +327,16 @@ class NeuralLevelSet2D:
         self.init_mac_alpha.grad()
 
         # phi.grad -> radius.grad
-        self.init_phi.grad(self.center)
-        # self.init_amplifier_phi.grad(self.k)
+        # self.init_phi.grad(self.center)
+        self.init_amplifier_phi.grad(self.amplifier_p1_p2_p3y)
         # self.init_ellipse_phi.grad(
         #     center=ti.Vector([0.5, 0.5]),
         #     radius=self.radius,
         #     k=self.k,
         # )
 
-        self.polar_controller.calculate_ratio.grad()
-        self.polar_controller.calculate_area.grad()
+        # self.polar_controller.calculate_ratio.grad()
+        # self.polar_controller.calculate_area.grad()
 
     # * Gradient
     def clear_grad(self):
@@ -332,12 +350,14 @@ class NeuralLevelSet2D:
     def get_shape(self):
         # return [self.radius.shape]
         # return [self.k.shape]
-        return self.polar_controller.get_shape()
+        # return self.polar_controller.get_shape()
+        return [self.amplifier_p1_p2_p3y.shape]
 
     def get_parameter(self):
         # return [self.radius]
         # return [self.k]
-        return self.polar_controller.get_parameter()
+        # return self.polar_controller.get_parameter()
+        return [self.amplifier_p1_p2_p3y]
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):

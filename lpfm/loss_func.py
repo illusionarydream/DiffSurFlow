@@ -2,8 +2,6 @@ import taichi as ti
 import numpy as np
 import os
 
-import level_set_utils
-
 
 @ti.data_oriented
 class LossFunc:
@@ -42,7 +40,9 @@ class LossFunc:
         # velocity
         for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
             # self.U_sum[None] += (ux[time_step, i, j] ** 2 + uy[time_step, i, j] ** 2) * self.k_vel
-            self.U_sum[None] += ((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2 * self.k_vel
+            # self.U_sum[None] += ((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2 * self.k_vel
+            if i >= ux.shape[1] - 10:  # only compute the loss on the right edge
+                self.U_sum[None] += ((ux[time_step, i, j] - 0.2 * 3) * ux_alpha[i, j]) ** 2 * self.k_vel
 
     @ti.kernel
     def compute_U_MSE3D(

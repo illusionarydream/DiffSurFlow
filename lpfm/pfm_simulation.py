@@ -54,12 +54,10 @@ class Simulator:
         # backward optimization
         self.loss_list = []
         self.loss_func = LossFunc(dim=self.dim)
-        self.optimizer = AdamOptimizer(
-            # shape_list=self.pfm_dyn.pfm_wind.get_shape(),  # TODO: Need to be set each time
-            shape_list=self.pfm_dyn.level_set.get_shape(),
+        self.optimizer = TorchAdamOptimizer(
+            params_list=self.pfm_dyn.level_set.get_parameter(),
             lr=self.learning_rate,
-            beta1=0.9,
-            beta2=0.999,
+            betas=(0.5, 0.999),
         )
         self.monitor = None
         if self.use_wandb:
@@ -480,12 +478,6 @@ class Simulator:
         # clear the global gradient of dynamics
         self.pfm_dyn.clear_global_grad()
 
-        # optimizer
-        self.optimizer.zero_grad(
-            # params_list=self.pfm_dyn.pfm_wind.get_parameter(),
-            params_list=self.pfm_dyn.level_set.get_parameter(),
-        )  # TODO: Need to be set each time
-
     def compute_loss(self, verbose=False):
         self.loss_func.compute_U_MSE2D(
             self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
@@ -542,10 +534,7 @@ class Simulator:
                     self.compute_loss(verbose=True)
 
                 # * gradient descent
-                self.optimizer.step(
-                    # self.pfm_dyn.pfm_wind.get_parameter(),
-                    self.pfm_dyn.level_set.get_parameter(),
-                )  # TODO: Need to be set each time
+                self.optimizer.step()
 
                 # * clear the gradient
                 self.clear_grad()
