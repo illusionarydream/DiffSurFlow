@@ -12,7 +12,7 @@ from io_utils import *
 
 from intp import GridInterpolator
 from mac_field import MacField
-from write_vtk import write_particle_vtk, write_grid_vtk, write_mac_grid_vtk
+from write_vtk import write_particle_vtk, write_grid_vtk, write_mac_grid_vtk, write_scalar_field_vtk
 
 import matplotlib.pyplot as plt
 import os
@@ -84,6 +84,7 @@ class Simulator:
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
+
         print("[LOAD] Done\n")
 
     @ti.ad.grad_replaced
@@ -91,6 +92,24 @@ class Simulator:
         print("[INIT] Start initialization")
         # * Initialize the levelset
         self.pfm_dyn.level_set.init_levelset()
+
+        # * Initialize the smoke color
+        init_func.square_func_with_time(
+            qf=self.pfm_dyn.pfm_grid.grid_c,
+            pf=self.pfm_dyn.pfm_grid.ctr_X0,
+            col=ti.Vector([0.5, 0.0, 0.0]),
+            center=ti.Vector([0.2, 0.3]),
+            size=ti.Vector([0.4, 0.4]),
+            time_step=1,
+        )
+        init_func.square_func_with_time(
+            qf=self.pfm_dyn.pfm_grid.grid_c,
+            pf=self.pfm_dyn.pfm_grid.ctr_X0,
+            col=ti.Vector([0.0, 0.5, 0.0]),
+            center=ti.Vector([0.2, 0.7]),
+            size=ti.Vector([0.4, 0.4]),
+            time_step=1,
+        )
 
         # * Initialize the velocity
         # init grid_init_u
@@ -225,6 +244,8 @@ class Simulator:
                 {
                     "u": self.pfm_dyn.pfm_grid.grid_u,
                     "vort": self.pfm_dyn.pfm_grid.grid_w,
+                    # ? Smoke
+                    "c": self.pfm_dyn.pfm_grid.grid_c.to_numpy()[0],
                 },
                 self.griddir + "/cell_" + str(frame_idx),
             )
@@ -415,7 +436,7 @@ class Simulator:
             self.pfm_dyn.Overload_grad(N=self.reinit_every, dt=dt)
 
             # Visualization
-            for inner_idx in range(inner_steps - 1, -1, -1):
+            for inner_idx in range(inner_steps - 1, 0, -1):
                 visualize_inner_grad(inner_idx)
         else:
             # ! Uniform mode
@@ -431,23 +452,15 @@ class Simulator:
                 if inner_idx > 0:  # the 0 step is visualized after the G2P_grad
                     visualize_inner_grad(inner_idx)
 
-            self.pfm_dyn.G2P_grad()
-
-            # Visualization
-            visualize_inner_grad(0)
+        self.pfm_dyn.G2P_grad()
+        # Visualization
+        visualize_inner_grad(0)
 
         # mac_uprime.grad 0(0) -> mac_uprime_ckpt.grad episode_idx
         self.pfm_dyn.load_checkpoint_grad(tU=0, tC=episode_idx)
 
         end_time = time.time()
         print(f"[Backprop] Episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
-
-        # ? save ckpt
-        # np.savez(
-        #     os.path.join(self.backdir, f"ckpt_grad_{episode_idx}.npz"),
-        #     mac_uprime_ckpt_grad0=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0].grad.to_numpy()[episode_idx],
-        #     mac_uprime_ckpt_grad1=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1].grad.to_numpy()[episode_idx],
-        # )
 
         # * Clear the temporary gradient of dynamics
         self.pfm_dyn.clear_temporary_grad()
@@ -479,13 +492,13 @@ class Simulator:
         self.pfm_dyn.clear_global_grad()
 
     def compute_loss(self, verbose=False):
-        self.loss_func.compute_U_MSE2D(
-            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-            ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
-            uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
-            time_step=self.episodes_num - 1,
-        )
+        # self.loss_func.compute_U_MSE2D(
+        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+        #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
+        #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+        #     time_step=self.episodes_num - 1,
+        # )
         # self.loss_func.compute_UV_MSE2D(
         #     ux=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
         #     uy=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
@@ -494,6 +507,10 @@ class Simulator:
         #     u_step=self.episodes_num - 1,
         #     v_step=0,
         # )
+        self.loss_func.compute_smoke_MSE2D(
+            smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
+            time_step=self.episodes_num - 1,
+        )
 
         # compute the final loss
         self.loss_func.compute_loss(

@@ -1481,6 +1481,143 @@ class PfmDynamics:
                 p2g_weight_y.grad[tU, i, j] = u_y.grad[tU, i, j] * (-u_y[tU, i, j] / w**2)
                 u_y.grad[tU, i, j] /= w
 
+    # Scalar interpolation
+    @ti.kernel
+    def P2G_scalar2D(
+        self,
+        ps: ti.template(),
+        px: ti.template(),
+        scalar_field: ti.template(),
+        weight_field: ti.template(),
+        tP: int,
+        tU: int,
+    ):
+        """
+        Input:
+        s: the particle's scalar value
+        x: the particle's position
+
+        Output:
+        scalar_field: the grid's scalar field
+        weight_field: the grid's weight field
+        """
+        for I in ti.ndrange(ps.shape[0]):
+            inv_dx = 1.0 / self.dx
+            u_dim, v_dim = scalar_field.shape[1], scalar_field.shape[2]  # since the zero-th dimension is time
+
+            u, v = px[tP, I] * inv_dx
+
+            # floor
+            iu, iv = ti.floor(u - 1.5), ti.floor(v - 1.5)
+            ds, dt = u - iu, v - iv
+
+            w_x = ti.Vector(
+                [
+                    1.0 / 6.0 * (2.0 - ds) ** 3,
+                    2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+                    2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+                    1.0 / 6.0 * (ds - 1.0) ** 3,
+                ]
+            )
+            w_y = ti.Vector(
+                [
+                    1.0 / 6.0 * (2.0 - dt) ** 3,
+                    2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+                    2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+                    1.0 / 6.0 * (dt - 1.0) ** 3,
+                ]
+            )
+
+            # loop over 16 indices
+            for i in ti.static(range(0, 4)):
+                for j in ti.static(range(0, 4)):
+                    ii, jj = int(iu + i + eps), int(iv + j + eps)
+                    if 0 <= ii < u_dim and 0 <= jj < v_dim:
+                        weight = w_x[i] * w_y[j]
+                        weight_field[tU, ii, jj] += weight
+                        scalar_field[tU, ii, jj] += ps[I] * weight
+
+    @ti.kernel
+    def P2G_normalize_scalar2D(
+        self,
+        scalar_field: ti.template(),
+        weight_field: ti.template(),
+        tU: int,
+    ):
+        """
+        Normalize the scalar field by the weight field.
+        """
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            w = ti.max(weight_field[tU, i, j], 1.0)
+            scalar_field[tU, i, j] /= w
+
+    @ti.kernel
+    def P2G_normalize_scalar2D_adjoint(
+        self,
+        scalar_field: ti.template(),
+        weight_field: ti.template(),
+        tU: int,
+    ):
+        """
+        Adjoint normalization of the scalar field.
+        """
+        threshold = 1.0
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            if weight_field[tU, i, j] > 0:
+                w = ti.max(weight_field[tU, i, j], threshold)
+                weight_field.grad[tU, i, j] = scalar_field.grad[tU, i, j].dot(-scalar_field[tU, i, j] / (w**2))
+                scalar_field.grad[tU, i, j] /= w
+
+    @ti.kernel
+    def G2P_scalar2D(
+        self,
+        scalar_field: ti.template(),
+        ps: ti.template(),
+        px: ti.template(),
+        tP: int,
+        tU: int,
+    ):
+        for I in ti.ndrange(ps.shape[0]):
+            u_dim, v_dim = scalar_field.shape[1], scalar_field.shape[2]  # since the zero-th dimension is time
+
+            inv_dx = 1.0 / self.dx
+            u, v = px[tP, I] * inv_dx
+            u = u - 0.5
+            v = v - 0.5
+
+            s = ti.max(eps, ti.min(u, u_dim - 4 - eps))
+            t = ti.max(eps, ti.min(v, v_dim - 4 - eps))
+
+            # floor
+            iu, iv = ti.floor(s - 1.0), ti.floor(t - 1.0)
+            ds, dt = s - iu, t - iv
+
+            # 3rd order spline(default)
+            w_x = ti.Vector(
+                [
+                    1.0 / 6.0 * (2.0 - ds) ** 3,
+                    2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+                    2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+                    1.0 / 6.0 * (ds - 1.0) ** 3,
+                ]
+            )
+            w_y = ti.Vector(
+                [
+                    1.0 / 6.0 * (2.0 - dt) ** 3,
+                    2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+                    2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+                    1.0 / 6.0 * (dt - 1.0) ** 3,
+                ]
+            )
+
+            ps[I] = 0.0
+
+            # loop over 16 indices
+            for i in ti.static(range(0, 4)):
+                for j in ti.static(range(0, 4)):
+                    value = sample2D_with_time(scalar_field, iu + i, iv + j, tU)
+                    ps[I] += value * w_x[i] * w_y[j]
+
     #######################################################
     ################## FORWARD VERSION ####################
     #######################################################
@@ -1573,7 +1710,7 @@ class PfmDynamics:
     # * MAIN FUNCTION: Grid2Particle
     def G2P(self):
         """
-        Step1: init x0(uniform redistributed), T0(I), mac_u/mac_p2g(0)
+        Step1: init x0(uniform redistributed), T0(I)
         Step2: mac_uprime 0 -> G2P -> m, grad_m 0
         """
         # x0 uniform redistributed
@@ -1589,12 +1726,6 @@ class PfmDynamics:
         # T0 identity
         reset_identity2D(self.pfm_particle.T)
 
-        # mac_u/mac_p2g(0)
-        self.pfm_grid.mac_p2g_weight.data[0].fill(0.0)
-        self.pfm_grid.mac_p2g_weight.data[1].fill(0.0)
-        self.pfm_grid.mac_u.data[0].fill(0.0)
-        self.pfm_grid.mac_u.data[1].fill(0.0)
-
         # mac_uprime 0(0) -> G2P -> m, grad_m 0(0)
         self.init_particles_imp_and_grad2D(
             self.pfm_particle.m,
@@ -1603,6 +1734,16 @@ class PfmDynamics:
             self.pfm_grid.mac_uprime.data[1],
             self.pfm_particle.grad_m,
             tM=0,
+            tP=0,
+            tU=0,
+        )
+
+        # ? Smoke
+        # G2P scalar
+        self.G2P_scalar2D(
+            self.pfm_grid.grid_c,
+            self.pfm_particle.c,
+            self.pfm_particle.x,
             tP=0,
             tU=0,
         )
@@ -1655,6 +1796,21 @@ class PfmDynamics:
             t=N + 1,
         )
 
+        # ? Smoke
+        self.P2G_scalar2D(
+            self.pfm_particle.c,
+            self.pfm_particle.x,
+            self.pfm_grid.grid_c,
+            self.pfm_grid.p2g_weight_c,
+            tP=N,
+            tU=1,
+        )
+        self.P2G_normalize_scalar2D(
+            self.pfm_grid.grid_c,
+            self.pfm_grid.p2g_weight_c,
+            tU=1,
+        )
+
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint(self, tU: int, tC: int):
         """
@@ -1663,12 +1819,28 @@ class PfmDynamics:
         copy2D_with_time(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_uprime_ckpt.data[0], tU, tC)
         copy2D_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_uprime_ckpt.data[1], tU, tC)
 
+        # ? Smoke
+        copy2D_with_time(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, 1, tC)
+
     def load_checkpoint(self, tU: int, tC: int):
         """
         mac_uprime_ckpt tC -> load -> mac_uprime tU
         """
         copy2D_with_time(self.pfm_grid.mac_uprime_ckpt.data[0], self.pfm_grid.mac_uprime.data[0], tC, tU)
         copy2D_with_time(self.pfm_grid.mac_uprime_ckpt.data[1], self.pfm_grid.mac_uprime.data[1], tC, tU)
+
+        # mac_u/mac_p2g(0)
+        self.pfm_grid.mac_p2g_weight.data[0].fill(0.0)
+        self.pfm_grid.mac_p2g_weight.data[1].fill(0.0)
+        self.pfm_grid.mac_u.data[0].fill(0.0)
+        self.pfm_grid.mac_u.data[1].fill(0.0)
+
+        # ? Smoke
+        # grid_c/p2g_weight_c(0)
+        self.pfm_grid.p2g_weight_c.fill(0.0)
+        self.pfm_grid.grid_c.fill(0.0)
+
+        copy2D_with_time(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, 0)
 
     ########################################################
     ################## BACKWARD VERSION ####################
@@ -1743,6 +1915,15 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: Grid2Particle
     def G2P_grad(self):
+        # ? Smoke
+        self.G2P_scalar2D.grad(
+            self.pfm_grid.grid_c,
+            self.pfm_particle.c,
+            self.pfm_particle.x,
+            tP=0,
+            tU=0,
+        )
+
         # m.grad, grad_m.grad 0 -> mac_uprime.grad 0
         # start_time = time.time()
         self.init_particles_imp_and_grad2D_adjoint(
@@ -1760,6 +1941,21 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: Particle2Grid
     def P2G_grad(self, N: int):
+        # ? Smoke
+        self.P2G_normalize_scalar2D_adjoint(
+            self.pfm_grid.grid_c,
+            self.pfm_grid.p2g_weight_c,
+            tU=1,
+        )
+        self.P2G_scalar2D.grad(
+            self.pfm_particle.c,
+            self.pfm_particle.x,
+            self.pfm_grid.grid_c,
+            self.pfm_grid.p2g_weight_c,
+            tP=N,
+            tU=1,
+        )
+
         # Poisson solve to get mac_u.grad n+1(N+1)
         # start_time = time.time()
         self.solver_adjoint.Poisson_adjoint(
@@ -1892,30 +2088,20 @@ class PfmDynamics:
                     tU_out=idx[1],
                 )
 
-        # ? debug:
-        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_u.data[0], 0, 0)
-        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_u.data[1], 0, 0)
-
-        # G2P grad: m.grad, grad_m.grad 0 -> mac_uprime.grad 0
-        self.init_particles_imp_and_grad2D_adjoint(
-            self.pfm_particle.m,
-            self.pfm_particle.x,
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            self.pfm_particle.grad_m,
-            tM=0,
-            tP=0,
-            tU=0,
-        )
-
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint_grad(self, tU: int, tC: int):
         copy2D_with_time.grad(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_uprime_ckpt.data[0], tU, tC)
         copy2D_with_time.grad(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_uprime_ckpt.data[1], tU, tC)
 
+        # ? Smoke
+        copy2D_with_time.grad(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, 1, tC)
+
     def load_checkpoint_grad(self, tU: int, tC: int):
         copy2D_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[0], self.pfm_grid.mac_uprime.data[0], tC, tU)
         copy2D_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[1], self.pfm_grid.mac_uprime.data[1], tC, tU)
+
+        # ? Smoke
+        copy2D_with_time.grad(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, 0)
 
     # * MAIN FUNCTION: clear gradients
     def clear_temporary_grad(self):
@@ -1932,6 +2118,11 @@ class PfmDynamics:
         self.pfm_particle.T.grad.fill(0.0)
         self.pfm_particle.m.grad.fill(0.0)
         self.pfm_particle.grad_m.grad.fill(0.0)
+
+        # ? smoke
+        self.pfm_grid.grid_c.grad.fill(0.0)
+        self.pfm_grid.p2g_weight_c.grad.fill(0.0)
+        self.pfm_particle.c.grad.fill(0.0)
 
     def clear_global_grad(self):
         # grid
@@ -1957,6 +2148,12 @@ class PfmDynamics:
 
         # wind
         self.pfm_wind.clear_grad()
+
+        # ? smoke
+        self.pfm_grid.grid_c.grad.fill(0.0)
+        self.pfm_grid.grid_c_ckpt.grad.fill(0.0)
+        self.pfm_grid.p2g_weight_c.grad.fill(0.0)
+        self.pfm_particle.c.grad.fill(0.0)
 
 
 # * HELP FUNCTIONS

@@ -27,6 +27,17 @@ class LossFunc:
         self.U_sum.grad.fill(0.0)
         self.param_sum.grad.fill(0.0)
 
+    # Compute the loss for the smoke field
+    @ti.kernel
+    def compute_smoke_MSE2D(
+        self,
+        smoke: ti.template(),
+        time_step: ti.i32,
+    ):
+        # smoke
+        for i, j in ti.ndrange(smoke.shape[1], smoke.shape[2]):
+            self.U_sum[None] += (smoke[time_step, i, j] - ti.Vector([0.25, 0.25, 0.0])).norm_sqr() * self.k_vel
+
     # Compute the loss for the velocity field
     @ti.kernel
     def compute_U_MSE2D(

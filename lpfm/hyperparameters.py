@@ -10,13 +10,13 @@ def define_config(exp_name="diffpfm"):
         # Simulation Hyperparameters
         "dim": 2,
         "res": [256, 256],
-        "total_steps": 101,
+        "total_steps": 201,
         "reinit_every": 10,
         "use_APIC": True,
         "forward_verbose": False,
         #
         # Time Step and CFL Settings
-        "fixed_dt": 0.006,
+        "fixed_dt": 0.008,
         "use_CFL": False,
         "CFL": 1.0,
         #
@@ -37,7 +37,7 @@ def define_config(exp_name="diffpfm"):
         #
         # Backpropagation and Optimization Settings
         "use_gradient_descent": True,
-        "N_iters": 50,
+        "N_iters": 10,
         "learning_rate": 1e-2,
         "use_intermediate_loss": True,
         "intermediate_loss_start": 0,

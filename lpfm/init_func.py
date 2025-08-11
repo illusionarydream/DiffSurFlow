@@ -20,6 +20,9 @@ def stripe_func(qf: ti.template(), pf: ti.template(), start: ti.template(), end:
             qf[i, j] = ti.Vector([1.0, 1.0, 1.0])
 
 
+# Smoke initialization functions
+
+
 @ti.kernel
 def sphere_func(qf: ti.template(), pf: ti.template(), center: ti.template(), radius: float):
     for i, j in qf:
@@ -52,13 +55,11 @@ def ellipse_func(qf: ti.template(), pf: ti.template(), center: ti.template(), ra
 
 
 @ti.kernel
-def square_func(qf: ti.template(), pf: ti.template(), center: ti.template(), size_x: float, size_y: float):
-    for i, j in qf:
-        d = pf[i, j] - center
-        if -size_x / 2 <= d.x <= size_x / 2 and -size_y / 2 <= d.y <= size_y / 2:
-            # col = 1.0 - d.norm() / size
-            col = 1.0
-            qf[i, j] += ti.Vector([col, col, col])
+def square_func_with_time(qf: ti.template(), pf: ti.template(), col: ti.template(), center: ti.template(), size: ti.template(), time_step: int):
+    for I in ti.grouped(pf):
+        d = pf[I] - center
+        if ti.abs(d.x) <= size.x / 2 and ti.abs(d.y) <= size.y / 2:
+            qf[time_step, I[0], I[1]] = col
 
 
 def load_smoke_from_image(qf, img_path):
@@ -76,6 +77,9 @@ def load_smoke_from_image(qf, img_path):
         raise ValueError(f"Image shape mismatch: expected {(res_x, res_y, 3)}, but got {img_npy.shape}")
 
     qf.from_numpy(img_npy)  # Copy data to the field
+
+
+# Velocity initialization functions
 
 
 @ti.kernel
