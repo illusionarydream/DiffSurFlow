@@ -374,6 +374,9 @@ class Simulator:
             # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
+        ti.sync()  # synchronize the Taichi kernel
+        print_gpu_memory("forward")
+
     @ti.ad.grad_for(one_episode)
     def one_episode_grad(self, episode_idx: int, frame_idx: list):
 
@@ -408,7 +411,7 @@ class Simulator:
 
             self.pfm_dyn.P2G_grad(N=self.reinit_every)
 
-        Trick_flag = True
+        Trick_flag = False
         if Trick_flag and inner_steps == self.reinit_every:
             # ! Special mode
             self.pfm_dyn.Overload_grad(N=self.reinit_every, dt=dt)
@@ -450,6 +453,9 @@ class Simulator:
 
         # * Clear the temporary gradient of dynamics
         self.pfm_dyn.clear_temporary_grad()
+
+        ti.sync()  # synchronize the Taichi kernel
+        print_gpu_memory("backward")
 
     def forward(self, iter=-1):
         """

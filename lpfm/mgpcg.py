@@ -3,6 +3,7 @@ import time
 import numpy as np
 
 from taichi_utils import *
+from io_utils import *
 from write_vtk import write_grid_vtk, write_mac_grid_vtk
 import level_set_utils
 
@@ -39,7 +40,7 @@ class MGPCG:
         self.dim = dim
         self.real = real
 
-        # setup sparse simulation data arrays
+        # * setup sparse simulation data arrays
         self.r = [ti.field(dtype=self.real) for _ in range(self.n_mg_levels)]  # residual
         self.z = [ti.field(dtype=self.real) for _ in range(self.n_mg_levels)]  # M^-1 self.r
         self.x = ti.field(dtype=self.real)  # solution
@@ -58,6 +59,18 @@ class MGPCG:
             self.grid = ti.root.pointer(indices, [n // (4 * 2**l) for n in self.N]).dense(indices, 4).place(self.r[l], self.z[l])
 
         ti.root.place(self.alpha, self.beta, self.sum, self.r_mean)
+
+        # * setup dense simulation data arrays
+        # self.r = [ti.field(dtype=self.real, shape=[n // 2**l for n in self.N]) for l in range(self.n_mg_levels)]  # residual
+        # self.z = [ti.field(dtype=self.real, shape=[n // 2**l for n in self.N]) for l in range(self.n_mg_levels)]  # M^-1 self.r
+        # self.x = ti.field(dtype=self.real, shape=self.N)  # solution
+        # self.p = ti.field(dtype=self.real, shape=self.N)  # conjugate gradient
+        # self.Ap = ti.field(dtype=self.real, shape=self.N)
+        # self.alpha = ti.field(dtype=self.real, shape=())
+        # self.beta = ti.field(dtype=self.real, shape=())
+        # self.sum = ti.field(dtype=self.real, shape=())
+        # self.r_mean = ti.field(dtype=self.real, shape=())
+        # self.num_entries = math.prod(self.N)
 
         # field will be updated online automatically
         self.boundary_types = boundary_types

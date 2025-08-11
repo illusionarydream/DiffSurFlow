@@ -5,6 +5,7 @@ from mac_field import MacField
 from taichi_utils import *
 from mgpcg import *
 from level_set_utils import *
+from io_utils import *
 
 from pfm_particle import PfmParticle
 from pfm_grid import PfmGrid
@@ -30,6 +31,10 @@ class PfmDynamics:
         )
         self.dx = self.pfm_grid.dx
 
+        # ? debug
+        ti.sync()
+        print_gpu_memory("grid init")
+
         # Initialize grid properties
         center_coords_func2D(self.pfm_grid.ctr_X0, self.dx)
         mac_coords_func2D(self.pfm_grid.mac_X0.data[0], self.pfm_grid.mac_X0.data[1], self.dx)
@@ -49,6 +54,10 @@ class PfmDynamics:
             needs_grad=self.use_gradient_descent,
         )
 
+        # ? debug
+        ti.sync()
+        print_gpu_memory("particle init")
+
         # * Initialize level set
         # AIR = Dirichlet, SOLID = Neumann
         # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
@@ -63,12 +72,20 @@ class PfmDynamics:
             needs_grad=self.use_gradient_descent,
         )
 
+        # ? debug
+        ti.sync()
+        print_gpu_memory("levelset init")
+
         # * Initialize the wind
         self.pfm_wind = PfmWind(
             dim=self.dim,
             res=self.res,
             needs_grad=self.use_gradient_descent,
         )
+
+        # ? debug
+        ti.sync()
+        print_gpu_memory("wind init")
 
         # * Intialize the auxiliary functions
         # Grid interpolation
@@ -78,6 +95,10 @@ class PfmDynamics:
             mac_alpha=self.level_set.mac_alpha,
             use_APIC=self.use_APIC,
         )
+
+        # ? debug
+        ti.sync()
+        print_gpu_memory("intp init")
 
         # Solver setup
         self.solver = MGPCG_2(
@@ -89,6 +110,7 @@ class PfmDynamics:
             N=self.res,
             base_level=3,
         )
+
         self.solver_adjoint = MGPCG_2_adjoint(
             boundary_types=self.boundary_types,
             mac_types=self.level_set.mac_types,
@@ -98,6 +120,10 @@ class PfmDynamics:
             N=self.res,
             base_level=3,
         )
+
+        # ? debug
+        ti.sync()
+        print_gpu_memory("solver init")
 
         # CFL related
         self.max_speed = ti.field(float, shape=(self.steps_shape[0],))
@@ -1651,7 +1677,7 @@ class PfmDynamics:
     # * MAIN FUNCTION: Advection
     def advection_grad(self, dt: float, tU: int, tP: int):
         # x.grad, T.grad t+1(tP+1) -> x.grad, T.grad t(tP), mac_uprime.grad t+0.5(tU+1)
-        start_time = time.time()
+        # start_time = time.time()
         self.RK4_particle2D_adjoint(
             self.pfm_particle.x,
             self.pfm_particle.T,
@@ -1663,11 +1689,11 @@ class PfmDynamics:
             tP_out=tP + 1,
             tU=tU + 1,
         )
-        end_time = time.time()
-        self.time_list["Particle RK4"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["Particle RK4"].append(end_time - start_time)
 
         # Poisson solve to get mac_u.grad t+0.5(t+1)
-        start_time = time.time()
+        # start_time = time.time()
         self.solver_adjoint.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
@@ -1675,10 +1701,10 @@ class PfmDynamics:
             t=tU + 1,
             use_update_alpha=True,  # TODO: whether update alpha?
         )
-        end_time = time.time()
-        self.time_list["Pressure Project"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["Pressure Project"].append(end_time - start_time)
 
-        start_time = time.time()
+        # start_time = time.time()
         if tU >= 2:
             # 2~n-1 steps, apply Leapfrog RK4 advection
             # mac_u.grad t+0.5(t+1) -> mac_uprime.grad t-0.5(t) t-1.5(t-1), apply Leapfrog RK4 advection
@@ -1712,17 +1738,13 @@ class PfmDynamics:
                 tU_mid=tU,
                 tU_out=tU + 1,
             )
-        end_time = time.time()
-        self.time_list["Grid RK4"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["Grid RK4"].append(end_time - start_time)
 
     # * MAIN FUNCTION: Grid2Particle
     def G2P_grad(self):
-        # ? debug:
-        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_u.data[0], 0, 0)
-        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_u.data[1], 0, 0)
-
         # m.grad, grad_m.grad 0 -> mac_uprime.grad 0
-        start_time = time.time()
+        # start_time = time.time()
         self.init_particles_imp_and_grad2D_adjoint(
             self.pfm_particle.m,
             self.pfm_particle.x,
@@ -1733,13 +1755,13 @@ class PfmDynamics:
             tP=0,
             tU=0,
         )
-        end_time = time.time()
-        self.time_list["G2P"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["G2P"].append(end_time - start_time)
 
     # * MAIN FUNCTION: Particle2Grid
     def P2G_grad(self, N: int):
         # Poisson solve to get mac_u.grad n+1(N+1)
-        start_time = time.time()
+        # start_time = time.time()
         self.solver_adjoint.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
@@ -1747,8 +1769,8 @@ class PfmDynamics:
             t=N + 1,
             use_update_alpha=True,  # TODO: whether update alpha?
         )
-        end_time = time.time()
-        self.time_list["Pressure Project"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["Pressure Project"].append(end_time - start_time)
 
         # normalize mac_u.grad, mac_p2g_weight.grad n+1(N+1)
         self.P2G_normalize2D_adjoint(
@@ -1760,7 +1782,7 @@ class PfmDynamics:
         )
 
         # mac_u.grad, mac_p2g_weight.grad n+1(N+1) -> m.grad, grad_m.grad 1(1), x.grad n(N)
-        start_time = time.time()
+        # start_time = time.time()
         self.P2G2D_adjoint(
             self.pfm_particle.m,
             self.pfm_particle.grad_m,
@@ -1773,8 +1795,8 @@ class PfmDynamics:
             tP=N,
             tU=N + 1,
         )
-        end_time = time.time()
-        self.time_list["P2G"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["P2G"].append(end_time - start_time)
 
         # m.grad, grad_m.grad 1(1) -> m.grad, grad_m.grad 0(0), T n(N)
         self.update_particles_imp_and_grad_adjoint(

@@ -16,6 +16,10 @@ ti.init(
 )
 
 
+# ? debug
+print_gpu_memory("taichi init")
+
+
 def build_directory(config):
     # Create necessary directories
     os.makedirs(config["logsdir"], exist_ok=True)

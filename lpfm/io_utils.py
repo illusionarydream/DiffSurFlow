@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 from colorama import Fore, Style, init
 from PIL import Image
+import subprocess
 
 
 # remove everything in dir
@@ -128,3 +129,11 @@ def write_particles(img, outdir, i, particles_pos, vmin=0, vmax=1):
     plt.text(0.87 * scale_x / crop_x, 0.87 * scale_y / crop_y, str(i), fontsize=20, color="red")
     fig.savefig(os.path.join(outdir, "{:04d}.png".format(i)), dpi=512)
     plt.close()
+
+
+def print_gpu_memory(description=""):
+    result = subprocess.check_output(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"], encoding="utf-8")
+    used, total = map(int, result.strip().split("\n")[0].split(","))
+    print(f"{description} memory: {used} MiB / {total} MiB")
+
+    return used, total
