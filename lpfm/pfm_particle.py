@@ -20,4 +20,4 @@ class PfmParticle:
         self.T = ti.Matrix.field(self.dim, self.dim, float, shape=(self.steps_shape[0], self.num), needs_grad=needs_grad)
 
         # smoke color
-        self.c = ti.Vector.field(3, float, shape=self.num, needs_grad=needs_grad)
+        # self.c = ti.Vector.field(3, float, shape=self.num, needs_grad=needs_grad)

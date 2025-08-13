@@ -62,8 +62,8 @@ class PfmDynamics:
 
         # * Initialize level set
         # AIR = Dirichlet, SOLID = Neumann
-        # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
-        self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
+        self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
+        # self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
 
         self.level_set = NeuralLevelSet2D(
             dim=self.dim,
@@ -1723,6 +1723,14 @@ class PfmDynamics:
         # )
         # self.pfm_particle.x_viz[0, 0] = self.pfm_particle.x_viz[1, 0]
 
+        # ? RK4 smoke
+        self.apply_smoke_boundary2D(
+            self.pfm_grid.grid_c,
+            self.level_set.cell_type[0],
+            value=ti.Vector([0.25, 0.25, 0.0]),
+            tU=1,
+        )
+
     # * MAIN FUNCTION: Grid2Particle
     def G2P(self):
         """
@@ -1750,16 +1758,6 @@ class PfmDynamics:
             self.pfm_grid.mac_uprime.data[1],
             self.pfm_particle.grad_m,
             tM=0,
-            tP=0,
-            tU=0,
-        )
-
-        # ? Smoke
-        # G2P scalar
-        self.G2P_scalar2D(
-            self.pfm_grid.grid_c,
-            self.pfm_particle.c,
-            self.pfm_particle.x,
             tP=0,
             tU=0,
         )
@@ -1812,45 +1810,6 @@ class PfmDynamics:
             t=N + 1,
         )
 
-        # ? Smoke
-        self.P2G_scalar2D(
-            self.pfm_particle.c,
-            self.pfm_particle.x,
-            self.pfm_grid.grid_c,
-            self.pfm_grid.p2g_weight_c,
-            tP=N,
-            tU=1,
-        )
-        self.P2G_normalize_scalar2D(
-            self.pfm_grid.grid_c,
-            self.pfm_grid.p2g_weight_c,
-            tU=1,
-        )
-
-        # assure boundary condition
-        init_func.square_func_with_time(
-            qf=self.pfm_grid.grid_c,
-            pf=self.pfm_grid.ctr_X0,
-            col=ti.Vector([0.5, 0.0, 0.0]),
-            center=ti.Vector([0.1, 0.25]),
-            size=ti.Vector([0.2, 0.5]),
-            time_step=1,
-        )
-        init_func.square_func_with_time(
-            qf=self.pfm_grid.grid_c,
-            pf=self.pfm_grid.ctr_X0,
-            col=ti.Vector([0.0, 0.5, 0.0]),
-            center=ti.Vector([0.1, 0.75]),
-            size=ti.Vector([0.2, 0.5]),
-            time_step=1,
-        )
-        self.apply_smoke_boundary2D(
-            self.pfm_grid.grid_c,
-            self.level_set.cell_type[0],
-            value=ti.Vector([0.25, 0.25, 0.0]),
-            tU=1,
-        )
-
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint(self, tU: int, tC: int):
         """
@@ -1860,7 +1819,7 @@ class PfmDynamics:
         copy2D_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_uprime_ckpt.data[1], tU, tC)
 
         # ? Smoke
-        copy2D_with_time(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, 1, tC)
+        copy2D_with_time(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
 
     def load_checkpoint(self, tU: int, tC: int):
         """
@@ -1877,10 +1836,10 @@ class PfmDynamics:
 
         # ? Smoke
         # grid_c/p2g_weight_c(0)
-        self.pfm_grid.p2g_weight_c.fill(0.0)
-        self.pfm_grid.grid_c.fill(0.0)
+        # self.pfm_grid.p2g_weight_c.fill(0.0)
+        # self.pfm_grid.grid_c.fill(0.0)
 
-        copy2D_with_time(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, 0)
+        copy2D_with_time(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
 
     ########################################################
     ################## BACKWARD VERSION ####################
@@ -1955,15 +1914,6 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: Grid2Particle
     def G2P_grad(self):
-        # ? Smoke
-        self.G2P_scalar2D.grad(
-            self.pfm_grid.grid_c,
-            self.pfm_particle.c,
-            self.pfm_particle.x,
-            tP=0,
-            tU=0,
-        )
-
         # m.grad, grad_m.grad 0 -> mac_uprime.grad 0
         # start_time = time.time()
         self.init_particles_imp_and_grad2D.grad(
@@ -1981,21 +1931,6 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: Particle2Grid
     def P2G_grad(self, N: int):
-        # ? Smoke
-        self.P2G_normalize_scalar2D.grad(
-            self.pfm_grid.grid_c,
-            self.pfm_grid.p2g_weight_c,
-            tU=1,
-        )
-        self.P2G_scalar2D.grad(
-            self.pfm_particle.c,
-            self.pfm_particle.x,
-            self.pfm_grid.grid_c,
-            self.pfm_grid.p2g_weight_c,
-            tP=N,
-            tU=1,
-        )
-
         # Poisson solve to get mac_u.grad n+1(N+1)
         # start_time = time.time()
         self.solver_adjoint.Poisson_adjoint(
@@ -2134,14 +2069,14 @@ class PfmDynamics:
         copy2D_with_time.grad(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_uprime_ckpt.data[1], tU, tC)
 
         # ? Smoke
-        copy2D_with_time.grad(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, 1, tC)
+        copy2D_with_time.grad(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
 
     def load_checkpoint_grad(self, tU: int, tC: int):
         copy2D_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[0], self.pfm_grid.mac_uprime.data[0], tC, tU)
         copy2D_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[1], self.pfm_grid.mac_uprime.data[1], tC, tU)
 
         # ? Smoke
-        copy2D_with_time.grad(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, 0)
+        copy2D_with_time.grad(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
 
     # * MAIN FUNCTION: clear gradients
     def clear_temporary_grad(self):
@@ -2161,8 +2096,8 @@ class PfmDynamics:
 
         # ? smoke
         self.pfm_grid.grid_c.grad.fill(0.0)
-        self.pfm_grid.p2g_weight_c.grad.fill(0.0)
-        self.pfm_particle.c.grad.fill(0.0)
+        # self.pfm_grid.p2g_weight_c.grad.fill(0.0)
+        # self.pfm_particle.c.grad.fill(0.0)
 
     def clear_global_grad(self):
         # grid
@@ -2192,8 +2127,8 @@ class PfmDynamics:
         # ? smoke
         self.pfm_grid.grid_c.grad.fill(0.0)
         self.pfm_grid.grid_c_ckpt.grad.fill(0.0)
-        self.pfm_grid.p2g_weight_c.grad.fill(0.0)
-        self.pfm_particle.c.grad.fill(0.0)
+        # self.pfm_grid.p2g_weight_c.grad.fill(0.0)
+        # self.pfm_particle.c.grad.fill(0.0)
 
 
 # * HELP FUNCTIONS

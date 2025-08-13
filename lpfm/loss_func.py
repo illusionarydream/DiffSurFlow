@@ -39,6 +39,18 @@ class LossFunc:
             if smoke.shape[1] // 2 <= i < smoke.shape[1] - 10:
                 self.U_sum[None] += (smoke[time_step, i, j] - ti.Vector([0.25, 0.25, 0.0])).norm_sqr() * self.k_vel
 
+    @ti.kernel
+    def compute_smokeAB_MSE2D(
+        self,
+        smoke_a: ti.template(),
+        smoke_b: ti.template(),
+        A_step: ti.i32,
+        B_step: ti.i32,
+    ):
+        # smoke
+        for i, j in ti.ndrange(smoke_a.shape[1], smoke_a.shape[2]):
+            self.U_sum[None] += (smoke_a[A_step, i, j] - smoke_b[B_step, i, j]).norm_sqr() * self.k_vel
+
     # Compute the loss for the velocity field
     @ti.kernel
     def compute_U_MSE2D(
