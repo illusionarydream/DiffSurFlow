@@ -13,6 +13,8 @@ from intp import GridInterpolator
 from level_set import NeuralLevelSet2D, NeuralLevelSet3D
 from pfm_wind import PfmWind
 
+import init_func
+
 
 @ti.data_oriented
 class PfmDynamics:
@@ -1430,6 +1432,15 @@ class PfmDynamics:
                 w = ti.max(p2g_weight_y[tU, i, j], threshold)
                 u_y[tU, i, j] /= w
 
+        # ! TRICK: AIR boundary set to zero
+        for i in range(self.res[1] + 1):
+            u_y[tU, self.res[0] - 2, i] = u_y[tU, self.res[0] - 3, i]
+            u_y[tU, self.res[0] - 1, i] = u_y[tU, self.res[0] - 2, i]
+
+        for i in range(self.res[1]):
+            u_x[tU, self.res[0] - 1, i] = 0.0
+            u_x[tU, self.res[0], i] = 0.0
+
     @ti.kernel
     def P2G_normalize3D(
         self,
@@ -1508,7 +1519,7 @@ class PfmDynamics:
             u, v = px[tP, I] * inv_dx
 
             # floor
-            iu, iv = ti.floor(u - 1.5), ti.floor(v - 1.5)
+            iu, iv = ti.floor(u - 1.0), ti.floor(v - 1.0)
             ds, dt = u - iu, v - iv
 
             w_x = ti.Vector(
@@ -1582,11 +1593,9 @@ class PfmDynamics:
 
             inv_dx = 1.0 / self.dx
             u, v = px[tP, I] * inv_dx
-            u = u - 0.5
-            v = v - 0.5
 
-            s = ti.max(eps, ti.min(u, u_dim - 4 - eps))
-            t = ti.max(eps, ti.min(v, v_dim - 4 - eps))
+            s = ti.max(eps, ti.min(u, u_dim - 2 - eps))
+            t = ti.max(eps, ti.min(v, v_dim - 2 - eps))
 
             # floor
             iu, iv = ti.floor(s - 1.0), ti.floor(t - 1.0)
@@ -1617,6 +1626,13 @@ class PfmDynamics:
                 for j in ti.static(range(0, 4)):
                     value = sample2D_with_time(scalar_field, iu + i, iv + j, tU)
                     ps[I] += value * w_x[i] * w_y[j]
+
+    # Smoke boundary condition
+    @ti.kernel
+    def apply_smoke_boundary2D(self, scalar_field: ti.template(), cell_type: ti.template(), value: ti.template(), tU: int):
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            if cell_type[i, j] == SOLID:
+                scalar_field[tU, i, j] = value
 
     #######################################################
     ################## FORWARD VERSION ####################
@@ -1811,6 +1827,30 @@ class PfmDynamics:
             tU=1,
         )
 
+        # assure boundary condition
+        init_func.square_func_with_time(
+            qf=self.pfm_grid.grid_c,
+            pf=self.pfm_grid.ctr_X0,
+            col=ti.Vector([0.5, 0.0, 0.0]),
+            center=ti.Vector([0.1, 0.25]),
+            size=ti.Vector([0.2, 0.5]),
+            time_step=1,
+        )
+        init_func.square_func_with_time(
+            qf=self.pfm_grid.grid_c,
+            pf=self.pfm_grid.ctr_X0,
+            col=ti.Vector([0.0, 0.5, 0.0]),
+            center=ti.Vector([0.1, 0.75]),
+            size=ti.Vector([0.2, 0.5]),
+            time_step=1,
+        )
+        self.apply_smoke_boundary2D(
+            self.pfm_grid.grid_c,
+            self.level_set.cell_type[0],
+            value=ti.Vector([0.25, 0.25, 0.0]),
+            tU=1,
+        )
+
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint(self, tU: int, tC: int):
         """
@@ -1850,7 +1890,7 @@ class PfmDynamics:
     def advection_grad(self, dt: float, tU: int, tP: int):
         # x.grad, T.grad t+1(tP+1) -> x.grad, T.grad t(tP), mac_uprime.grad t+0.5(tU+1)
         # start_time = time.time()
-        self.RK4_particle2D_adjoint(
+        self.RK4_particle2D.grad(
             self.pfm_particle.x,
             self.pfm_particle.T,
             self.pfm_grid.mac_uprime.data[0],
@@ -1880,7 +1920,7 @@ class PfmDynamics:
         if tU >= 2:
             # 2~n-1 steps, apply Leapfrog RK4 advection
             # mac_u.grad t+0.5(t+1) -> mac_uprime.grad t-0.5(t) t-1.5(t-1), apply Leapfrog RK4 advection
-            self.RK4_advect2D_adjoint(
+            self.RK4_advect2D.grad(
                 self.pfm_grid.mac_u.data[0],
                 self.pfm_grid.mac_u.data[1],
                 self.pfm_grid.mac_uprime.data[0],
@@ -1896,7 +1936,7 @@ class PfmDynamics:
             )
         elif tU == 1 or tU == 0:
             # 0, 1 step, apply uniform RK4 advection
-            self.RK4_advect2D_adjoint(
+            self.RK4_advect2D.grad(
                 self.pfm_grid.mac_u.data[0],
                 self.pfm_grid.mac_u.data[1],
                 self.pfm_grid.mac_uprime.data[0],
@@ -1926,7 +1966,7 @@ class PfmDynamics:
 
         # m.grad, grad_m.grad 0 -> mac_uprime.grad 0
         # start_time = time.time()
-        self.init_particles_imp_and_grad2D_adjoint(
+        self.init_particles_imp_and_grad2D.grad(
             self.pfm_particle.m,
             self.pfm_particle.x,
             self.pfm_grid.mac_uprime.data[0],
@@ -1942,7 +1982,7 @@ class PfmDynamics:
     # * MAIN FUNCTION: Particle2Grid
     def P2G_grad(self, N: int):
         # ? Smoke
-        self.P2G_normalize_scalar2D_adjoint(
+        self.P2G_normalize_scalar2D.grad(
             self.pfm_grid.grid_c,
             self.pfm_grid.p2g_weight_c,
             tU=1,
@@ -1979,7 +2019,7 @@ class PfmDynamics:
 
         # mac_u.grad, mac_p2g_weight.grad n+1(N+1) -> m.grad, grad_m.grad 1(1), x.grad n(N)
         # start_time = time.time()
-        self.P2G2D_adjoint(
+        self.P2G2D.grad(
             self.pfm_particle.m,
             self.pfm_particle.grad_m,
             self.pfm_particle.x,
@@ -1995,7 +2035,7 @@ class PfmDynamics:
         # self.time_list["P2G"].append(end_time - start_time)
 
         # m.grad, grad_m.grad 1(1) -> m.grad, grad_m.grad 0(0), T n(N)
-        self.update_particles_imp_and_grad_adjoint(
+        self.update_particles_imp_and_grad.grad(
             self.pfm_particle.m,
             self.pfm_particle.grad_m,
             self.pfm_particle.T,

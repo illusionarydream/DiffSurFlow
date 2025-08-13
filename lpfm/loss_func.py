@@ -36,7 +36,8 @@ class LossFunc:
     ):
         # smoke
         for i, j in ti.ndrange(smoke.shape[1], smoke.shape[2]):
-            self.U_sum[None] += (smoke[time_step, i, j] - ti.Vector([0.25, 0.25, 0.0])).norm_sqr() * self.k_vel
+            if smoke.shape[1] // 2 <= i < smoke.shape[1] - 10:
+                self.U_sum[None] += (smoke[time_step, i, j] - ti.Vector([0.25, 0.25, 0.0])).norm_sqr() * self.k_vel
 
     # Compute the loss for the velocity field
     @ti.kernel
@@ -51,9 +52,9 @@ class LossFunc:
         # velocity
         for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
             # self.U_sum[None] += (ux[time_step, i, j] ** 2 + uy[time_step, i, j] ** 2) * self.k_vel
-            # self.U_sum[None] += ((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2 * self.k_vel
-            if i >= ux.shape[1] - 10:  # only compute the loss on the right edge
-                self.U_sum[None] += ((ux[time_step, i, j] - 0.2 * 3) * ux_alpha[i, j]) ** 2 * self.k_vel
+            self.U_sum[None] += ((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2 * self.k_vel
+            # if i >= ux.shape[1] - 10:  # only compute the loss on the right edge
+            #     self.U_sum[None] += ((ux[time_step, i, j] - 0.2 * 3) * ux_alpha[i, j]) ** 2 * self.k_vel
 
     @ti.kernel
     def compute_U_MSE3D(

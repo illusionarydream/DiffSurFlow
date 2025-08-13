@@ -16,7 +16,7 @@ class PfmGrid:
             if dim == 2
             else [[res[0] + 1, res[1], res[2]], [res[0], res[1] + 1, res[2]], [res[0], res[1], res[2] + 1]]
         )
-        self.dx = 1.0 / res[0]
+        self.dx = 1.0 / res[1]
 
         print("PfmGrid:", self.dim, self.res, self.steps_shape, self.mac_res, self.dx)
 

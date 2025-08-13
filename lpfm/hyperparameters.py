@@ -9,15 +9,15 @@ def define_config(exp_name="diffpfm"):
         #
         # Simulation Hyperparameters
         "dim": 2,
-        "res": [256, 256],
-        "total_steps": 201,
+        "res": [256, 64],
+        "total_steps": 2001,
         "reinit_every": 10,
         "use_APIC": True,
         "forward_verbose": False,
         #
         # Time Step and CFL Settings
-        "fixed_dt": 0.008,
-        "use_CFL": False,
+        "fixed_dt": 0.032,
+        "use_CFL": True,
         "CFL": 1.0,
         #
         # Particle and Grid Initialization Hyperparameters
@@ -26,7 +26,7 @@ def define_config(exp_name="diffpfm"):
         #
         # Time and Visualization Settings
         "use_visualization": True,
-        "visualize_every": 1,
+        "visualize_every": 10,
         "use_save_particles": False,
         "use_save_grid": True,
         "use_save_ckpt": True,
@@ -38,10 +38,10 @@ def define_config(exp_name="diffpfm"):
         # Backpropagation and Optimization Settings
         "use_gradient_descent": True,
         "N_iters": 10,
-        "learning_rate": 1e-2,
+        "learning_rate": 1e-1,
         "use_intermediate_loss": True,
-        "intermediate_loss_start": 0,
-        "intermediate_loss_every": 100,  # select a irregular interval
+        "intermediate_loss_start": 150,
+        "intermediate_loss_every": 1,  # select a irregular interval
         "use_visualize_loss": True,
         "use_visualize_grad": False,
         "backward_verbose": False,

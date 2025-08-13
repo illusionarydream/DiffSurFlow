@@ -333,13 +333,13 @@ class Cosine_Controller:
 
 @ti.data_oriented
 class Polar_Controller:
-    def __init__(self, DOFs=8, needs_grad=True):
+    def __init__(self, DOFs=8, target_radius=0.1, needs_grad=True):
         self.DOFs = DOFs
         self.sub_theta = 2 * np.pi / self.DOFs
         self.needs_grad = needs_grad
 
         # geometry hyperparameters
-        self.target_radius = 0.08
+        self.target_radius = target_radius
         self.static_area = self.DOFs
 
         # set the control params.
