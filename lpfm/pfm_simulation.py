@@ -87,14 +87,30 @@ class Simulator:
         self.pfm_dyn.level_set.init_control_params()
 
         # * set goal smoke color
-        init_func.square_func_with_time(
+        # init_func.square_func_with_time(
+        #     qf=self.pfm_dyn.pfm_grid.grid_c_goal,
+        #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
+        #     col=ti.Vector([0.5, 0.0, 0.0]),
+        #     center=ti.Vector([0.5, 0.4]),
+        #     size=ti.Vector([0.2, 0.2]),
+        #     time_step=0,
+        # )  # 4*1
+        init_func.sphere_func_with_time(
             qf=self.pfm_dyn.pfm_grid.grid_c_goal,
             pf=self.pfm_dyn.pfm_grid.ctr_X0,
             col=ti.Vector([0.5, 0.0, 0.0]),
             center=ti.Vector([0.5, 0.4]),
-            size=ti.Vector([0.2, 0.2]),
+            radius=0.08,
             time_step=0,
-        )  # 4*1
+        )
+        init_func.sphere_func_with_time(
+            qf=self.pfm_dyn.pfm_grid.grid_c_goal,
+            pf=self.pfm_dyn.pfm_grid.ctr_X0,
+            col=ti.Vector([0.5, 0.0, 0.0]),
+            center=ti.Vector([0.5, 0.6]),
+            radius=0.08,
+            time_step=0,
+        )
         # init_func.square_func_with_time(
         #     qf=self.pfm_dyn.pfm_grid.grid_c_goal,
         #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
@@ -125,7 +141,7 @@ class Simulator:
             col=ti.Vector([0.5, 0.0, 0.0]),
             center=ti.Vector([0.5, 0.5]),
             size=ti.Vector([0.2, 0.2]),
-            time_step=0,
+            time_step=1,
         )  # 4*1
         # init_func.square_func_with_time(
         #     qf=self.pfm_dyn.pfm_grid.grid_c,
@@ -354,15 +370,14 @@ class Simulator:
             [self.backdir + f"/mac_grad{d}_" + str(i) for d in range(self.dim)],
         )
 
-        # write_grid_vtk(
-        #     self.pfm_dyn.pfm_grid.res,
-        #     self.pfm_dyn.pfm_grid.dx,
-        #     {
-        #         "c1": self.pfm_dyn.pfm_grid.grid_c.grad.to_numpy()[1],
-        #         "c0": self.pfm_dyn.pfm_grid.grid_c.grad.to_numpy()[0],
-        #     },
-        #     self.backdir + "/cell_grad_" + str(i),
-        # )
+        write_grid_vtk(
+            self.pfm_dyn.pfm_grid.res,
+            self.pfm_dyn.pfm_grid.dx,
+            {
+                "c": self.pfm_dyn.pfm_grid.grid_c.grad.to_numpy()[inner_idx],
+            },
+            self.backdir + "/cell_grad_" + str(i),
+        )
 
         write_particle_vtk(
             self.pfm_dyn.pfm_particle.x.to_numpy()[0],

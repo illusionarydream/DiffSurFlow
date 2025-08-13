@@ -34,6 +34,14 @@ def sphere_func(qf: ti.template(), pf: ti.template(), center: ti.template(), rad
 
 
 @ti.kernel
+def sphere_func_with_time(qf: ti.template(), pf: ti.template(), col: ti.template(), center: ti.template(), radius: float, time_step: int):
+    for i, j in ti.ndrange(qf.shape[1], qf.shape[2]):
+        r = (pf[i, j] - center).norm()
+        if r <= radius:
+            qf[time_step, i, j] += col
+
+
+@ti.kernel
 def two_sphere_func(qf: ti.template(), pf: ti.template(), center1: ti.template(), center2: ti.template(), radius: float):
     for i, j in qf:
         r1 = (pf[i, j] - center1).norm()
