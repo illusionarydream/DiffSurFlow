@@ -44,7 +44,7 @@ class NeuralLevelSet2D:
         self.amplifier_p1_p2_p3y = ti.field(dtype=real, shape=(5), needs_grad=needs_grad)  # p1, p2, p3y
 
         # plate
-        self.plate_num = 1
+        self.plate_num = 4
         self.plate_params = ti.field(dtype=real, shape=(5 * self.plate_num), needs_grad=needs_grad)
         self.constant_plate_params = ti.field(dtype=real, shape=(5 * self.plate_num), needs_grad=False)
 
@@ -310,7 +310,7 @@ class NeuralLevelSet2D:
         """
         for I in ti.grouped(self.mac_usolid.data[0]):
             if I[0] < 1 and self.boundary_types[0, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[0][I] = 0  # TODO: need to be changed
+                self.mac_usolid.data[0][I] = 0.2  # TODO: need to be changed
             elif I[0] > self.res[0] - 1 and self.boundary_types[0, 1] == level_set_utils.SOLID:
                 self.mac_usolid.data[0][I] = 0
             else:
@@ -353,7 +353,10 @@ class NeuralLevelSet2D:
         # fmt: off
         np_params = np.array(
             [
-                0.5, 0.5, 1, 0.5, 0.04,  # plate 1 
+                0.5, 0.25, 0.1, 0.4, 0.04,  # plate 1 
+                0.5, 0.75, -0.11, 0.4, 0.04,  # plate 2 
+                1.0, 0.25, 0.1, 0.4, 0.04,  # plate 1 
+                1.0, 0.75, -0.1, 0.4, 0.04,  # plate 2 
             ]
         ).astype(np.float32)
         # fmt: on
@@ -378,7 +381,7 @@ class NeuralLevelSet2D:
         #     radius=self.radius,
         #     k=self.k,
         # )
-        # self.init_plate_phi(self.plate_params)
+        self.init_plate_phi(self.plate_params)
 
         # mac type init: phi -> mac_type
         self.init_mac_type()
