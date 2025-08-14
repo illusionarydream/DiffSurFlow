@@ -32,12 +32,12 @@ class PfmWind:
         self.vorticity_control.grad.fill(0.0)
 
     def get_shape(self):
-        # return [self.grid_init_u.shape]
-        return [self.vorticity_control.shape]
+        return [self.grid_init_u.shape]
+        # return [self.vorticity_control.shape]
 
     def get_parameter(self):
-        # return [self.grid_init_u]
-        return [self.vorticity_control]
+        return [self.grid_init_u]
+        # return [self.vorticity_control]
 
     # * initialization
     def init_control_params(self):
@@ -119,12 +119,14 @@ class PfmWind:
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
         ckpt = np.load(ckpt_path)
-        self.vorticity_control.from_numpy(ckpt["vorticity_control"])
+        # self.vorticity_control.from_numpy(ckpt["vorticity_control"])
+        self.grid_init_u.from_numpy(ckpt["grid_init_u"])
         print("PfmWind control parameters loaded from", ckpt_path)
 
     def save_ckpts(self, ckpt_path):
         ckpt = {
-            "vorticity_control": self.vorticity_control.to_numpy(),
+            # "vorticity_control": self.vorticity_control.to_numpy(),
+            "grid_init_u": self.grid_init_u.to_numpy(),
         }
         np.savez(ckpt_path, **ckpt)
         print("PfmWind control parameters saved to", ckpt_path)

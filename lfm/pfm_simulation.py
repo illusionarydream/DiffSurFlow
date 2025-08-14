@@ -12,7 +12,7 @@ from io_utils import *
 
 from intp import GridInterpolator
 from mac_field import MacField
-from write_vtk import write_particle_vtk, write_grid_vtk, write_mac_grid_vtk
+from write_vtk import write_particle_vtk, write_grid_vtk, write_mac_grid_vtk, write_scalar_field_vtk
 
 import matplotlib.pyplot as plt
 import os
@@ -54,12 +54,11 @@ class Simulator:
         # backward optimization
         self.loss_list = []
         self.loss_func = LossFunc(dim=self.dim)
-        self.optimizer = AdamOptimizer(
-            # shape_list=self.pfm_dyn.pfm_wind.get_shape(),  # TODO: Need to be set each time
-            shape_list=self.pfm_dyn.level_set.get_shape(),
+        self.optimizer = TorchAdamOptimizer(
+            params_list=self.pfm_dyn.level_set.get_parameter(),
+            # params_list=self.pfm_dyn.pfm_wind.get_parameter(),
             lr=self.learning_rate,
-            beta1=0.9,
-            beta2=0.999,
+            betas=(0.9, 0.999),
         )
         self.monitor = None
         if self.use_wandb:
@@ -86,6 +85,47 @@ class Simulator:
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
+
+        # * set goal smoke color
+        # init_func.square_func_with_time(
+        #     qf=self.pfm_dyn.pfm_grid.grid_c_goal,
+        #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
+        #     col=ti.Vector([0.5, 0.0, 0.0]),
+        #     center=ti.Vector([0.5, 0.4]),
+        #     size=ti.Vector([0.2, 0.2]),
+        #     time_step=0,
+        # )  # 4*1
+        # init_func.sphere_func_with_time(
+        #     qf=self.pfm_dyn.pfm_grid.grid_c_goal,
+        #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
+        #     col=ti.Vector([0.5, 0.0, 0.0]),
+        #     center=ti.Vector([0.5, 0.5]),
+        #     radius=0.12,
+        #     time_step=0,
+        # )
+        # init_func.sphere_func_with_time(
+        #     qf=self.pfm_dyn.pfm_grid.grid_c_goal,
+        #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
+        #     col=ti.Vector([0.5, 0.0, 0.0]),
+        #     center=ti.Vector([0.5, 0.6]),
+        #     radius=0.08,
+        #     time_step=0,
+        # )
+        # init_func.square_func_with_time(
+        #     qf=self.pfm_dyn.pfm_grid.grid_c_goal,
+        #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
+        #     col=ti.Vector([0.0, 0.5, 0.0]),
+        #     center=ti.Vector([0.5, 0.75]),
+        #     size=ti.Vector([1.0, 0.5]),
+        #     time_step=0,
+        # )
+        # self.pfm_dyn.apply_smoke_boundary2D(
+        #     self.pfm_dyn.pfm_grid.grid_c_goal,
+        #     self.pfm_dyn.level_set.cell_type[0],
+        #     value=ti.Vector([0.25, 0.25, 0.0]),
+        #     tU=0,
+        # )
+
         print("[LOAD] Done\n")
 
     @ti.ad.grad_replaced
@@ -93,6 +133,30 @@ class Simulator:
         print("[INIT] Start initialization")
         # * Initialize the levelset
         self.pfm_dyn.level_set.init_levelset()
+
+        # * Initialize the smoke color
+        init_func.square_func_with_time(
+            qf=self.pfm_dyn.pfm_grid.grid_c,
+            pf=self.pfm_dyn.pfm_grid.ctr_X0,
+            col=ti.Vector([0.5, 0.0, 0.0]),
+            center=ti.Vector([2.0, 0.25]),
+            size=ti.Vector([4.0, 0.5]),
+            time_step=0,
+        )  # 4*1
+        init_func.square_func_with_time(
+            qf=self.pfm_dyn.pfm_grid.grid_c,
+            pf=self.pfm_dyn.pfm_grid.ctr_X0,
+            col=ti.Vector([0.0, 0.5, 0.0]),
+            center=ti.Vector([2.0, 0.75]),
+            size=ti.Vector([4.0, 0.5]),
+            time_step=0,
+        )
+        self.pfm_dyn.apply_smoke_boundary2D(
+            self.pfm_dyn.pfm_grid.grid_c,
+            self.pfm_dyn.level_set.cell_type[0],
+            value=ti.Vector([0.25, 0.25, 0.0]),
+            tU=0,
+        )
 
         # * Initialize the velocity
         # init grid_init_u
@@ -227,6 +291,8 @@ class Simulator:
                 {
                     "u": self.pfm_dyn.pfm_grid.grid_u,
                     "vort": self.pfm_dyn.pfm_grid.grid_w,
+                    # ? Smoke
+                    "c": self.pfm_dyn.pfm_grid.grid_c.to_numpy()[inner_idx],
                 },
                 self.griddir + "/cell_" + str(frame_idx),
             )
@@ -263,7 +329,10 @@ class Simulator:
 
             if self.use_gradient_descent:
                 # save control parameters
-                self.pfm_dyn.pfm_wind.save_ckpts(
+                # self.pfm_dyn.pfm_wind.save_ckpts(
+                #     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npy"),
+                # )
+                self.pfm_dyn.level_set.save_ckpts(
                     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npy"),
                 )
             else:
@@ -301,11 +370,21 @@ class Simulator:
             [self.backdir + f"/mac_grad{d}_" + str(i) for d in range(self.dim)],
         )
 
+        write_grid_vtk(
+            self.pfm_dyn.pfm_grid.res,
+            self.pfm_dyn.pfm_grid.dx,
+            {
+                "c": self.pfm_dyn.pfm_grid.grid_c.grad.to_numpy()[inner_idx],
+            },
+            self.backdir + "/cell_grad_" + str(i),
+        )
+
         write_particle_vtk(
             self.pfm_dyn.pfm_particle.x.to_numpy()[0],
             {
                 "num": self.pfm_dyn.particle_num,
                 "x": self.pfm_dyn.pfm_particle.x.grad.to_numpy()[inner_idx],
+                # "c": self.pfm_dyn.pfm_particle.c.grad.to_numpy(),
             },
             self.backdir + "/particle_" + str(i),
         )
@@ -374,6 +453,31 @@ class Simulator:
             # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
+            # * Compute the intermediate loss
+            if self.use_gradient_descent and self.use_intermediate_loss:
+                episode_offset = episode_idx - self.intermediate_loss_start
+                if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
+                    # self.loss_func.compute_smokeAB_MSE2D(
+                    #     smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
+                    #     smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
+                    #     A_step=episode_idx + 1,
+                    #     B_step=0,
+                    # )
+                    self.loss_func.compute_smoke_MSE2D(
+                        smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
+                        time_step=episode_idx + 1,
+                    )
+                    # self.loss_func.compute_U_MSE2D(
+                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+                    #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
+                    #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+                    #     time_step=episode_idx + 1,
+                    # )
+
+        ti.sync()  # synchronize the Taichi kernel
+        print_gpu_memory("forward")
+
     @ti.ad.grad_for(one_episode)
     def one_episode_grad(self, episode_idx: int, frame_idx: list):
 
@@ -384,8 +488,7 @@ class Simulator:
                 self.visualize_gradient(i=total_idx, inner_idx=inner_idx)
 
         # dt should be fixed for the whole episode
-        assert self.use_CFL is False, "CFL condition should be disabled for backward optimization."
-        dt = self.fixed_dt
+        dt = self.fixed_dt if not self.use_CFL else self.pfm_dyn.calculate_CFL(tU=0, CFL=self.CFL)
 
         # * Recover intermediate state
         self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx)
@@ -402,19 +505,42 @@ class Simulator:
 
         # * Backpropagation of the dynamics
         start_time = time.time()
+
         if inner_steps == self.reinit_every:
+            # intermediate loss
+            if self.use_intermediate_loss:
+                episode_offset = episode_idx - self.intermediate_loss_start
+                if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
+                    # self.loss_func.compute_smokeAB_MSE2D.grad(
+                    #     smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
+                    #     smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
+                    #     A_step=episode_idx + 1,
+                    #     B_step=0,
+                    # )
+                    self.loss_func.compute_smoke_MSE2D.grad(
+                        smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
+                        time_step=episode_idx + 1,
+                    )
+                    # self.loss_func.compute_U_MSE2D.grad(
+                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+                    #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
+                    #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+                    #     time_step=episode_idx + 1,
+                    # )
+
             # mac_uprime_ckpt.grad episode_idx+1 -> mac_uprime n(n+1)
             self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
             self.pfm_dyn.P2G_grad(N=self.reinit_every)
 
-        Trick_flag = True
+        Trick_flag = False
         if Trick_flag and inner_steps == self.reinit_every:
             # ! Special mode
             self.pfm_dyn.Overload_grad(N=self.reinit_every, dt=dt)
 
             # Visualization
-            for inner_idx in range(inner_steps - 1, -1, -1):
+            for inner_idx in range(inner_steps - 1, 0, -1):
                 visualize_inner_grad(inner_idx)
         else:
             # ! Uniform mode
@@ -430,10 +556,9 @@ class Simulator:
                 if inner_idx > 0:  # the 0 step is visualized after the G2P_grad
                     visualize_inner_grad(inner_idx)
 
-            self.pfm_dyn.G2P_grad()
-
-            # Visualization
-            visualize_inner_grad(0)
+        self.pfm_dyn.G2P_grad()
+        # Visualization
+        visualize_inner_grad(0)
 
         # mac_uprime.grad 0(0) -> mac_uprime_ckpt.grad episode_idx
         self.pfm_dyn.load_checkpoint_grad(tU=0, tC=episode_idx)
@@ -441,15 +566,11 @@ class Simulator:
         end_time = time.time()
         print(f"[Backprop] Episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
 
-        # ? save ckpt
-        # np.savez(
-        #     os.path.join(self.backdir, f"ckpt_grad_{episode_idx}.npz"),
-        #     mac_uprime_ckpt_grad0=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0].grad.to_numpy()[episode_idx],
-        #     mac_uprime_ckpt_grad1=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1].grad.to_numpy()[episode_idx],
-        # )
-
         # * Clear the temporary gradient of dynamics
         self.pfm_dyn.clear_temporary_grad()
+
+        ti.sync()  # synchronize the Taichi kernel
+        print_gpu_memory("backward")
 
     def forward(self, iter=-1):
         """
@@ -474,20 +595,20 @@ class Simulator:
         # clear the global gradient of dynamics
         self.pfm_dyn.clear_global_grad()
 
-        # optimizer
-        self.optimizer.zero_grad(
-            # params_list=self.pfm_dyn.pfm_wind.get_parameter(),
-            params_list=self.pfm_dyn.level_set.get_parameter(),
-        )  # TODO: Need to be set each time
-
     def compute_loss(self, verbose=False):
-        self.loss_func.compute_U_MSE2D(
-            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-            ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
-            uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
-            time_step=self.episodes_num - 1,
-        )
+        # self.loss_func.compute_smokeAB_MSE2D(
+        #     smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
+        #     smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
+        #     A_step=self.episodes_num - 1,
+        #     B_step=0,
+        # )
+        # self.loss_func.compute_U_MSE2D(
+        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+        #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
+        #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+        #     time_step=self.episodes_num - 1,
+        # )
         # self.loss_func.compute_UV_MSE2D(
         #     ux=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
         #     uy=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
@@ -496,6 +617,11 @@ class Simulator:
         #     u_step=self.episodes_num - 1,
         #     v_step=0,
         # )
+        # self.loss_func.compute_smoke_MSE2D(
+        #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
+        #     time_step=self.episodes_num - 1,
+        # )
+        # * Calculated in intermediate steps
 
         # compute the final loss
         self.loss_func.compute_loss(
@@ -536,10 +662,7 @@ class Simulator:
                     self.compute_loss(verbose=True)
 
                 # * gradient descent
-                self.optimizer.step(
-                    # self.pfm_dyn.pfm_wind.get_parameter(),
-                    self.pfm_dyn.level_set.get_parameter(),
-                )  # TODO: Need to be set each time
+                self.optimizer.step()
 
                 # * clear the gradient
                 self.clear_grad()

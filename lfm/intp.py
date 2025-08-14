@@ -1,4 +1,5 @@
 from taichi_utils import *
+import level_set_utils
 
 
 @ti.data_oriented
@@ -151,8 +152,8 @@ class GridInterpolator:
         interped = 0.0
 
         # loop over 16 indices
-        for i in ti.static(range(self.shape_min, self.shape_max)):
-            for j in ti.static(range(self.shape_min, self.shape_max)):
+        for i in range(self.shape_min, self.shape_max):
+            for j in range(self.shape_min, self.shape_max):
                 value = sample2D_with_time(vf, iu + i, iv + j, time_step) * sample2D(alpha, iu + i, iv + j)
                 partial_x += inv_dx * value * dw_x[i] * w_y[j]
                 partial_y += inv_dx * value * w_x[i] * dw_y[j]
@@ -234,8 +235,8 @@ class GridInterpolator:
         p_adj = ti.Vector([0.0, 0.0])
 
         # loop over 16 indices
-        for i in ti.static(range(self.shape_min, self.shape_max)):
-            for j in ti.static(range(self.shape_min, self.shape_max)):
+        for i in range(self.shape_min, self.shape_max):
+            for j in range(self.shape_min, self.shape_max):
                 ii = ti.max(0, ti.min(int(iu + i), u_dim - 1))
                 jj = ti.max(0, ti.min(int(iv + j), v_dim - 1))
 
@@ -386,8 +387,8 @@ class GridInterpolator:
         )
 
         # loop over 16 indices
-        for i in ti.static(range(self.shape_min, self.shape_max)):
-            for j in ti.static(range(self.shape_min, self.shape_max)):
+        for i in range(self.shape_min, self.shape_max):
+            for j in range(self.shape_min, self.shape_max):
                 ii, jj = int(iu + i + eps), int(iv + j + eps)
                 if 0 <= ii < u_dim and 0 <= jj < v_dim:
                     weight = w_x[i] * w_y[j]
@@ -454,8 +455,8 @@ class GridInterpolator:
         m_adj, grad_m_adj = 0.0, ti.Vector([0.0, 0.0])
 
         # loop over 16 indices
-        for i in ti.static(range(self.shape_min, self.shape_max)):
-            for j in ti.static(range(self.shape_min, self.shape_max)):
+        for i in range(self.shape_min, self.shape_max):
+            for j in range(self.shape_min, self.shape_max):
                 ii, jj = int(iu + i + eps), int(iv + j + eps)
                 if 0 <= ii < u_dim and 0 <= jj < v_dim:
                     w_xy = w_x[i] * w_y[j]
@@ -537,6 +538,50 @@ class GridInterpolator:
                             vf[time_step, ii, jj, kk] += (m[D_idx]) * weight
 
     @ti.func
+    def interp_ctr2D(self, ctr_X, p, output_i, output_j, time_step, BL_x=0.5, BL_y=0.5):
+        u_dim, v_dim = ctr_X.shape[1], ctr_X.shape[2]
+
+        inv_dx = 1.0 / self.dx
+        u, v = p * inv_dx
+        u = u - BL_x
+        v = v - BL_y
+
+        s = ti.max(eps, ti.min(u, u_dim - 2 - eps))
+        t = ti.max(eps, ti.min(v, v_dim - 2 - eps))
+
+        iu, iv = ti.floor(s - 1.0), ti.floor(t - 1.0)
+        ds, dt = s - iu, t - iv
+
+        # 3rd order spline(default)
+        w_x = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - ds) ** 3,
+                2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+                2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+                1.0 / 6.0 * (ds - 1.0) ** 3,
+            ]
+        )
+        w_y = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - dt) ** 3,
+                2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+                2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+                1.0 / 6.0 * (dt - 1.0) ** 3,
+            ]
+        )
+
+        interp_res = ti.Vector([0.0, 0.0, 0.0])
+        weight = 0.0
+        for i in ti.static(range(self.shape_min, self.shape_max)):
+            for j in ti.static(range(self.shape_min, self.shape_max)):
+                if sample2D(self.cell_type, iu + i, iv + j) == level_set_utils.FLUID:
+                    value = sample2D_with_time(ctr_X, iu + i, iv + j, time_step)
+                    interp_res += value * w_x[i] * w_y[j]
+                    weight += w_x[i] * w_y[j]
+
+        ctr_X[time_step + 1, output_i, output_j] = interp_res / (weight + eps)
+
+    @ti.func
     def interp_u_MAC_grad2D(self, u_x, u_y, p, time_step):
         u_x_p, grad_u_x_p = self.interp_macu_2_grad2D(u_x, self.mac_alpha[0].data[0], p, time_step, BL_x=0.0, BL_y=0.5)
         u_y_p, grad_u_y_p = self.interp_macu_2_grad2D(u_y, self.mac_alpha[0].data[1], p, time_step, BL_x=0.5, BL_y=0.0)
@@ -560,10 +605,11 @@ class GridInterpolator:
         u_z_p, grad_u_z_p = self.interp_macu_2_grad3D(u_z, self.mac_alpha[0].data[2], p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0)
         return ti.Vector([u_x_p, u_y_p, u_z_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p, grad_u_z_p])
 
-    def __init__(self, dim, dx, mac_alpha, use_APIC):
+    def __init__(self, dim, dx, mac_alpha, cell_type, use_APIC):
         self.dim = dim
         self.dx = dx
         self.mac_alpha = mac_alpha
+        self.cell_type = cell_type
         self.use_APIC = use_APIC
 
         if ti.static(self.dim == 2):

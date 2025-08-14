@@ -2,8 +2,6 @@ import taichi as ti
 import numpy as np
 import os
 
-import level_set_utils
-
 
 @ti.data_oriented
 class LossFunc:
@@ -29,6 +27,30 @@ class LossFunc:
         self.U_sum.grad.fill(0.0)
         self.param_sum.grad.fill(0.0)
 
+    # Compute the loss for the smoke field
+    @ti.kernel
+    def compute_smoke_MSE2D(
+        self,
+        smoke: ti.template(),
+        time_step: ti.i32,
+    ):
+        # smoke
+        for i, j in ti.ndrange(smoke.shape[1], smoke.shape[2]):
+            if smoke.shape[1] // 2 <= i < smoke.shape[1] - 10:
+                self.U_sum[None] += (smoke[time_step, i, j] - ti.Vector([0.25, 0.25, 0.0])).norm_sqr() * self.k_vel
+
+    @ti.kernel
+    def compute_smokeAB_MSE2D(
+        self,
+        smoke_a: ti.template(),
+        smoke_b: ti.template(),
+        A_step: ti.i32,
+        B_step: ti.i32,
+    ):
+        # smoke
+        for i, j in ti.ndrange(smoke_a.shape[1], smoke_a.shape[2]):
+            self.U_sum[None] += (smoke_a[A_step, i, j] - smoke_b[B_step, i, j]).norm_sqr() * self.k_vel
+
     # Compute the loss for the velocity field
     @ti.kernel
     def compute_U_MSE2D(
@@ -43,6 +65,8 @@ class LossFunc:
         for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
             # self.U_sum[None] += (ux[time_step, i, j] ** 2 + uy[time_step, i, j] ** 2) * self.k_vel
             self.U_sum[None] += ((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2 * self.k_vel
+            # if i >= ux.shape[1] - 10:  # only compute the loss on the right edge
+            #     self.U_sum[None] += ((ux[time_step, i, j] - 0.2 * 3) * ux_alpha[i, j]) ** 2 * self.k_vel
 
     @ti.kernel
     def compute_U_MSE3D(

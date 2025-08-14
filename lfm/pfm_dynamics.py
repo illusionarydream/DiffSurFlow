@@ -5,12 +5,15 @@ from mac_field import MacField
 from taichi_utils import *
 from mgpcg import *
 from level_set_utils import *
+from io_utils import *
 
 from pfm_particle import PfmParticle
 from pfm_grid import PfmGrid
 from intp import GridInterpolator
 from level_set import NeuralLevelSet2D, NeuralLevelSet3D
 from pfm_wind import PfmWind
+
+import init_func
 
 
 @ti.data_oriented
@@ -29,6 +32,10 @@ class PfmDynamics:
             needs_grad=self.use_gradient_descent,
         )
         self.dx = self.pfm_grid.dx
+
+        # ? debug
+        ti.sync()
+        print_gpu_memory("grid init")
 
         # Initialize grid properties
         center_coords_func2D(self.pfm_grid.ctr_X0, self.dx)
@@ -49,6 +56,10 @@ class PfmDynamics:
             needs_grad=self.use_gradient_descent,
         )
 
+        # ? debug
+        ti.sync()
+        print_gpu_memory("particle init")
+
         # * Initialize level set
         # AIR = Dirichlet, SOLID = Neumann
         # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
@@ -63,6 +74,10 @@ class PfmDynamics:
             needs_grad=self.use_gradient_descent,
         )
 
+        # ? debug
+        ti.sync()
+        print_gpu_memory("levelset init")
+
         # * Initialize the wind
         self.pfm_wind = PfmWind(
             dim=self.dim,
@@ -70,14 +85,23 @@ class PfmDynamics:
             needs_grad=self.use_gradient_descent,
         )
 
+        # ? debug
+        ti.sync()
+        print_gpu_memory("wind init")
+
         # * Intialize the auxiliary functions
         # Grid interpolation
         self.grid_intp = GridInterpolator(
             dim=self.dim,
             dx=self.dx,
             mac_alpha=self.level_set.mac_alpha,
+            cell_type=self.level_set.cell_type[0],
             use_APIC=self.use_APIC,
         )
+
+        # ? debug
+        ti.sync()
+        print_gpu_memory("intp init")
 
         # Solver setup
         self.solver = MGPCG_2(
@@ -89,6 +113,7 @@ class PfmDynamics:
             N=self.res,
             base_level=3,
         )
+
         self.solver_adjoint = MGPCG_2_adjoint(
             boundary_types=self.boundary_types,
             mac_types=self.level_set.mac_types,
@@ -98,6 +123,10 @@ class PfmDynamics:
             N=self.res,
             base_level=3,
         )
+
+        # ? debug
+        ti.sync()
+        print_gpu_memory("solver init")
 
         # CFL related
         self.max_speed = ti.field(float, shape=(self.steps_shape[0],))
@@ -248,6 +277,302 @@ class PfmDynamics:
                 v = 0.5 * (ux[tU, i, j] + uy[tU, i, j + 1])
                 speed = ti.sqrt(u**2 + v**2)
                 ti.atomic_max(max_speed[tU], speed)
+
+    # RK4 mac grid position only
+    @ti.kernel
+    def RK4_psi2D(
+        self,
+        psi_x_out: ti.template(),
+        psi_y_out: ti.template(),
+        psi_x_in: ti.template(),
+        psi_y_in: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        tU_in: int,
+        tU_out: int,
+    ):
+        # advance the grid psi and T of [i, j] and one particular direction using RK4 method.
+        for i, j in ti.ndrange(psi_x_out.shape[1], psi_x_out.shape[2]):
+            neg_dt = -1 * dt  # travel back in time
+            # first
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x_in[i, j],
+                tU_in,
+            )
+            # prepare second
+            psi_x1 = psi_x_in[i, j] + 0.5 * neg_dt * u1  # advance 0.5 steps
+            # second
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x1,
+                tU_in,
+            )
+            # prepare third
+            psi_x2 = psi_x_in[i, j] + 0.5 * neg_dt * u2  # advance 0.5 again
+            # third
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x2,
+                tU_in,
+            )
+            # prepare fourth
+            psi_x3 = psi_x_in[i, j] + 1.0 * neg_dt * u3
+            # fourth
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x3,
+                tU_in,
+            )
+
+            # final advance
+            psi_x_out[tU_out, i, j] = psi_x_in[i, j] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
+
+        for i, j in ti.ndrange(psi_y_out.shape[1], psi_y_out.shape[2]):
+            neg_dt = -1 * dt  # travel back in time
+            # first
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_y_in[i, j],
+                tU_in,
+            )
+            # prepare second
+            psi_x1 = psi_y_in[i, j] + 0.5 * neg_dt * u1  # advance 0.5 steps
+            # second
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x1,
+                tU_in,
+            )
+            # prepare third
+            psi_x2 = psi_y_in[i, j] + 0.5 * neg_dt * u2  # advance 0.5 again
+            # third
+            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x2,
+                tU_in,
+            )
+            # prepare fourth
+            psi_x3 = psi_y_in[i, j] + 1.0 * neg_dt * u3
+            # fourth
+            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x3,
+                tU_in,
+            )
+
+            # final advance
+            psi_y_out[tU_out, i, j] = psi_y_in[i, j] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
+
+    @ti.kernel
+    def RK4_psi2D_adjoint(
+        self,
+        psi_x_out: ti.template(),  # output, (res[0], res[1])
+        psi_y_out: ti.template(),  # output, (res[0], res[1])
+        psi_x_in: ti.template(),  # constant, (res[0], res[1])
+        psi_y_in: ti.template(),  # constant, (res[0], res[1])
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        tU_in: int,
+        tU_out: int,
+    ):
+        # kernel fusion: RK4 + Advect u_x
+        for i, j in ti.ndrange(u_x0.shape[1], u_x0.shape[2]):
+            neg_dt = -1 * dt  # travel back in time
+            # * Recover intermediate results.
+            # first
+            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x_in[i, j],
+                tU_in,
+            )
+            # prepare second
+            psi_x1 = psi_x_in[i, j] + 0.5 * neg_dt * u1  # advance 0.5 steps
+            # second
+            u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x1,
+                tU_in,
+            )
+            # prepare third
+            psi_x2 = psi_x_in[i, j] + 0.5 * neg_dt * u2  # advance 0.5 again
+            # third
+            u3, grad_u_at_psi3 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x2,
+                tU_in,
+            )
+            # prepare fourth
+            psi_x3 = psi_x_in[i, j] + 1.0 * neg_dt * u3
+            # fourth
+            u4, grad_u_at_psi4 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x3,
+                tU_in,
+            )
+
+            # * Backpropagate the adjoint.
+            psi_x_out_adj = psi_x_out.grad[tU_out, i, j]  # adjoint of the output
+
+            # psi_x_out_adj -> u1.adj~u4.adj
+            # T_x_out.adj -> dT_x_dt1.adj~dT_x_dt4.adj
+            u1_adj, u2_adj, u3_adj, u4_adj = (
+                psi_x_out_adj * neg_dt * (1.0 / 6),
+                psi_x_out_adj * neg_dt * (2.0 / 6),
+                psi_x_out_adj * neg_dt * (2.0 / 6),
+                psi_x_out_adj * neg_dt * (1.0 / 6),
+            )
+
+            # fourth order adjoint
+            psi_x3_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                u4_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_x3,
+                tU_in,
+            )
+            # prepare fourth adjoint
+            u3_adj += neg_dt * psi_x3_adj
+            # third order adjoint
+            psi_x2_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                u3_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_x2,
+                tU_in,
+            )
+            # prepare third adjoint
+            u2_adj += 0.5 * neg_dt * psi_x2_adj
+            # second order adjoint
+            psi_x1_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                u2_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_x1,
+                tU_in,
+            )
+            # prepare second adjoint
+            u1_adj += 0.5 * neg_dt * psi_x1_adj
+            # first order adjoint
+            psi_x0_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                u1_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_x_in[i, j],
+                tU_in,
+            )
+
+        # kernel fusion: RK4 + Advect u_y
+        for i, j in ti.ndrange(u_y0.shape[1], u_y0.shape[2]):
+            neg_dt = -1 * dt  # travel back in time
+            # * Recover intermediate results.
+            # first
+            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_y_in[i, j],
+                tU_in,
+            )
+            # prepare second
+            psi_y1 = psi_y_in[i, j] + 0.5 * neg_dt * u1  # advance 0.5 steps
+            # second
+            u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_y1,
+                tU_in,
+            )
+            # prepare third
+            psi_y2 = psi_y_in[i, j] + 0.5 * neg_dt * u2  # advance 0.5 again
+            # third
+            u3, grad_u_at_psi3 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_y2,
+                tU_in,
+            )
+            # prepare fourth
+            psi_y3 = psi_y_in[i, j] + 1.0 * neg_dt * u3
+            # fourth
+            u4, grad_u_at_psi4 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_y3,
+                tU_in,
+            )
+
+            # * Backpropagate the adjoint.
+            psi_y_out_adj = psi_y_out.grad[tU_out, i, j]  # adjoint of the output
+
+            # psi_y_out_adj -> u1.adj~u4.adj
+            # T_y_out.adj -> dT_y_dt1.adj~dT_y_dt4.adj
+            u1_adj, u2_adj, u3_adj, u4_adj = (
+                psi_y_out_adj * neg_dt * (1.0 / 6),
+                psi_y_out_adj * neg_dt * (2.0 / 6),
+                psi_y_out_adj * neg_dt * (2.0 / 6),
+                psi_y_out_adj * neg_dt * (1.0 / 6),
+            )
+
+            # fourth order adjoint
+            psi_y3_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                u4_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_y3,
+                tU_in,
+            )
+            # prepare fourth adjoint
+            u3_adj += neg_dt * psi_y3_adj
+            # third order adjoint
+            psi_y2_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                u3_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_y2,
+                tU_in,
+            )
+            # prepare third adjoint
+            u2_adj += 0.5 * neg_dt * psi_y2_adj
+            # second order adjoint
+            psi_y1_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                u2_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_y1,
+                tU_in,
+            )
+            # prepare second adjoint
+            u1_adj += 0.5 * neg_dt * psi_y1_adj
+            # first order adjoint
+            psi_y0_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                u1_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_y_in[i, j],
+                tU_in,
+            )
 
     # RK4 mac grid position and deformation map
     @ti.kernel
@@ -1404,6 +1729,15 @@ class PfmDynamics:
                 w = ti.max(p2g_weight_y[tU, i, j], threshold)
                 u_y[tU, i, j] /= w
 
+        # ! TRICK: AIR boundary set to zero
+        for i in range(self.res[1] + 1):
+            u_y[tU, self.res[0] - 2, i] = u_y[tU, self.res[0] - 3, i]
+            u_y[tU, self.res[0] - 1, i] = u_y[tU, self.res[0] - 2, i]
+
+        for i in range(self.res[1]):
+            u_x[tU, self.res[0] - 1, i] = 0.0
+            u_x[tU, self.res[0], i] = 0.0
+
     @ti.kernel
     def P2G_normalize3D(
         self,
@@ -1454,6 +1788,164 @@ class PfmDynamics:
                 w = ti.max(p2g_weight_y[tU, i, j], threshold)
                 p2g_weight_y.grad[tU, i, j] = u_y.grad[tU, i, j] * (-u_y[tU, i, j] / w**2)
                 u_y.grad[tU, i, j] /= w
+
+    # Scalar interpolation
+    @ti.kernel
+    def P2G_scalar2D(
+        self,
+        ps: ti.template(),
+        px: ti.template(),
+        scalar_field: ti.template(),
+        weight_field: ti.template(),
+        tP: int,
+        tU: int,
+    ):
+        """
+        Input:
+        s: the particle's scalar value
+        x: the particle's position
+
+        Output:
+        scalar_field: the grid's scalar field
+        weight_field: the grid's weight field
+        """
+        for I in ti.ndrange(ps.shape[0]):
+            inv_dx = 1.0 / self.dx
+            u_dim, v_dim = scalar_field.shape[1], scalar_field.shape[2]  # since the zero-th dimension is time
+
+            u, v = px[tP, I] * inv_dx
+
+            # floor
+            iu, iv = ti.floor(u - 1.0), ti.floor(v - 1.0)
+            ds, dt = u - iu, v - iv
+
+            w_x = ti.Vector(
+                [
+                    1.0 / 6.0 * (2.0 - ds) ** 3,
+                    2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+                    2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+                    1.0 / 6.0 * (ds - 1.0) ** 3,
+                ]
+            )
+            w_y = ti.Vector(
+                [
+                    1.0 / 6.0 * (2.0 - dt) ** 3,
+                    2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+                    2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+                    1.0 / 6.0 * (dt - 1.0) ** 3,
+                ]
+            )
+
+            # loop over 16 indices
+            for i in ti.static(range(0, 4)):
+                for j in ti.static(range(0, 4)):
+                    ii, jj = int(iu + i + eps), int(iv + j + eps)
+                    if 0 <= ii < u_dim and 0 <= jj < v_dim:
+                        weight = w_x[i] * w_y[j]
+                        weight_field[tU, ii, jj] += weight
+                        scalar_field[tU, ii, jj] += ps[I] * weight
+
+    @ti.kernel
+    def P2G_normalize_scalar2D(
+        self,
+        scalar_field: ti.template(),
+        weight_field: ti.template(),
+        tU: int,
+    ):
+        """
+        Normalize the scalar field by the weight field.
+        """
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            w = ti.max(weight_field[tU, i, j], 1.0)
+            scalar_field[tU, i, j] /= w
+
+    @ti.kernel
+    def P2G_normalize_scalar2D_adjoint(
+        self,
+        scalar_field: ti.template(),
+        weight_field: ti.template(),
+        tU: int,
+    ):
+        """
+        Adjoint normalization of the scalar field.
+        """
+        threshold = 1.0
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            if weight_field[tU, i, j] > 0:
+                w = ti.max(weight_field[tU, i, j], threshold)
+                weight_field.grad[tU, i, j] = scalar_field.grad[tU, i, j].dot(-scalar_field[tU, i, j] / (w**2))
+                scalar_field.grad[tU, i, j] /= w
+
+    @ti.kernel
+    def G2P_scalar2D(
+        self,
+        scalar_field: ti.template(),
+        ps: ti.template(),
+        px: ti.template(),
+        tP: int,
+        tU: int,
+    ):
+        for I in ti.ndrange(ps.shape[0]):
+            u_dim, v_dim = scalar_field.shape[1], scalar_field.shape[2]  # since the zero-th dimension is time
+
+            inv_dx = 1.0 / self.dx
+            u, v = px[tP, I] * inv_dx
+
+            s = ti.max(eps, ti.min(u, u_dim - 2 - eps))
+            t = ti.max(eps, ti.min(v, v_dim - 2 - eps))
+
+            # floor
+            iu, iv = ti.floor(s - 1.0), ti.floor(t - 1.0)
+            ds, dt = s - iu, t - iv
+
+            # 3rd order spline(default)
+            w_x = ti.Vector(
+                [
+                    1.0 / 6.0 * (2.0 - ds) ** 3,
+                    2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+                    2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+                    1.0 / 6.0 * (ds - 1.0) ** 3,
+                ]
+            )
+            w_y = ti.Vector(
+                [
+                    1.0 / 6.0 * (2.0 - dt) ** 3,
+                    2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+                    2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+                    1.0 / 6.0 * (dt - 1.0) ** 3,
+                ]
+            )
+
+            interp_res = ti.Vector([0.0, 0.0, 0.0])
+
+            # loop over 16 indices
+            for i in ti.static(range(0, 4)):
+                for j in ti.static(range(0, 4)):
+                    value = sample2D_with_time(scalar_field, iu + i, iv + j, tU)
+                    interp_res += value * w_x[i] * w_y[j]
+
+            ps[I] = interp_res
+
+    @ti.kernel
+    def advect_scalar2D(
+        self,
+        scalar_field: ti.template(),
+        mac_psi_x: ti.template(),
+        mac_psi_y: ti.template(),
+        tU: int,
+        tS: int,
+    ):
+        # horizontal velocity
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            psi_c = 0.25 * (mac_psi_x[tU, i, j] + mac_psi_x[tU, i + 1, j] + mac_psi_y[tU, i, j] + mac_psi_y[tU, i, j + 1])
+            self.grid_intp.interp_ctr2D(scalar_field, psi_c, i, j, tS, BL_x=0.5, BL_y=0.5)
+
+    # Smoke boundary condition
+    @ti.kernel
+    def apply_smoke_boundary2D(self, scalar_field: ti.template(), cell_type: ti.template(), value: ti.template(), tU: int):
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            if cell_type[i, j] == SOLID:
+                scalar_field[tU, i, j] = value
 
     #######################################################
     ################## FORWARD VERSION ####################
@@ -1544,10 +2036,55 @@ class PfmDynamics:
         # )
         # self.pfm_particle.x_viz[0, 0] = self.pfm_particle.x_viz[1, 0]
 
+        # ? RK4 smoke
+        # mac_uprime t+0.5(t+1) -> mac_psi t+1(t)
+        self.RK4_psi2D(
+            self.pfm_grid.mac_psi.data[0],
+            self.pfm_grid.mac_psi.data[1],
+            self.pfm_grid.mac_X0.data[0],
+            self.pfm_grid.mac_X0.data[1],
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            dt,
+            tU_in=tU + 1,
+            tU_out=tU,
+        )
+        self.advect_scalar2D(
+            self.pfm_grid.grid_c,
+            self.pfm_grid.mac_psi.data[0],
+            self.pfm_grid.mac_psi.data[1],
+            tU=tU,
+            tS=tU,
+        )
+
+        # assure boundary condition
+        init_func.square_func_with_time(
+            qf=self.pfm_grid.grid_c,
+            pf=self.pfm_grid.ctr_X0,
+            col=ti.Vector([0.5, 0.0, 0.0]),
+            center=ti.Vector([0.1, 0.25]),
+            size=ti.Vector([0.2, 0.5]),
+            time_step=tU + 1,
+        )
+        init_func.square_func_with_time(
+            qf=self.pfm_grid.grid_c,
+            pf=self.pfm_grid.ctr_X0,
+            col=ti.Vector([0.0, 0.5, 0.0]),
+            center=ti.Vector([0.1, 0.75]),
+            size=ti.Vector([0.2, 0.5]),
+            time_step=tU + 1,
+        )
+        self.apply_smoke_boundary2D(
+            self.pfm_grid.grid_c,
+            self.level_set.cell_type[0],
+            value=ti.Vector([0.25, 0.25, 0.0]),
+            tU=tU + 1,
+        )
+
     # * MAIN FUNCTION: Grid2Particle
     def G2P(self):
         """
-        Step1: init x0(uniform redistributed), T0(I), mac_u/mac_p2g(0)
+        Step1: init x0(uniform redistributed), T0(I)
         Step2: mac_uprime 0 -> G2P -> m, grad_m 0
         """
         # x0 uniform redistributed
@@ -1563,12 +2100,6 @@ class PfmDynamics:
         # T0 identity
         reset_identity2D(self.pfm_particle.T)
 
-        # mac_u/mac_p2g(0)
-        self.pfm_grid.mac_p2g_weight.data[0].fill(0.0)
-        self.pfm_grid.mac_p2g_weight.data[1].fill(0.0)
-        self.pfm_grid.mac_u.data[0].fill(0.0)
-        self.pfm_grid.mac_u.data[1].fill(0.0)
-
         # mac_uprime 0(0) -> G2P -> m, grad_m 0(0)
         self.init_particles_imp_and_grad2D(
             self.pfm_particle.m,
@@ -1580,6 +2111,16 @@ class PfmDynamics:
             tP=0,
             tU=0,
         )
+
+        # ? Smoke
+        # G2P scalar
+        # self.G2P_scalar2D(
+        #     self.pfm_grid.grid_c,
+        #     self.pfm_particle.c,
+        #     self.pfm_particle.x,
+        #     tP=0,
+        #     tU=0,
+        # )
 
     # * MAIN FUNCTION: Particle2Grid
     def P2G(self, N: int):
@@ -1629,6 +2170,30 @@ class PfmDynamics:
             t=N + 1,
         )
 
+        # ? Smoke
+        # self.P2G_scalar2D(
+        #     self.pfm_particle.c,
+        #     self.pfm_particle.x,
+        #     self.pfm_grid.grid_c,
+        #     self.pfm_grid.p2g_weight_c,
+        #     tP=N,
+        #     tU=1,
+        # )
+        # self.P2G_normalize_scalar2D(
+        #     self.pfm_grid.grid_c,
+        #     self.pfm_grid.p2g_weight_c,
+        #     tU=1,
+        # )
+
+        # # assure boundary condition
+        # self.apply_smoke_boundary2D(
+        #     self.pfm_grid.grid_c,
+        #     self.level_set.cell_type[0],
+        #     value=ti.Vector([0.25, 0.25, 0.0]),
+        #     tU=1,
+        # )
+        copy2D_with_time(self.pfm_grid.grid_c, self.pfm_grid.grid_c, N, N + 1)
+
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint(self, tU: int, tC: int):
         """
@@ -1637,6 +2202,9 @@ class PfmDynamics:
         copy2D_with_time(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_uprime_ckpt.data[0], tU, tC)
         copy2D_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_uprime_ckpt.data[1], tU, tC)
 
+        # ? Smoke
+        copy2D_with_time(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
+
     def load_checkpoint(self, tU: int, tC: int):
         """
         mac_uprime_ckpt tC -> load -> mac_uprime tU
@@ -1644,14 +2212,47 @@ class PfmDynamics:
         copy2D_with_time(self.pfm_grid.mac_uprime_ckpt.data[0], self.pfm_grid.mac_uprime.data[0], tC, tU)
         copy2D_with_time(self.pfm_grid.mac_uprime_ckpt.data[1], self.pfm_grid.mac_uprime.data[1], tC, tU)
 
+        # mac_u/mac_p2g(0)
+        self.pfm_grid.mac_p2g_weight.data[0].fill(0.0)
+        self.pfm_grid.mac_p2g_weight.data[1].fill(0.0)
+        self.pfm_grid.mac_u.data[0].fill(0.0)
+        self.pfm_grid.mac_u.data[1].fill(0.0)
+
+        # ? Smoke
+        # grid_c/p2g_weight_c(0)
+        self.pfm_grid.p2g_weight_c.fill(0.0)
+        self.pfm_grid.grid_c.fill(0.0)
+
+        copy2D_with_time(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
+
     ########################################################
     ################## BACKWARD VERSION ####################
     ########################################################
 
     # * MAIN FUNCTION: Advection
     def advection_grad(self, dt: float, tU: int, tP: int):
+        # ? RK4 Smoke
+        self.advect_scalar2D.grad(
+            self.pfm_grid.grid_c,
+            self.pfm_grid.mac_psi.data[0],
+            self.pfm_grid.mac_psi.data[1],
+            tU=tU,
+            tS=tU,
+        )
+        self.RK4_psi2D_adjoint(
+            self.pfm_grid.mac_psi.data[0],
+            self.pfm_grid.mac_psi.data[1],
+            self.pfm_grid.mac_X0.data[0],
+            self.pfm_grid.mac_X0.data[1],
+            self.pfm_grid.mac_uprime.data[0],
+            self.pfm_grid.mac_uprime.data[1],
+            dt,
+            tU_in=tU + 1,
+            tU_out=tU,
+        )
+
         # x.grad, T.grad t+1(tP+1) -> x.grad, T.grad t(tP), mac_uprime.grad t+0.5(tU+1)
-        start_time = time.time()
+        # start_time = time.time()
         self.RK4_particle2D_adjoint(
             self.pfm_particle.x,
             self.pfm_particle.T,
@@ -1663,11 +2264,11 @@ class PfmDynamics:
             tP_out=tP + 1,
             tU=tU + 1,
         )
-        end_time = time.time()
-        self.time_list["Particle RK4"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["Particle RK4"].append(end_time - start_time)
 
         # Poisson solve to get mac_u.grad t+0.5(t+1)
-        start_time = time.time()
+        # start_time = time.time()
         self.solver_adjoint.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
@@ -1675,10 +2276,10 @@ class PfmDynamics:
             t=tU + 1,
             use_update_alpha=True,  # TODO: whether update alpha?
         )
-        end_time = time.time()
-        self.time_list["Pressure Project"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["Pressure Project"].append(end_time - start_time)
 
-        start_time = time.time()
+        # start_time = time.time()
         if tU >= 2:
             # 2~n-1 steps, apply Leapfrog RK4 advection
             # mac_u.grad t+0.5(t+1) -> mac_uprime.grad t-0.5(t) t-1.5(t-1), apply Leapfrog RK4 advection
@@ -1712,17 +2313,22 @@ class PfmDynamics:
                 tU_mid=tU,
                 tU_out=tU + 1,
             )
-        end_time = time.time()
-        self.time_list["Grid RK4"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["Grid RK4"].append(end_time - start_time)
 
     # * MAIN FUNCTION: Grid2Particle
     def G2P_grad(self):
-        # ? debug:
-        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_u.data[0], 0, 0)
-        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_u.data[1], 0, 0)
+        # ? Smoke
+        # self.G2P_scalar2D.grad(
+        #     self.pfm_grid.grid_c,
+        #     self.pfm_particle.c,
+        #     self.pfm_particle.x,
+        #     tP=0,
+        #     tU=0,
+        # )
 
         # m.grad, grad_m.grad 0 -> mac_uprime.grad 0
-        start_time = time.time()
+        # start_time = time.time()
         self.init_particles_imp_and_grad2D_adjoint(
             self.pfm_particle.m,
             self.pfm_particle.x,
@@ -1733,13 +2339,30 @@ class PfmDynamics:
             tP=0,
             tU=0,
         )
-        end_time = time.time()
-        self.time_list["G2P"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["G2P"].append(end_time - start_time)
 
     # * MAIN FUNCTION: Particle2Grid
     def P2G_grad(self, N: int):
+        # ? Smoke
+        # self.P2G_normalize_scalar2D.grad(
+        #     self.pfm_grid.grid_c,
+        #     self.pfm_grid.p2g_weight_c,
+        #     tU=1,
+        # )
+        # self.P2G_scalar2D.grad(
+        #     self.pfm_particle.c,
+        #     self.pfm_particle.x,
+        #     self.pfm_grid.grid_c,
+        #     self.pfm_grid.p2g_weight_c,
+        #     tP=N,
+        #     tU=1,
+        # )
+
+        copy2D_with_time.grad(self.pfm_grid.grid_c, self.pfm_grid.grid_c, N, N + 1)
+
         # Poisson solve to get mac_u.grad n+1(N+1)
-        start_time = time.time()
+        # start_time = time.time()
         self.solver_adjoint.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
@@ -1747,8 +2370,8 @@ class PfmDynamics:
             t=N + 1,
             use_update_alpha=True,  # TODO: whether update alpha?
         )
-        end_time = time.time()
-        self.time_list["Pressure Project"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["Pressure Project"].append(end_time - start_time)
 
         # normalize mac_u.grad, mac_p2g_weight.grad n+1(N+1)
         self.P2G_normalize2D_adjoint(
@@ -1760,7 +2383,7 @@ class PfmDynamics:
         )
 
         # mac_u.grad, mac_p2g_weight.grad n+1(N+1) -> m.grad, grad_m.grad 1(1), x.grad n(N)
-        start_time = time.time()
+        # start_time = time.time()
         self.P2G2D_adjoint(
             self.pfm_particle.m,
             self.pfm_particle.grad_m,
@@ -1773,8 +2396,8 @@ class PfmDynamics:
             tP=N,
             tU=N + 1,
         )
-        end_time = time.time()
-        self.time_list["P2G"].append(end_time - start_time)
+        # end_time = time.time()
+        # self.time_list["P2G"].append(end_time - start_time)
 
         # m.grad, grad_m.grad 1(1) -> m.grad, grad_m.grad 0(0), T n(N)
         self.update_particles_imp_and_grad_adjoint(
@@ -1806,6 +2429,28 @@ class PfmDynamics:
                 tP_in=idx[0],
                 tP_out=idx[1],
                 tU=idx[2],
+            )
+
+        # ? Smoke advect gradient
+        for idx in range(N - 1, -1, -1):
+            # grid_c.grad idx + 1 -> grid_c.grad idx, mac_uprime.grad idx + 1
+            self.advect_scalar2D.grad(
+                self.pfm_grid.grid_c,
+                self.pfm_grid.mac_psi.data[0],
+                self.pfm_grid.mac_psi.data[1],
+                tU=idx,
+                tS=idx,  # grid_c: idx -> idx + 1
+            )
+            self.RK4_psi2D_adjoint(
+                self.pfm_grid.mac_psi.data[0],
+                self.pfm_grid.mac_psi.data[1],
+                self.pfm_grid.mac_X0.data[0],
+                self.pfm_grid.mac_X0.data[1],
+                self.pfm_grid.mac_uprime.data[0],
+                self.pfm_grid.mac_uprime.data[1],
+                dt,
+                tU_in=idx + 1,
+                tU_out=idx,
             )
 
         # * Poisson solve gradient and mac_u advect gradient
@@ -1870,30 +2515,20 @@ class PfmDynamics:
                     tU_out=idx[1],
                 )
 
-        # ? debug:
-        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_u.data[0], 0, 0)
-        # copy2D_grad_with_time(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_u.data[1], 0, 0)
-
-        # G2P grad: m.grad, grad_m.grad 0 -> mac_uprime.grad 0
-        self.init_particles_imp_and_grad2D_adjoint(
-            self.pfm_particle.m,
-            self.pfm_particle.x,
-            self.pfm_grid.mac_uprime.data[0],
-            self.pfm_grid.mac_uprime.data[1],
-            self.pfm_particle.grad_m,
-            tM=0,
-            tP=0,
-            tU=0,
-        )
-
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint_grad(self, tU: int, tC: int):
         copy2D_with_time.grad(self.pfm_grid.mac_uprime.data[0], self.pfm_grid.mac_uprime_ckpt.data[0], tU, tC)
         copy2D_with_time.grad(self.pfm_grid.mac_uprime.data[1], self.pfm_grid.mac_uprime_ckpt.data[1], tU, tC)
 
+        # ? Smoke
+        copy2D_with_time.grad(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
+
     def load_checkpoint_grad(self, tU: int, tC: int):
         copy2D_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[0], self.pfm_grid.mac_uprime.data[0], tC, tU)
         copy2D_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[1], self.pfm_grid.mac_uprime.data[1], tC, tU)
+
+        # ? Smoke
+        copy2D_with_time.grad(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
 
     # * MAIN FUNCTION: clear gradients
     def clear_temporary_grad(self):
@@ -1910,6 +2545,13 @@ class PfmDynamics:
         self.pfm_particle.T.grad.fill(0.0)
         self.pfm_particle.m.grad.fill(0.0)
         self.pfm_particle.grad_m.grad.fill(0.0)
+
+        # ? smoke
+        self.pfm_grid.grid_c.grad.fill(0.0)
+        self.pfm_grid.mac_psi.data[0].grad.fill(0.0)
+        self.pfm_grid.mac_psi.data[1].grad.fill(0.0)
+        self.pfm_grid.p2g_weight_c.grad.fill(0.0)
+        self.pfm_particle.c.grad.fill(0.0)
 
     def clear_global_grad(self):
         # grid
@@ -1935,6 +2577,14 @@ class PfmDynamics:
 
         # wind
         self.pfm_wind.clear_grad()
+
+        # ? smoke
+        self.pfm_grid.grid_c.grad.fill(0.0)
+        self.pfm_grid.grid_c_ckpt.grad.fill(0.0)
+        self.pfm_grid.mac_psi.data[0].grad.fill(0.0)
+        self.pfm_grid.mac_psi.data[1].grad.fill(0.0)
+        self.pfm_grid.p2g_weight_c.grad.fill(0.0)
+        self.pfm_particle.c.grad.fill(0.0)
 
 
 # * HELP FUNCTIONS

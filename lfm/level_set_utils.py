@@ -146,6 +146,27 @@ def splat(data, weights, v, pos, cp):
         weights[I] += W
 
 
+@ti.func
+def dist_to_seg(ax_, ay_, bx_, by_, px_, py_):
+    abx = bx_ - ax_
+    aby = by_ - ay_
+    denom = ti.max(abx * abx + aby * aby, 1e-12)
+
+    apx = px_ - ax_
+    apy = py_ - ay_
+    t = (apx * abx + apy * aby) / denom
+
+    t = ti.min(1.0, ti.max(0.0, t))
+
+    cx = ax_ + t * abx
+    cy = ay_ + t * aby
+    dx_ = px_ - cx
+    dy_ = py_ - cy
+
+    dist_sq = dx_ * dx_ + dy_ * dy_
+    return ti.sqrt(ti.max(dist_sq, 0.0))
+
+
 @ti.kernel
 def copy(src: ti.template(), dst: ti.template()):
     for I in ti.grouped(src):

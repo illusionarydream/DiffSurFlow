@@ -1,17 +1,16 @@
 import taichi as ti
+from io_utils import *
+from mac_field import MacField
 
-ti.init(arch=ti.cpu)
+
+ti.init(arch=ti.gpu)
 
 
 @ti.kernel
 def test():
-    m = ti.Matrix.identity(ti.f32, 2)
-    print(m[1, :])
-
-    x = ti.Vector([1.0, 2.0], dt=ti.f32)
-    y = ti.Vector([3.0, 4.0], dt=ti.f32)
-    z = x.outer_product(y)
-    print(z)
+    a = ti.Vector([1, 2])
+    b = ti.Vector([3, 4])
+    print(a * b)
 
 
 test()

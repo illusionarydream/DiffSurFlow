@@ -415,3 +415,19 @@ def curl3D(vf: ti.template(), cf: ti.template(), dx: float):
         curl_y = du_dz - dw_dx
         curl_z = dv_dx - du_dy
         cf[i, j, k] = ti.Vector([curl_x, curl_y, curl_z])
+
+
+# cubic bezier interpolation
+@ti.func
+def interp_cubic_bezier(P, t):
+    """
+    P: vector of control points, P0, P1, P2, P3.
+    """
+    u = 1.0 - t
+    b0 = u * u * u
+    b1 = 3.0 * u * u * t
+    b2 = 3.0 * u * t * t
+    b3 = t * t * t
+    x = b0 * P[0] + b1 * P[2] + b2 * P[4] + b3 * P[6]
+    y = b0 * P[1] + b1 * P[3] + b2 * P[5] + b3 * P[7]
+    return x, y
