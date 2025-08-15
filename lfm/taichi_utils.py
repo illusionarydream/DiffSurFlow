@@ -372,6 +372,14 @@ def reset_mac_identity2D(horizontal: ti.template(), vertical: ti.template()):
 
 
 @ti.kernel
+def reset_mac_identity2D_with_time(horizontal: ti.template(), vertical: ti.template(), time_step: int):
+    for i, j in ti.ndrange(horizontal.shape[1], horizontal.shape[2]):
+        horizontal[time_step, i, j] = ti.Vector([1.0, 0.0])
+    for i, j in ti.ndrange(vertical.shape[1], vertical.shape[2]):
+        vertical[time_step, i, j] = ti.Vector([0.0, 1.0])
+
+
+@ti.kernel
 def reset_identity2D(data: ti.template()):
     for I in ti.grouped(data):
         data[I] = ti.Matrix.identity(ti.f32, 2)

@@ -31,14 +31,16 @@ class PfmGrid:
         self.mac_X0 = MacField(dim, res, None, vecr, float)
         self.mac_T0 = MacField(dim, res, None, vecr, float)
 
-        # P2G weight storage
-        self.mac_p2g_weight = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
-
         # velocity storage
         self.mac_u = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
         self.mac_uprime = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
+        self.mac_u_hat = MacField(dim, res, 3, float, float, needs_grad=needs_grad)  # u0-mn, u1-u^0, u2-e
 
-        self.mac_u_viz = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)  # for visualization
+        # flow map storage
+        self.mac_phi = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
+        self.mac_psi = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
+        self.mac_F = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
+        self.mac_T = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
 
         # pressure storage: use for pressure projection gradient computation
         self.mac_p = MacField(dim, res, steps_shape[0], float, float)
@@ -48,10 +50,8 @@ class PfmGrid:
         self.grid_w = ti.field(float, shape=self.res, needs_grad=needs_grad)  # vorticity for visualization, 1d scalar
 
         # smoke color
-        self.mac_psi = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
         self.grid_c = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
         self.grid_c_goal = ti.Vector.field(3, float, (1, *res))
-        self.p2g_weight_c = ti.field(float, (2, *res), needs_grad=needs_grad)
 
         # ckpt fields
         self.mac_uprime_ckpt = MacField(dim, res, steps_shape[1], float, float, needs_grad=needs_grad)

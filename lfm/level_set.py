@@ -36,9 +36,9 @@ class NeuralLevelSet2D:
         self.k = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
 
         # polar controller
-        self.polar_num = 16
+        self.polar_num = 1
         self.polar_centers = ti.field(dtype=real, shape=(2 * self.polar_num), needs_grad=needs_grad)
-        self.polar_controllers = [Polar_Controller(DOFs=6, target_radius=0.05, needs_grad=needs_grad) for _ in range(self.polar_num)]
+        self.polar_controllers = [Polar_Controller(DOFs=16, target_radius=0.08, needs_grad=needs_grad) for _ in range(self.polar_num)]
 
         # amplifier parameters
         self.amplifier_p1_p2_p3y = ti.field(dtype=real, shape=(5), needs_grad=needs_grad)  # p1, p2, p3y
@@ -344,7 +344,8 @@ class NeuralLevelSet2D:
             positions = np.column_stack([X.ravel(), Y.ravel()]).flatten()
             return positions
 
-        self.polar_centers.from_numpy(generate_positions(0.2, 1.0, 0.1, 0.9, 4, 4).astype(np.float32))
+        # self.polar_centers.from_numpy(generate_positions(0.2, 1.0, 0.1, 0.9, 4, 4).astype(np.float32))
+        self.polar_centers.from_numpy(np.array([0.25, 0.5]).astype(np.float32))
 
         # amplifier parameters
         self.amplifier_p1_p2_p3y.from_numpy(np.array([0.3, 0.1, 0.7, 0.1, 0.2]))
@@ -365,23 +366,27 @@ class NeuralLevelSet2D:
 
     # * Main function
     def init_levelset(self):
-        # for i in ti.static(range(self.polar_num)):
-        #     self.polar_controllers[i].calculate_area()
-        #     self.polar_controllers[i].calculate_ratio()
-
-        # phi init
         self.init_constant_phi(1e12)
-        # for i in ti.static(range(self.polar_num)):  # clip polar centers
-        #     self.polar_centers[2 * i] = np.clip(self.polar_centers[2 * i], 0.0, 1.0)
-        #     self.polar_centers[2 * i + 1] = np.clip(self.polar_centers[2 * i + 1], 0.0, 1.0)
-        # self.init_phi(self.polar_centers)
+
+        # polar controller init: phi -> polar_controller
+        for i in ti.static(range(self.polar_num)):
+            self.polar_controllers[i].calculate_area()
+            self.polar_controllers[i].calculate_ratio()
+        print("Polar controller area: ", [self.polar_controllers[i].area[None] for i in range(self.polar_num)])
+        self.init_phi(self.polar_centers)
+
+        # amplifier init: phi -> amplifier
         # self.init_amplifier_phi(self.amplifier_p1_p2_p3y)
+
+        # ellipse init: phi -> ellipse
         # self.init_ellipse_phi(
         #     center=ti.Vector([0.5, 0.5]),
         #     radius=self.radius,
         #     k=self.k,
         # )
-        self.init_plate_phi(self.plate_params)
+
+        # plate init: phi -> plate
+        # self.init_plate_phi(self.plate_params)
 
         # mac type init: phi -> mac_type
         self.init_mac_type()
@@ -400,19 +405,20 @@ class NeuralLevelSet2D:
         self.init_mac_alpha.grad()
 
         # phi.grad -> radius.grad
-        # self.init_phi.grad(self.polar_centers)
+        self.init_phi.grad(self.polar_centers)
+        for i in ti.static(range(self.polar_num)):
+            self.polar_controllers[i].calculate_area.grad()
+            self.polar_controllers[i].calculate_ratio.grad()
+
         # self.init_amplifier_phi.grad(self.amplifier_p1_p2_p3y)
+
         # self.init_ellipse_phi.grad(
         #     center=ti.Vector([0.5, 0.5]),
         #     radius=self.radius,
         #     k=self.k,
         # )
-        # save phi grad
-        self.init_plate_phi.grad(self.plate_params)
 
-        # for i in ti.static(range(self.polar_num)):
-        #     self.polar_controllers[i].calculate_area.grad()
-        #     self.polar_controllers[i].calculate_ratio.grad()
+        # self.init_plate_phi.grad(self.plate_params)
 
     # * Gradient
     def clear_grad(self):
@@ -429,47 +435,47 @@ class NeuralLevelSet2D:
     def get_shape(self):
         # return [self.radius.shape]
         # return [self.k.shape]
-        # return sum([self.polar_controllers[i].get_shape() for i in range(self.polar_num)], [])
+        return sum([self.polar_controllers[i].get_shape() for i in range(self.polar_num)], [])
         # return sum(
         # [self.polar_controllers[i].get_shape() for i in range(self.polar_num)],
         # [self.polar_centers.shape],
         # )
         # return [self.amplifier_p1_p2_p3y.shape]
-        return [self.plate_params.shape]
+        # return [self.plate_params.shape]
 
     def get_parameter(self):
         # return [self.radius]
         # return [self.k]
-        # return sum([self.polar_controllers[i].get_parameter() for i in range(self.polar_num)], [])
+        return sum([self.polar_controllers[i].get_parameter() for i in range(self.polar_num)], [])
         # return sum(
         # [self.polar_controllers[i] for i in range(self.polar_num)],
         # [self.polar_centers],
         # )
         # return [self.amplifier_p1_p2_p3y]
-        return [self.plate_params]
+        # return [self.plate_params]
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
-        ckpt = np.load(ckpt_path)
-        self.radius.from_numpy(ckpt["radius"])
-        self.k.from_numpy(ckpt["k"])
-        self.polar_centers.from_numpy(ckpt["polar_centers"])
-        self.plate_params.from_numpy(ckpt["plate_params"])
-        print("Neural level set loaded from ", ckpt_path)
-        # for i in range(self.polar_num):
-        # self.polar_controllers[i].load_ckpt(ckpt_path + f"/polar_controller_{i}.npz")
+        # ckpt = np.load(ckpt_path)
+        # self.radius.from_numpy(ckpt["radius"])
+        # self.k.from_numpy(ckpt["k"])
+        # self.polar_centers.from_numpy(ckpt["polar_centers"])
+        # self.plate_params.from_numpy(ckpt["plate_params"])
+        # print("Neural level set loaded from ", ckpt_path)
+        for i in range(self.polar_num):
+            self.polar_controllers[i].load_ckpt(ckpt_path.replace(".npy", f"_{i}.npy"))
 
     def save_ckpts(self, ckpt_path):
-        ckpt = {
-            "radius": self.radius.to_numpy(),
-            "k": self.k.to_numpy(),
-            "polar_centers": self.polar_centers.to_numpy(),
-            "plate_params": self.plate_params.to_numpy(),
-        }
-        np.savez(ckpt_path, **ckpt)
-        print("Neural level set saved to ", ckpt_path)
-        # for i in range(self.polar_num):
-        #     self.polar_controllers[i].save_ckpt(ckpt_path + f"/polar_controller_{i}.npz")
+        # ckpt = {
+        #     "radius": self.radius.to_numpy(),
+        #     "k": self.k.to_numpy(),
+        #     "polar_centers": self.polar_centers.to_numpy(),
+        #     "plate_params": self.plate_params.to_numpy(),
+        # }
+        # np.savez(ckpt_path, **ckpt)
+        # print("Neural level set saved to ", ckpt_path)
+        for i in range(self.polar_num):
+            self.polar_controllers[i].save_ckpt(ckpt_path.replace(".npy", f"_{i}.npy"))
 
     def save_levelset(self, base_dir, idx=0):
         # write phi

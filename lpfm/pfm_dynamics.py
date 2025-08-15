@@ -1402,7 +1402,7 @@ class PfmDynamics:
             u1_adj += 0.5 * neg_dt * psi_x1_adj
             dT_x_dt1_adj += 0.5 * neg_dt * T_x1_adj
             # first order adjoint
-            grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x1)
+            grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x0[i, j])
             psi_x0_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
                 u1_adj,
                 grad_u_at_psi1_adj,
@@ -1540,8 +1540,8 @@ class PfmDynamics:
             u1_adj += 0.5 * neg_dt * psi_y1_adj
             dT_y_dt1_adj += 0.5 * neg_dt * T_y1_adj
             # first order adjoint
-            grad_u_at_psi1_adj = dT_y_dt1_adj.outer_product(T_y1)
-            psi_x0_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+            grad_u_at_psi1_adj = dT_y_dt1_adj.outer_product(T_y0[i, j])
+            psi_y0_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
                 u1_adj,
                 grad_u_at_psi1_adj,
                 u_x0,

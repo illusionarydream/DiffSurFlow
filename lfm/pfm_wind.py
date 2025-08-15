@@ -45,10 +45,10 @@ class PfmWind:
         self.vorticity_control.from_numpy(
             np.array(
                 [
-                    0.25, 0.25, 0.5, -3.22,  # control 1
-                    0.25, 0.75, -0.5, -3.22,  # control 2
-                    0.75, 0.25, 0.5, -3.22,  # control 3
-                    0.75, 0.75, -0.5, -3.22   # control 4
+                    0.25, 0.62, -0.5, -3.912,  # control 1
+                    0.25, 0.38, 0.5, -3.912,  # control 2
+                    0.25, 0.74, -0.5, -3.912,  # control 3
+                    0.25, 0.26, 0.5, -3.912,   # control 4
                 ],
                 dtype=np.float32,
             )
@@ -70,12 +70,12 @@ class PfmWind:
     def init_initial_velocity(self, ctr_X0):
         # * initial wind
         # leapfrog velocity initialization
-        # init_func.leapfrog_vel_func(
-        #     self.grid_init_u,
-        #     ctr_X0,
-        #     control=self.vorticity_control,
-        #     control_num=self.vorticity_control.shape[0] // 4,
-        # )
+        init_func.leapfrog_vel_func(
+            self.grid_init_u,
+            ctr_X0,
+            control=self.vorticity_control,
+            control_num=self.vorticity_control.shape[0] // 4,
+        )
 
         # constant velocity initialization
         init_func.constant_vel_func(self.grid_init_u, ti.Vector([0.2, 0.0]))
