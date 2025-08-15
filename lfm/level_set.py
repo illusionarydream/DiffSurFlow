@@ -400,8 +400,8 @@ class NeuralLevelSet2D:
         # phi.grad -> radius.grad
         self.init_phi.grad(self.polar_centers)
         for i in ti.static(range(self.polar_num)):
-            self.polar_controllers[i].calculate_area.grad()
             self.polar_controllers[i].calculate_ratio.grad()
+            self.polar_controllers[i].calculate_area.grad()
 
         # self.init_amplifier_phi.grad(self.amplifier_p1_p2_p3y)
 
