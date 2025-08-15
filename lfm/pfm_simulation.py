@@ -430,17 +430,17 @@ class Simulator:
                     #     A_step=episode_idx + 1,
                     #     B_step=0,
                     # )
-                    self.loss_func.compute_smoke_MSE2D(
-                        smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-                        time_step=episode_idx + 1,
-                    )
-                    # self.loss_func.compute_U_MSE2D(
-                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-                    #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
-                    #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+                    # self.loss_func.compute_smoke_MSE2D(
+                    #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
                     #     time_step=episode_idx + 1,
                     # )
+                    self.loss_func.compute_U_MSE2D(
+                        self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+                        self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+                        ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
+                        uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+                        time_step=episode_idx + 1,
+                    )
 
     @ti.ad.grad_for(one_episode)
     def one_episode_grad(self, episode_idx: int, frame_idx: list):
@@ -463,7 +463,7 @@ class Simulator:
 
         # * Backpropagation of the dynamics
         start_time = time.time()
-        Trick_flag = True and inner_steps == self.reinit_every
+        Trick_flag = False and inner_steps == self.reinit_every
 
         if inner_steps == self.reinit_every:
             # intermediate loss
@@ -476,17 +476,17 @@ class Simulator:
                     #     A_step=episode_idx + 1,
                     #     B_step=0,
                     # )
-                    self.loss_func.compute_smoke_MSE2D.grad(
-                        smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-                        time_step=episode_idx + 1,
-                    )
-                    # self.loss_func.compute_U_MSE2D.grad(
-                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-                    #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
-                    #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+                    # self.loss_func.compute_smoke_MSE2D.grad(
+                    #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
                     #     time_step=episode_idx + 1,
                     # )
+                    self.loss_func.compute_U_MSE2D.grad(
+                        self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+                        self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+                        ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
+                        uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+                        time_step=episode_idx + 1,
+                    )
 
             # mac_uprime_ckpt.grad episode_idx+1 -> mac_uprime n(n+1)
             self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
@@ -549,13 +549,13 @@ class Simulator:
         #     A_step=self.episodes_num - 1,
         #     B_step=0,
         # )
-        self.loss_func.compute_U_MSE2D(
-            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-            ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
-            uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
-            time_step=self.episodes_num - 1,
-        )
+        # self.loss_func.compute_U_MSE2D(
+        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+        #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
+        #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+        #     time_step=self.episodes_num - 1,
+        # )
         # self.loss_func.compute_UV_MSE2D(
         #     ux=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
         #     uy=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],

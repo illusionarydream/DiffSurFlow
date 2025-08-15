@@ -36,7 +36,7 @@ class NeuralLevelSet2D:
         self.k = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
 
         # polar controller
-        self.polar_num = 1
+        self.polar_num = 2
         self.polar_centers = ti.field(dtype=real, shape=(2 * self.polar_num), needs_grad=needs_grad)
         self.polar_controllers = [Polar_Controller(DOFs=16, target_radius=0.08, needs_grad=needs_grad) for _ in range(self.polar_num)]
 
@@ -337,15 +337,8 @@ class NeuralLevelSet2D:
         for i in range(self.polar_num):
             self.polar_controllers[i].init_weights()
 
-        def generate_positions(left, right, top, bottom, x_res, y_res):
-            xs = np.linspace(left, right, x_res)
-            ys = np.linspace(top, bottom, y_res)
-            X, Y = np.meshgrid(xs, ys)
-            positions = np.column_stack([X.ravel(), Y.ravel()]).flatten()
-            return positions
-
         # self.polar_centers.from_numpy(generate_positions(0.2, 1.0, 0.1, 0.9, 4, 4).astype(np.float32))
-        self.polar_centers.from_numpy(np.array([0.25, 0.5]).astype(np.float32))
+        self.polar_centers.from_numpy(np.array([0.3, 0.3, 0.3, 0.7]).astype(np.float32))
 
         # amplifier parameters
         self.amplifier_p1_p2_p3y.from_numpy(np.array([0.3, 0.1, 0.7, 0.1, 0.2]))
@@ -463,7 +456,7 @@ class NeuralLevelSet2D:
         # self.plate_params.from_numpy(ckpt["plate_params"])
         # print("Neural level set loaded from ", ckpt_path)
         for i in range(self.polar_num):
-            self.polar_controllers[i].load_ckpt(ckpt_path.replace(".npy", f"_{i}.npy"))
+            self.polar_controllers[i].load_ckpt(ckpt_path.replace(".npy", f"_{i}.npz"))
 
     def save_ckpts(self, ckpt_path):
         # ckpt = {
@@ -475,7 +468,7 @@ class NeuralLevelSet2D:
         # np.savez(ckpt_path, **ckpt)
         # print("Neural level set saved to ", ckpt_path)
         for i in range(self.polar_num):
-            self.polar_controllers[i].save_ckpt(ckpt_path.replace(".npy", f"_{i}.npy"))
+            self.polar_controllers[i].save_ckpt(ckpt_path.replace(".npy", f"_{i}.npz"))
 
     def save_levelset(self, base_dir, idx=0):
         # write phi
