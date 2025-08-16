@@ -97,6 +97,7 @@ class PfmDynamics:
         # CFL related
         self.max_speed = ti.field(float, shape=(self.steps_shape[0],))
         self.curr_dt = ti.field(float, shape=(self.steps_shape[0],))
+        self.accumulated_dt = 0.0
 
         # time list
         self.time_list = {"Grid RK4": [], "Particle RK4": [], "Pressure Project": [], "P2G": [], "G2P": []}

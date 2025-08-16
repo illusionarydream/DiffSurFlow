@@ -9,14 +9,14 @@ def define_config(exp_name="diffpfm"):
         #
         # Simulation Hyperparameters
         "dim": 2,
-        "res": [256, 128],
-        "total_steps": 201,
+        "res": [512, 128],
+        "total_steps": 1001,
         "reinit_every": 10,
         "forward_verbose": False,
         #
         # Time Step and CFL Settings
-        "fixed_dt": 0.01,
-        "use_CFL": True,
+        "fixed_dt": 0.012,
+        "use_CFL": False,
         "CFL": 1.0,
         #
         # Time and Visualization Settings
@@ -33,8 +33,8 @@ def define_config(exp_name="diffpfm"):
         "N_iters": 30,
         "learning_rate": 1e-2,
         "use_intermediate_loss": True,
-        "intermediate_loss_start": 10,
-        "intermediate_loss_every": 3,  # select a irregular interval
+        "intermediate_loss_start": 60,
+        "intermediate_loss_every": 1,  # select a irregular interval
         "use_visualize_loss": True,
         "use_visualize_grad": False,
         "backward_verbose": False,

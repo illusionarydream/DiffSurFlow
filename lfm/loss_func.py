@@ -64,32 +64,33 @@ class LossFunc:
         time_step: ti.i32,
     ):
         # velocity
-        # for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
-        # self.U_sum[None] += (ux[time_step, i, j] ** 2 + uy[time_step, i, j] ** 2) * self.k_vel
-        # self.U_sum[None] += ((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2 * self.k_vel
+        for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
+            # self.U_sum[None] += (ux[time_step, i, j] ** 2 + uy[time_step, i, j] ** 2) * self.k_vel
+            self.U_sum[None] += ((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2 * self.k_vel
         # if i >= ux.shape[1] - 10:  # only compute the loss on the right edge
         #     self.U_sum[None] += ((ux[time_step, i, j] - 0.2 * 3) * ux_alpha[i, j]) ** 2 * self.k_vel
 
         # vorticity
-        for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
-            if 5 <= i < ux.shape[1] - 5 and 5 <= j < ux.shape[2] - 5:
-                vl = 0.5 * (
-                    sample2D_with_time(ux, i - 1, j, time_step) * sample2D(ux_alpha, i - 1, j)
-                    + sample2D_with_time(uy, i - 1, j + 1, time_step) * sample2D(uy_alpha, i - 1, j + 1)
-                )
-                vr = 0.5 * (
-                    sample2D_with_time(ux, i + 1, j, time_step) * sample2D(ux_alpha, i + 1, j)
-                    + sample2D_with_time(uy, i + 1, j + 1, time_step) * sample2D(uy_alpha, i + 1, j + 1)
-                )
-                vt = 0.5 * (
-                    sample2D_with_time(ux, i, j + 1, time_step) * sample2D(ux_alpha, i, j + 1)
-                    + sample2D_with_time(uy, i + 1, j + 1, time_step) * sample2D(uy_alpha, i + 1, j + 1)
-                )
-                vb = 0.5 * (
-                    sample2D_with_time(ux, i, j - 1, time_step) * sample2D(ux_alpha, i, j - 1)
-                    + sample2D_with_time(uy, i + 1, j - 1, time_step) * sample2D(uy_alpha, i + 1, j - 1)
-                )
-                self.U_sum[None] += (vr - vl - vt + vb) ** 2
+        # for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
+        #     if 5 <= i < ux.shape[1] // 3 and 5 <= j < ux.shape[2] // 3:
+        #         # if 5 <= i < ux.shape[1] - 5 and 5 <= j < ux.shape[2] - 5:
+        #         vl = 0.5 * (
+        #             sample2D_with_time(ux, i - 1, j, time_step) * sample2D(ux_alpha, i - 1, j)
+        #             + sample2D_with_time(uy, i - 1, j + 1, time_step) * sample2D(uy_alpha, i - 1, j + 1)
+        #         )
+        #         vr = 0.5 * (
+        #             sample2D_with_time(ux, i + 1, j, time_step) * sample2D(ux_alpha, i + 1, j)
+        #             + sample2D_with_time(uy, i + 1, j + 1, time_step) * sample2D(uy_alpha, i + 1, j + 1)
+        #         )
+        #         vt = 0.5 * (
+        #             sample2D_with_time(ux, i, j + 1, time_step) * sample2D(ux_alpha, i, j + 1)
+        #             + sample2D_with_time(uy, i + 1, j + 1, time_step) * sample2D(uy_alpha, i + 1, j + 1)
+        #         )
+        #         vb = 0.5 * (
+        #             sample2D_with_time(ux, i, j - 1, time_step) * sample2D(ux_alpha, i, j - 1)
+        #             + sample2D_with_time(uy, i + 1, j - 1, time_step) * sample2D(uy_alpha, i + 1, j - 1)
+        #         )
+        #         self.U_sum[None] += (vr - vl - vt + vb) ** 2
 
     @ti.kernel
     def compute_U_MSE3D(

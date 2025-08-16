@@ -81,6 +81,7 @@ class Simulator:
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
+        self.pfm_dyn.level_set.load_ckpts("logs/difflfm_2karman_full/checkpoints/ckpt_29.npz")
 
         # * set goal smoke color
         # init_func.square_func_with_time(
@@ -317,12 +318,12 @@ class Simulator:
                 #     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npy"),
                 # )
                 self.pfm_dyn.level_set.save_ckpts(
-                    os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npy"),
+                    os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
                 )
             else:
                 # save grid_u
                 np.save(
-                    os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npy"),
+                    os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
                     self.pfm_dyn.pfm_grid.grid_u.to_numpy(),
                 )
 
@@ -402,9 +403,10 @@ class Simulator:
 
         # * CFL Condition: inner step in the same episode uses the same dt
         dt = self.fixed_dt if not self.use_CFL else self.pfm_dyn.calculate_CFL(tU=0, CFL=self.CFL)
+        inner_steps = min(self.reinit_every, self.total_steps - episode_idx * self.reinit_every + 1)
+        self.pfm_dyn.accumulated_dt += dt * inner_steps  # accumulated dt
 
         # * Advect: 0~n-1, total n steps
-        inner_steps = min(self.reinit_every, self.total_steps - episode_idx * self.reinit_every + 1)
         for inner_idx in range(0, inner_steps):
             self.pfm_dyn.advection(dt=dt, tU=inner_idx)
 
