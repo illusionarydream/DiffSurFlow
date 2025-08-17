@@ -1,7 +1,7 @@
 import os
 
 
-def define_config(exp_name="diffpfm"):
+def define_config(exp_name="diffpfm", use_trick=False):
 
     config = {
         # Basic Settings
@@ -30,8 +30,9 @@ def define_config(exp_name="diffpfm"):
         #
         # Backpropagation and Optimization Settings
         "use_gradient_descent": True,
-        "N_iters": 30,
+        "N_iters": 50,
         "learning_rate": 1e-2,
+        "use_trick": use_trick,
         "use_intermediate_loss": True,
         "intermediate_loss_start": 60,
         "intermediate_loss_every": 1,  # select a irregular interval

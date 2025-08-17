@@ -81,7 +81,6 @@ class Simulator:
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
-        self.pfm_dyn.level_set.load_ckpts("logs/difflfm_2karman_full/checkpoints/ckpt_29.npz")
 
         # * set goal smoke color
         # init_func.square_func_with_time(
@@ -465,7 +464,7 @@ class Simulator:
 
         # * Backpropagation of the dynamics
         start_time = time.time()
-        Trick_flag = False and inner_steps == self.reinit_every
+        Trick_flag = self.use_trick and inner_steps == self.reinit_every
 
         if inner_steps == self.reinit_every:
             # intermediate loss
