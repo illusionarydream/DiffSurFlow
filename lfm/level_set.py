@@ -338,7 +338,7 @@ class NeuralLevelSet2D:
             self.polar_controllers[i].init_weights()
 
         # self.polar_centers.from_numpy(generate_positions(0.2, 1.0, 0.1, 0.9, 4, 4).astype(np.float32))
-        self.polar_centers.from_numpy(np.array([0.5, 0.3, 0.5, 0.7]).astype(np.float32))
+        self.polar_centers.from_numpy(np.array([0.25, 0.3, 0.25, 0.7]).astype(np.float32))
 
         # amplifier parameters
         self.amplifier_p1_p2_p3y.from_numpy(np.array([0.3, 0.1, 0.7, 0.1, 0.2]))
@@ -347,10 +347,10 @@ class NeuralLevelSet2D:
         # fmt: off
         np_params = np.array(
             [
-                0.5, 0.25, 0.1, 0.4, 0.04,  # plate 1 
-                0.5, 0.75, -0.11, 0.4, 0.04,  # plate 2 
-                1.0, 0.25, 0.1, 0.4, 0.04,  # plate 1 
-                1.0, 0.75, -0.1, 0.4, 0.04,  # plate 2 
+                0.5, 0.25, 1, 0.4, 0.04,  # plate 1 
+                0.5, 0.75, -1, 0.4, 0.04,  # plate 2 
+                1.0, 0.25, 1, 0.4, 0.04,  # plate 1 
+                1.0, 0.75, -1, 0.4, 0.04,  # plate 2 
             ]
         ).astype(np.float32)
         # fmt: on

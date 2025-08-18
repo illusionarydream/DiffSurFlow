@@ -131,28 +131,28 @@ class Simulator:
         self.pfm_dyn.level_set.init_levelset()
 
         # * Initialize the smoke color
-        # init_func.square_func_with_time(
-        #     qf=self.pfm_dyn.pfm_grid.grid_c,
-        #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
-        #     col=ti.Vector([0.5, 0.0, 0.0]),
-        #     center=ti.Vector([2.0, 0.25]),
-        #     size=ti.Vector([4.0, 0.5]),
-        #     time_step=0,
-        # )  # 4*1
-        # init_func.square_func_with_time(
-        #     qf=self.pfm_dyn.pfm_grid.grid_c,
-        #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
-        #     col=ti.Vector([0.0, 0.5, 0.0]),
-        #     center=ti.Vector([2.0, 0.75]),
-        #     size=ti.Vector([4.0, 0.5]),
-        #     time_step=0,
-        # )
-        # self.pfm_dyn.apply_smoke_boundary2D(
-        #     self.pfm_dyn.pfm_grid.grid_c,
-        #     self.pfm_dyn.level_set.cell_type[0],
-        #     value=ti.Vector([0.25, 0.25, 0.0]),
-        #     tU=0,
-        # )
+        init_func.square_func_with_time(
+            qf=self.pfm_dyn.pfm_grid.grid_c,
+            pf=self.pfm_dyn.pfm_grid.ctr_X0,
+            col=ti.Vector([0.5, 0.0, 0.0]),
+            center=ti.Vector([2.0, 0.25]),
+            size=ti.Vector([4.0, 0.5]),
+            time_step=0,
+        )  # 4*1
+        init_func.square_func_with_time(
+            qf=self.pfm_dyn.pfm_grid.grid_c,
+            pf=self.pfm_dyn.pfm_grid.ctr_X0,
+            col=ti.Vector([0.0, 0.5, 0.0]),
+            center=ti.Vector([2.0, 0.75]),
+            size=ti.Vector([4.0, 0.5]),
+            time_step=0,
+        )
+        self.pfm_dyn.apply_smoke_boundary2D(
+            self.pfm_dyn.pfm_grid.grid_c,
+            self.pfm_dyn.level_set.cell_type[0],
+            value=ti.Vector([0.25, 0.25, 0.0]),
+            tU=0,
+        )
 
         # * Initialize the velocity
         # init grid_init_u
@@ -416,7 +416,7 @@ class Simulator:
         if inner_steps == self.reinit_every:
             self.pfm_dyn.march_flowmap(dt=dt, N=self.reinit_every)
 
-            self.pfm_dyn.BFECC(N=self.reinit_every)
+            self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every)
 
             # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
@@ -460,7 +460,7 @@ class Simulator:
             self.pfm_dyn.advection(dt=dt, tU=inner_idx)
         if inner_steps == self.reinit_every:
             self.pfm_dyn.march_flowmap(dt=dt, N=self.reinit_every)
-            self.pfm_dyn.BFECC(N=self.reinit_every)
+            self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every)
 
         # * Backpropagation of the dynamics
         start_time = time.time()
@@ -492,7 +492,7 @@ class Simulator:
             # mac_uprime_ckpt.grad episode_idx+1 -> mac_uprime n(n+1)
             self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
-            self.pfm_dyn.BFECC_grad(N=self.reinit_every)
+            self.pfm_dyn.BFECC_grad(dt=dt, N=self.reinit_every)
 
         if Trick_flag:
             # ! Special mode
@@ -550,13 +550,13 @@ class Simulator:
         #     A_step=self.episodes_num - 1,
         #     B_step=0,
         # )
-        # self.loss_func.compute_U_MSE2D(
-        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-        #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
-        #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
-        #     time_step=self.episodes_num - 1,
-        # )
+        self.loss_func.compute_U_MSE2D(
+            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+            self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+            ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
+            uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+            time_step=self.episodes_num - 1,
+        )
         # self.loss_func.compute_UV_MSE2D(
         #     ux=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
         #     uy=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
