@@ -147,8 +147,8 @@ class LossFunc:
         # U MSE is computed in the forward pass as intermediate loss
 
         # param L2 loss
-        for param in param_list:
-            self.compute_param_L2(param)
+        # for param in param_list:
+        #     self.compute_param_L2(param)
 
         # MSE loss = U MSE + param L2 loss
         self._compute_final_loss()

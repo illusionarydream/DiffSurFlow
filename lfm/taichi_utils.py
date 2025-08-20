@@ -90,6 +90,12 @@ def center_coords_func2D(pf: ti.template(), dx: float):
 
 
 @ti.kernel
+def center_coords_func2D_with_time(pf: ti.template(), dx: float, t: int):
+    for i, j in ti.ndrange(pf.shape[1], pf.shape[2]):
+        pf[t, i, j] = ti.Vector([i + 0.5, j + 0.5]) * dx
+
+
+@ti.kernel
 def center_coords_func3D(pf: ti.template(), dx: float):
     for i, j, k in pf:
         pf[i, j, k] = ti.Vector([i + 0.5, j + 0.5, k + 0.5]) * dx
@@ -303,6 +309,19 @@ def copy2D_with_time(source: ti.template(), dest: ti.template(), src_step: int, 
 def copy3D_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
     for i, j, k in ti.ndrange(source.shape[1], source.shape[2], source.shape[3]):
         dest[dst_step, i, j, k] = source[src_step, i, j, k]
+
+
+# Copy with dst time
+@ti.kernel
+def copy1D_with_dst_time(source: ti.template(), dest: ti.template(), dst_step: int):
+    for i in ti.ndrange(source.shape[0]):
+        dest[dst_step, i] = source[i]
+
+
+@ti.kernel
+def copy2D_with_dst_time(source: ti.template(), dest: ti.template(), dst_step: int):
+    for i, j in ti.ndrange(source.shape[0], source.shape[1]):
+        dest[dst_step, i, j] = source[i, j]
 
 
 # Copy grad with time

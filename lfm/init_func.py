@@ -1,6 +1,7 @@
 import taichi as ti
 import level_set_utils
 from PIL import Image
+from scipy.ndimage import zoom
 import numpy as np
 
 
@@ -71,20 +72,43 @@ def square_func_with_time(qf: ti.template(), pf: ti.template(), col: ti.template
 
 
 def load_smoke_from_image(qf, img_path):
+    """
+    Load an image and adapt it to match the shape of qf.
+    The image will be resized to (res_y, res_x) automatically.
+
+    Args:
+        qf: Taichi field with shape (res_x, res_y, 3) or (res_x, res_y)
+        img_path: str, path to the image
+    """
     res_x, res_y = qf.shape[0], qf.shape[1]
 
-    # Load image using PIL and convert to RGB
+    # Load image
     img = Image.open(img_path).convert("RGB")
-    img = img.resize((res_x, res_y), Image.BILINEAR)  # (width, height)
 
-    # Convert to numpy and normalize to [0, 1]
-    img_npy = np.asarray(img).astype(np.float32) / 255.0  # shape: (res[0], res[1], 3)
+    # Resize image to match qf resolution
+    img = img.resize((res_x, res_y), Image.BILINEAR)
 
-    # Check shape
-    if img_npy.shape != (res_x, res_y, 3):
-        raise ValueError(f"Image shape mismatch: expected {(res_x, res_y, 3)}, but got {img_npy.shape}")
+    # Convert to numpy and normalize [0,1]
+    img_npy = np.asarray(img).astype(np.float32) / 255.0  # shape: (res_x, res_y, 3)
+    qf.from_numpy(img_npy)
 
-    qf.from_numpy(img_npy)  # Copy data to the field
+
+def resample_field(field_low: np.ndarray, target_shape: tuple) -> np.ndarray:
+    """
+    Resample a 2D vector field to a new resolution using bicubic interpolation.
+
+    Args:
+        field_low: np.ndarray of shape (H, W, C), original low-res field
+        target_shape: tuple (H_new, W_new), desired resolution
+
+    Returns:
+        np.ndarray of shape (H_new, W_new, C)
+    """
+    H, W, C = field_low.shape
+    H_new, W_new = target_shape
+    zoom_factors = (H_new / H, W_new / W, 1)  # 第三个维度不缩放
+    field_new = zoom(field_low, zoom_factors, order=3)  # order=3 -> cubic
+    return field_new
 
 
 # Velocity initialization functions

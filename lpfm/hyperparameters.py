@@ -9,7 +9,7 @@ def define_config(exp_name="diffpfm"):
         #
         # Simulation Hyperparameters
         "dim": 2,
-        "res": [256, 64],
+        "res": [512, 128],
         "total_steps": 501,
         "reinit_every": 10,
         "use_APIC": True,
@@ -17,16 +17,16 @@ def define_config(exp_name="diffpfm"):
         #
         # Time Step and CFL Settings
         "fixed_dt": 0.032,
-        "use_CFL": False,
+        "use_CFL": True,
         "CFL": 1.0,
         #
         # Particle and Grid Initialization Hyperparameters
-        "particles_per_cell_axis": 2,
+        "particles_per_cell_axis": 1,
         "protected_region": 0,
         #
         # Time and Visualization Settings
         "use_visualization": True,
-        "visualize_every": 1,
+        "visualize_every": 10,
         "use_save_particles": False,
         "use_save_grid": True,
         "use_save_ckpt": True,
@@ -36,7 +36,7 @@ def define_config(exp_name="diffpfm"):
         "dpi_vor": 512 if False else 512 // 8,
         #
         # Backpropagation and Optimization Settings
-        "use_gradient_descent": True,
+        "use_gradient_descent": False,
         "N_iters": 30,
         "learning_rate": 5e-2,
         "use_intermediate_loss": True,

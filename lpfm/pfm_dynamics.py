@@ -62,8 +62,8 @@ class PfmDynamics:
 
         # * Initialize level set
         # AIR = Dirichlet, SOLID = Neumann
-        # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
-        self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
+        self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
+        # self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
 
         self.level_set = NeuralLevelSet2D(
             dim=self.dim,

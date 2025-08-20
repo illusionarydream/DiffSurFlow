@@ -38,6 +38,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Run the PFM simulation with specified configurations.")
     parser.add_argument("--exp_name", type=str, default="diffpfm", help="Name of the experiment for logging and saving results.")
     parser.add_argument("--use_trick", action="store_true", help="Use trick for the simulation.")
+    parser.add_argument("--file_path", type=str, default=None, help="Path to the file to load the simulation state from.")
     args = parser.parse_args()
     return args
 
@@ -49,6 +50,9 @@ def main():
 
     # Create necessary directories
     config = define_config(exp_name=args.exp_name, use_trick=args.use_trick)
+    # ? debug: add extension to config
+    config["file_path"] = args.file_path
+
     build_directory(config)
 
     # create simulation objects

@@ -310,7 +310,7 @@ class NeuralLevelSet2D:
         """
         for I in ti.grouped(self.mac_usolid.data[0]):
             if I[0] < 1 and self.boundary_types[0, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[0][I] = 0.2  # TODO: need to be changed
+                self.mac_usolid.data[0][I] = 0  # TODO: need to be changed
             elif I[0] > self.res[0] - 1 and self.boundary_types[0, 1] == level_set_utils.SOLID:
                 self.mac_usolid.data[0][I] = 0
             else:
@@ -381,7 +381,7 @@ class NeuralLevelSet2D:
         #     radius=self.radius,
         #     k=self.k,
         # )
-        self.init_plate_phi(self.plate_params)
+        # self.init_plate_phi(self.plate_params)
 
         # mac type init: phi -> mac_type
         self.init_mac_type()

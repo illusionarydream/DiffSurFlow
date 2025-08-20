@@ -36,7 +36,7 @@ class NeuralLevelSet2D:
         self.k = ti.field(dtype=real, shape=(1), needs_grad=needs_grad)
 
         # polar controller
-        self.polar_num = 2
+        self.polar_num = 1
         self.polar_centers = ti.field(dtype=real, shape=(2 * self.polar_num), needs_grad=needs_grad)
         self.polar_controllers = [Polar_Controller(DOFs=16, target_radius=0.08, needs_grad=needs_grad) for _ in range(self.polar_num)]
 
@@ -310,7 +310,7 @@ class NeuralLevelSet2D:
         """
         for I in ti.grouped(self.mac_usolid.data[0]):
             if I[0] < 1 and self.boundary_types[0, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[0][I] = 0.2  # TODO: need to be changed
+                self.mac_usolid.data[0][I] = 0  # TODO: need to be changed
             elif I[0] > self.res[0] - 1 and self.boundary_types[0, 1] == level_set_utils.SOLID:
                 self.mac_usolid.data[0][I] = 0
             else:
@@ -338,7 +338,7 @@ class NeuralLevelSet2D:
             self.polar_controllers[i].init_weights()
 
         # self.polar_centers.from_numpy(generate_positions(0.2, 1.0, 0.1, 0.9, 4, 4).astype(np.float32))
-        self.polar_centers.from_numpy(np.array([0.25, 0.3, 0.25, 0.7]).astype(np.float32))
+        self.polar_centers.from_numpy(np.array([0.25, 0.5]).astype(np.float32))
 
         # amplifier parameters
         self.amplifier_p1_p2_p3y.from_numpy(np.array([0.3, 0.1, 0.7, 0.1, 0.2]))
@@ -362,11 +362,11 @@ class NeuralLevelSet2D:
         self.init_constant_phi(1e12)
 
         # polar controller init: phi -> polar_controller
-        for i in ti.static(range(self.polar_num)):
-            self.polar_controllers[i].calculate_area()
-            self.polar_controllers[i].calculate_ratio()
-        print("Polar controller area: ", [self.polar_controllers[i].area[None] for i in range(self.polar_num)])
-        self.init_phi(self.polar_centers)
+        # for i in ti.static(range(self.polar_num)):
+        #     self.polar_controllers[i].calculate_area()
+        #     self.polar_controllers[i].calculate_ratio()
+        # print("Polar controller area: ", [self.polar_controllers[i].area[None] for i in range(self.polar_num)])
+        # self.init_phi(self.polar_centers)
 
         # amplifier init: phi -> amplifier
         # self.init_amplifier_phi(self.amplifier_p1_p2_p3y)
@@ -398,10 +398,10 @@ class NeuralLevelSet2D:
         self.init_mac_alpha.grad()
 
         # phi.grad -> radius.grad
-        self.init_phi.grad(self.polar_centers)
-        for i in ti.static(range(self.polar_num)):
-            self.polar_controllers[i].calculate_ratio.grad()
-            self.polar_controllers[i].calculate_area.grad()
+        # self.init_phi.grad(self.polar_centers)
+        # for i in ti.static(range(self.polar_num)):
+        #     self.polar_controllers[i].calculate_ratio.grad()
+        #     self.polar_controllers[i].calculate_area.grad()
 
         # self.init_amplifier_phi.grad(self.amplifier_p1_p2_p3y)
 

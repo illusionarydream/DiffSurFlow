@@ -35,12 +35,21 @@ class PfmGrid:
         self.mac_u = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
         self.mac_uprime = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
         self.mac_u_hat = MacField(dim, res, 3, float, float, needs_grad=needs_grad)  # u0-mn, u1-u^0, u2-e
+        self.mac_u_constant = MacField(dim, res, 1, float, float)
 
         # flow map storage
         self.mac_phi = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
         self.mac_psi = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
         self.mac_F = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
         self.mac_T = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
+
+        # ! Forward form (Lagrangian)
+        # ctr_shape = (steps_shape[0], res[0] * 2, res[1] * 2)
+        # self.ctr_phi = ti.Vector.field(dim, float, shape=ctr_shape, needs_grad=needs_grad)
+        # self.ctr_psi = ti.Vector.field(dim, float, shape=ctr_shape, needs_grad=needs_grad)
+        # self.ctr_F = ti.Matrix.field(dim, dim, float, shape=ctr_shape, needs_grad=needs_grad)
+        # self.ctr_T = ti.Matrix.field(dim, dim, float, shape=ctr_shape, needs_grad=needs_grad)
+        # self.mac_p2g_weight = MacField(dim, res, 3, float, float, needs_grad=needs_grad)
 
         # pressure storage: use for pressure projection gradient computation
         self.mac_p = MacField(dim, res, steps_shape[0], float, float)
@@ -51,7 +60,11 @@ class PfmGrid:
 
         # smoke color
         self.grid_c = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
+        self.grid_c_forward = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
+        self.grid_c_backward = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
+        self.grid_c_correction = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
         self.grid_c_goal = ti.Vector.field(3, float, (1, *res))
+        self.grid_c_auxiliary = ti.Vector.field(3, float, shape=res)
 
         # ckpt fields
         self.mac_uprime_ckpt = MacField(dim, res, steps_shape[1], float, float, needs_grad=needs_grad)

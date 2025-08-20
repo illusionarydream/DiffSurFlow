@@ -70,15 +70,15 @@ class PfmWind:
     def init_initial_velocity(self, ctr_X0):
         # * initial wind
         # leapfrog velocity initialization
-        init_func.leapfrog_vel_func(
-            self.grid_init_u,
-            ctr_X0,
-            control=self.vorticity_control,
-            control_num=self.vorticity_control.shape[0] // 4,
-        )
+        # init_func.leapfrog_vel_func(
+        #     self.grid_init_u,
+        #     ctr_X0,
+        #     control=self.vorticity_control,
+        #     control_num=self.vorticity_control.shape[0] // 4,
+        # )
 
         # constant velocity initialization
-        init_func.constant_vel_func(self.grid_init_u, ti.Vector([0.2, 0.0]))
+        # init_func.constant_vel_func(self.grid_init_u, ti.Vector([0.0, 0.0]))
 
         # * goal wind
         # randomly generate 4*vort_num vorticity control parameters
@@ -106,15 +106,17 @@ class PfmWind:
         #     vertical=self.mac_goal_u.data[1],
         #     t=0,
         # )
+        pass
 
     def init_initial_velocity_grad(self, ctr_X0):
         # leapfrog velocity initialization with gradient
-        init_func.leapfrog_vel_func.grad(
-            self.grid_init_u,
-            ctr_X0,
-            control=self.vorticity_control,
-            control_num=self.vorticity_control.shape[0] // 4,
-        )
+        # init_func.leapfrog_vel_func.grad(
+        #     self.grid_init_u,
+        #     ctr_X0,
+        #     control=self.vorticity_control,
+        #     control_num=self.vorticity_control.shape[0] // 4,
+        # )
+        pass
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
@@ -122,6 +124,16 @@ class PfmWind:
         # self.vorticity_control.from_numpy(ckpt["vorticity_control"])
         self.grid_init_u.from_numpy(ckpt["grid_init_u"])
         print("PfmWind control parameters loaded from", ckpt_path)
+
+    def load_ckpts_low_res(self, ckpt_path):
+        ckpt = np.load(ckpt_path)
+        filed_low_res = ckpt["grid_init_u"]
+        print("PfmWind low resolution control parameters loaded from", ckpt_path)
+
+        # ! interpolate to high resolution
+        field_high_res = init_func.resample_field(filed_low_res, self.grid_init_u.shape)
+        self.grid_init_u.from_numpy(field_high_res)
+        print("PfmWind control parameters resampled to high resolution")
 
     def save_ckpts(self, ckpt_path):
         ckpt = {
