@@ -101,6 +101,12 @@ def center_coords_func3D(pf: ti.template(), dx: float):
         pf[i, j, k] = ti.Vector([i + 0.5, j + 0.5, k + 0.5]) * dx
 
 
+@ti.kernel
+def center_coords_func3D_with_time(pf: ti.template(), dx: float, t: int):
+    for i, j, k in ti.ndrange(pf.shape[1], pf.shape[2], pf.shape[3]):
+        pf[t, i, j, k] = ti.Vector([i + 0.5, j + 0.5, k + 0.5]) * dx
+
+
 # Initial mac grid coordinates
 @ti.kernel
 def mac_coords_func2D(pf_x: ti.template(), pf_y: ti.template(), dx: float):
@@ -111,6 +117,14 @@ def mac_coords_func2D(pf_x: ti.template(), pf_y: ti.template(), dx: float):
 
 
 @ti.kernel
+def mac_coords_func2D_with_time(pf_x: ti.template(), pf_y: ti.template(), dx: float, t: int):
+    for i, j in ti.ndrange(pf_x.shape[1], pf_x.shape[2]):
+        pf_x[t, i, j] = ti.Vector([i, j + 0.5]) * dx
+    for i, j in ti.ndrange(pf_y.shape[1], pf_y.shape[2]):
+        pf_y[t, i, j] = ti.Vector([i + 0.5, j]) * dx
+
+
+@ti.kernel
 def mac_coords_func3D(pf_x: ti.template(), pf_y: ti.template(), pf_z: ti.template(), dx: float):
     for i, j, k in pf_x:
         pf_x[i, j, k] = ti.Vector([i, j + 0.5, k + 0.5]) * dx
@@ -118,14 +132,6 @@ def mac_coords_func3D(pf_x: ti.template(), pf_y: ti.template(), pf_z: ti.templat
         pf_y[i, j, k] = ti.Vector([i + 0.5, j, k + 0.5]) * dx
     for i, j, k in pf_z:
         pf_z[i, j, k] = ti.Vector([i + 0.5, j + 0.5, k]) * dx
-
-
-@ti.kernel
-def mac_coords_func2D_with_time(pf_x: ti.template(), pf_y: ti.template(), dx: float, t: int):
-    for i, j in ti.ndrange(pf_x.shape[1], pf_x.shape[2]):
-        pf_x[t, i, j] = ti.Vector([i, j + 0.5]) * dx
-    for i, j in ti.ndrange(pf_y.shape[1], pf_y.shape[2]):
-        pf_y[t, i, j] = ti.Vector([i + 0.5, j]) * dx
 
 
 @ti.kernel
@@ -396,6 +402,26 @@ def reset_mac_identity2D_with_time(horizontal: ti.template(), vertical: ti.templ
         horizontal[time_step, i, j] = ti.Vector([1.0, 0.0])
     for i, j in ti.ndrange(vertical.shape[1], vertical.shape[2]):
         vertical[time_step, i, j] = ti.Vector([0.0, 1.0])
+
+
+@ti.kernel
+def reset_mac_identity3D(horizontal: ti.template(), vertical: ti.template(), depth: ti.template()):
+    for i, j, k in horizontal:
+        horizontal[i, j, k] = ti.Vector([1.0, 0.0, 0.0])
+    for i, j, k in vertical:
+        vertical[i, j, k] = ti.Vector([0.0, 1.0, 0.0])
+    for i, j, k in depth:
+        depth[i, j, k] = ti.Vector([0.0, 0.0, 1.0])
+
+
+@ti.kernel
+def reset_mac_identity3D_with_time(horizontal: ti.template(), vertical: ti.template(), depth: ti.template(), time_step: int):
+    for i, j, k in ti.ndrange(horizontal.shape[1], horizontal.shape[2], horizontal.shape[3]):
+        horizontal[time_step, i, j, k] = ti.Vector([1.0, 0.0, 0.0])
+    for i, j, k in ti.ndrange(vertical.shape[1], vertical.shape[2], vertical.shape[3]):
+        vertical[time_step, i, j, k] = ti.Vector([0.0, 1.0, 0.0])
+    for i, j, k in ti.ndrange(depth.shape[1], depth.shape[2], depth.shape[3]):
+        depth[time_step, i, j, k] = ti.Vector([0.0, 0.0, 1.0])
 
 
 @ti.kernel

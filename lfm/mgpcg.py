@@ -41,36 +41,36 @@ class MGPCG:
         self.real = real
 
         # * setup sparse simulation data arrays
-        self.r = [ti.field(dtype=self.real) for _ in range(self.n_mg_levels)]  # residual
-        self.z = [ti.field(dtype=self.real) for _ in range(self.n_mg_levels)]  # M^-1 self.r
-        self.x = ti.field(dtype=self.real)  # solution
-        self.p = ti.field(dtype=self.real)  # conjugate gradient
-        self.Ap = ti.field(dtype=self.real)  # matrix-vector product
-        self.alpha = ti.field(dtype=self.real)  # step size
-        self.beta = ti.field(dtype=self.real)  # step size
-        self.sum = ti.field(dtype=self.real)  # storage for reductions
-        self.r_mean = ti.field(dtype=self.real)  # storage for avg of r
-        self.num_entries = math.prod(self.N)
+        # self.r = [ti.field(dtype=self.real) for _ in range(self.n_mg_levels)]  # residual
+        # self.z = [ti.field(dtype=self.real) for _ in range(self.n_mg_levels)]  # M^-1 self.r
+        # self.x = ti.field(dtype=self.real)  # solution
+        # self.p = ti.field(dtype=self.real)  # conjugate gradient
+        # self.Ap = ti.field(dtype=self.real)  # matrix-vector product
+        # self.alpha = ti.field(dtype=self.real)  # step size
+        # self.beta = ti.field(dtype=self.real)  # step size
+        # self.sum = ti.field(dtype=self.real)  # storage for reductions
+        # self.r_mean = ti.field(dtype=self.real)  # storage for avg of r
+        # self.num_entries = math.prod(self.N)
 
-        indices = ti.ijk if self.dim == 3 else ti.ij
-        self.grid = ti.root.pointer(indices, [n // 4 for n in self.N]).dense(indices, 4).place(self.x, self.p, self.Ap)
+        # indices = ti.ijk if self.dim == 3 else ti.ij
+        # self.grid = ti.root.pointer(indices, [n // 4 for n in self.N]).dense(indices, 4).place(self.x, self.p, self.Ap)
 
-        for l in range(self.n_mg_levels):
-            self.grid = ti.root.pointer(indices, [n // (4 * 2**l) for n in self.N]).dense(indices, 4).place(self.r[l], self.z[l])
+        # for l in range(self.n_mg_levels):
+        #     self.grid = ti.root.pointer(indices, [n // (4 * 2**l) for n in self.N]).dense(indices, 4).place(self.r[l], self.z[l])
 
-        ti.root.place(self.alpha, self.beta, self.sum, self.r_mean)
+        # ti.root.place(self.alpha, self.beta, self.sum, self.r_mean)
 
         # * setup dense simulation data arrays
-        # self.r = [ti.field(dtype=self.real, shape=[n // 2**l for n in self.N]) for l in range(self.n_mg_levels)]  # residual
-        # self.z = [ti.field(dtype=self.real, shape=[n // 2**l for n in self.N]) for l in range(self.n_mg_levels)]  # M^-1 self.r
-        # self.x = ti.field(dtype=self.real, shape=self.N)  # solution
-        # self.p = ti.field(dtype=self.real, shape=self.N)  # conjugate gradient
-        # self.Ap = ti.field(dtype=self.real, shape=self.N)
-        # self.alpha = ti.field(dtype=self.real, shape=())
-        # self.beta = ti.field(dtype=self.real, shape=())
-        # self.sum = ti.field(dtype=self.real, shape=())
-        # self.r_mean = ti.field(dtype=self.real, shape=())
-        # self.num_entries = math.prod(self.N)
+        self.r = [ti.field(dtype=self.real, shape=[n // 2**l for n in self.N]) for l in range(self.n_mg_levels)]  # residual
+        self.z = [ti.field(dtype=self.real, shape=[n // 2**l for n in self.N]) for l in range(self.n_mg_levels)]  # M^-1 self.r
+        self.x = ti.field(dtype=self.real, shape=self.N)  # solution
+        self.p = ti.field(dtype=self.real, shape=self.N)  # conjugate gradient
+        self.Ap = ti.field(dtype=self.real, shape=self.N)
+        self.alpha = ti.field(dtype=self.real, shape=())
+        self.beta = ti.field(dtype=self.real, shape=())
+        self.sum = ti.field(dtype=self.real, shape=())
+        self.r_mean = ti.field(dtype=self.real, shape=())
+        self.num_entries = math.prod(self.N)
 
         # field will be updated online automatically
         self.boundary_types = boundary_types
@@ -930,7 +930,7 @@ class MGPCG_3(MGPCG):
         )
 
 
-class MGPCG_3_grad(MGPCG):
+class MGPCG_3_adjoint(MGPCG):
 
     def __init__(self, boundary_types, mac_types, mac_alpha, cell_types, mac_usolid, N, base_level=3, real=float):
         super().__init__(
@@ -1073,7 +1073,7 @@ class MGPCG_3_grad(MGPCG):
         self.solve(max_iters=400, verbose=verbose, tol=1.0e-12)
         self.get_result(self.y)
 
-    def Poisson_grad(self, mac_uprime, mac_u, pressure, t, use_update_alpha=True, verbose=False):
+    def Poisson_adjoint(self, mac_uprime, mac_u, pressure, t, use_update_alpha=True, verbose=False):
         """
         u_prime.grad -> u.grad
         u_prime.grad -> u_alpha.grad

@@ -525,12 +525,13 @@ class NeuralLevelSet3D:
 
         self.reset()
 
-    # * Reset
-    def reset(self):
-        # Controll
+        # * Controll
+        # Sphere parameters
         self.center = ti.field(dtype=self.real, shape=(3))
         self.radius = ti.field(dtype=self.real, shape=(1), needs_grad=self.needs_grad)
 
+    # * Reset
+    def reset(self):
         # Geometry related fields
         self.phi = ti.field(
             dtype=self.real,
@@ -575,6 +576,11 @@ class NeuralLevelSet3D:
 
     # * Initialization
     @ti.kernel
+    def init_constant_phi(self, value: ti.template()):
+        for I in ti.grouped(self.phi):
+            self.phi[I] = value
+
+    @ti.kernel
     def init_phi(self, center: ti.template(), radius: ti.template()):
         for I in ti.grouped(self.phi):
             dr = ti.Vector(
@@ -584,7 +590,7 @@ class NeuralLevelSet3D:
                     I[2] * self.dx - center[2],
                 ]
             )
-            self.phi[I] = dr.norm() - radius[0]
+            self.phi[I] = ti.min(self.phi[I], dr.norm() - radius[0])
 
     @ti.kernel
     def init_mac_type(self):
@@ -819,32 +825,32 @@ class NeuralLevelSet3D:
                 self.mac_alpha[l].data[2][I] = 0.25 * (alpha00 + alpha01 + alpha10 + alpha11)
 
     @ti.kernel
-    def init_mac_usolid(self, ux_bc: ti.template(), uy_bc: ti.template(), uz_bc: ti.template()):
+    def init_mac_usolid(self):
         """
         mac_usolid denotes the velocity of the solid boundary.
         mac_usolid = 0
         """
         for I in ti.grouped(self.mac_usolid.data[0]):
             if I[0] < 1 and self.boundary_types[0, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[0][I] = ux_bc[0, I[1], I[2]]
+                self.mac_usolid.data[0][I] = 0.2  # TODO: need to be changed
             elif I[0] > self.res[0] - 1 and self.boundary_types[0, 1] == level_set_utils.SOLID:
-                self.mac_usolid.data[0][I] = ux_bc[1, I[1], I[2]]
+                self.mac_usolid.data[0][I] = 0
             else:
                 self.mac_usolid.data[0][I] = 0
 
         for I in ti.grouped(self.mac_usolid.data[1]):
             if I[1] < 1 and self.boundary_types[1, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[1][I] = uy_bc[I[0], 0, I[2]]
+                self.mac_usolid.data[1][I] = 0
             elif I[1] > self.res[1] - 1 and self.boundary_types[1, 1] == level_set_utils.SOLID:
-                self.mac_usolid.data[1][I] = uy_bc[I[0], 1, I[2]]
+                self.mac_usolid.data[1][I] = 0
             else:
                 self.mac_usolid.data[1][I] = 0
 
         for I in ti.grouped(self.mac_usolid.data[2]):
             if I[2] < 1 and self.boundary_types[2, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[2][I] = uz_bc[I[0], I[1], 0]
+                self.mac_usolid.data[2][I] = 0
             elif I[2] > self.res[2] - 1 and self.boundary_types[2, 1] == level_set_utils.SOLID:
-                self.mac_usolid.data[2][I] = uz_bc[I[0], I[1], 1]
+                self.mac_usolid.data[2][I] = 0
             else:
                 self.mac_usolid.data[2][I] = 0
 
@@ -852,12 +858,13 @@ class NeuralLevelSet3D:
     ############################
 
     def init_control_params(self):
-        self.radius.from_numpy(np.array([0.25]).astype(np.float32))
-        self.center.from_numpy(np.array([0.5, 0.5, 0.5]).astype(np.float32))
+        self.radius.from_numpy(np.array([0.2]).astype(np.float32))
+        self.center.from_numpy(np.array([0.25, 0.5, 0.5]).astype(np.float32))
 
     # * Main function
-    def init_levelset(self, mac_bc):
+    def init_levelset(self):
         # phi init
+        self.init_constant_phi(1e12)
         self.init_phi(
             center=self.center,
             radius=self.radius,
@@ -873,9 +880,9 @@ class NeuralLevelSet3D:
         self.init_cell_type()
 
         # mac_usolid init
-        self.init_mac_usolid(mac_bc.data[0], mac_bc.data[1], mac_bc.data[2])
+        self.init_mac_usolid()
 
-    def init_levelset__grad(self):
+    def init_levelset_grad(self):
         # mac_alpha.grad -> phi.grad
         self.init_mac_alpha.grad()
 

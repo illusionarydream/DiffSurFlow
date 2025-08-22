@@ -1,6 +1,7 @@
 import taichi as ti
 import numpy as np
 
+from taichi_utils import *
 from mac_field import MacField
 
 
@@ -20,9 +21,10 @@ class PfmGrid:
 
         print("PfmGrid:", self.dim, self.res, self.steps_shape, self.mac_res, self.dx)
 
-        vecr = ti.math.vec2
-        matr = ti.math.mat2
-        if self.dim == 3:
+        if self.dim == 2:
+            vecr = ti.math.vec2
+            matr = ti.math.mat2
+        elif self.dim == 3:
             vecr = ti.math.vec3
             matr = ti.math.mat3
 
@@ -43,20 +45,16 @@ class PfmGrid:
         self.mac_F = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
         self.mac_T = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
 
-        # ! Forward form (Lagrangian)
-        # ctr_shape = (steps_shape[0], res[0] * 2, res[1] * 2)
-        # self.ctr_phi = ti.Vector.field(dim, float, shape=ctr_shape, needs_grad=needs_grad)
-        # self.ctr_psi = ti.Vector.field(dim, float, shape=ctr_shape, needs_grad=needs_grad)
-        # self.ctr_F = ti.Matrix.field(dim, dim, float, shape=ctr_shape, needs_grad=needs_grad)
-        # self.ctr_T = ti.Matrix.field(dim, dim, float, shape=ctr_shape, needs_grad=needs_grad)
-        # self.mac_p2g_weight = MacField(dim, res, 3, float, float, needs_grad=needs_grad)
-
         # pressure storage: use for pressure projection gradient computation
         self.mac_p = MacField(dim, res, steps_shape[0], float, float)
 
         # auxiliary fields
         self.grid_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=needs_grad)
-        self.grid_w = ti.field(float, shape=self.res, needs_grad=needs_grad)  # vorticity for visualization, 1d scalar
+        self.grid_w = (
+            ti.field(float, shape=self.res, needs_grad=needs_grad)  # 2D -> scalar
+            if self.dim == 2
+            else ti.Vector.field(self.dim, float, shape=self.res, needs_grad=needs_grad)  # 3D -> vector
+        )
 
         # smoke color
         self.grid_c = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)

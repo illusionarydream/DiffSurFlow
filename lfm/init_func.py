@@ -167,6 +167,32 @@ def leveque_sphere_level_set_func(x: ti.template(), phi: ti.template(), grad_phi
         grad_phi[I] = r.normalized()
 
 
+@ti.kernel
+def add_vortex_ring(
+    vf: ti.template(),
+    pf: ti.template(),
+    w: float,
+    rad: float,
+    delta: float,
+    c: ti.types.vector(3, float),
+    unit_x: ti.types.vector(3, float),
+    unit_y: ti.types.vector(3, float),
+    num_samples: int,
+):
+    curve_length = (2 * ti.math.pi * rad) / num_samples  # each sample point controls part of the curve
+    for i, j, k in vf:
+        for l in range(num_samples):
+            theta = l / num_samples * 2 * (ti.math.pi)
+            p_sampled = rad * (ti.cos(theta) * unit_x + ti.sin(theta) * unit_y) + c  # position of the sample point
+            p_diff = pf[i, j, k] - p_sampled
+            r = p_diff.norm()
+            w_vector = w * (-ti.sin(theta) * unit_x + ti.cos(theta) * unit_y)
+            vf[i, j, k] += curve_length * (-1 / (4 * ti.math.pi * r**3) * (1 - ti.exp(-((r / delta) ** 3)))) * p_diff.cross(w_vector)
+
+
+# Level set initialization functions
+
+
 @ti.func
 def distance_of_aabb(x, x0, x1):
     phi = ti.cast(0, float)

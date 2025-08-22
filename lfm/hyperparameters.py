@@ -1,22 +1,22 @@
 import os
 
 
-def define_config(exp_name="diffpfm", use_trick=False):
+def define_config(exp_name="diffpfm"):
 
     config = {
         # Basic Settings
         "exp_name": exp_name,
         #
         # Simulation Hyperparameters
-        "dim": 2,
-        "res": [512, 512],
-        "total_steps": 201,
+        "dim": 3,
+        "res": [64, 64, 64],
+        "total_steps": 51,
         "reinit_every": 10,
         "forward_verbose": False,
         #
         # Time Step and CFL Settings
         "fixed_dt": 0.012,
-        "use_CFL": False,
+        "use_CFL": True,
         "CFL": 1.0,
         #
         # Time and Visualization Settings
@@ -30,10 +30,9 @@ def define_config(exp_name="diffpfm", use_trick=False):
         #
         # Backpropagation and Optimization Settings
         "use_gradient_descent": True,
-        "N_iters": 60,
+        "N_iters": 10,
         "learning_rate": 5e-3,
-        "use_trick": use_trick,
-        "use_intermediate_loss": True,
+        "use_intermediate_loss": False,
         "intermediate_loss_start": 60,
         "intermediate_loss_every": 1,  # select a irregular interval
         "use_visualize_loss": True,

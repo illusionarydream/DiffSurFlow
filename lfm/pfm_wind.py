@@ -23,22 +23,6 @@ class PfmWind:
         self.grid_goal_u = ti.Vector.field(self.dim, float, shape=self.res)
         self.mac_goal_u = MacField(self.dim, self.res, 1, float, float)
 
-    # * gradient
-    def clear_grad(self):
-        # field
-        self.grid_init_u.grad.fill(0.0)
-
-        # controller
-        self.vorticity_control.grad.fill(0.0)
-
-    def get_shape(self):
-        return [self.grid_init_u.shape]
-        # return [self.vorticity_control.shape]
-
-    def get_parameter(self):
-        return [self.grid_init_u]
-        # return [self.vorticity_control]
-
     # * initialization
     def init_control_params(self):
         # fmt: off
@@ -77,35 +61,38 @@ class PfmWind:
         #     control_num=self.vorticity_control.shape[0] // 4,
         # )
 
+        # 2D leapfrog velocity initialization
+        # radius = 0.21
+        # x_gap = 0.625 * radius
+        # x_start = 0.16
+        # delta = 0.08 * radius
+        # w = radius * 0.1
+        # init_func.add_vortex_ring(
+        #     vf=self.grid_init_u,
+        #     pf=ctr_X0,
+        #     w=w,
+        #     rad=radius,
+        #     delta=delta,
+        #     c=ti.Vector([x_start, 0.5, 0.5]),
+        #     unit_x=ti.Vector([0.0, 0.0, -1.0]),
+        #     unit_y=ti.Vector([0.0, 1, 0.0]),
+        #     num_samples=1000,
+        # )
+        # init_func.add_vortex_ring(
+        #     vf=self.grid_init_u,
+        #     pf=ctr_X0,
+        #     w=w,
+        #     rad=radius,
+        #     delta=delta,
+        #     c=ti.Vector([x_start + x_gap, 0.5, 0.5]),
+        #     unit_x=ti.Vector([0.0, 0.0, -1.0]),
+        #     unit_y=ti.Vector([0.0, 1, 0.0]),
+        #     num_samples=1000,
+        # )
+
         # constant velocity initialization
-        # init_func.constant_vel_func(self.grid_init_u, ti.Vector([0.0, 0.0]))
+        init_func.constant_vel_func(self.grid_init_u, ti.Vector([0.2, 0.0, 0.0]))
 
-        # * goal wind
-        # randomly generate 4*vort_num vorticity control parameters
-        # each one is [x(0~1), y(0~1), strength(-1~1), decay(-3.0~-4.6)]
-        # np.random.seed(42)
-        # vort_num = 16
-        # vort_control = ti.field(float, shape=(4 * vort_num))
-        # for i in range(vort_num):
-        #     vort_control[4 * i] = np.random.uniform(0.0, 1.0)  # x
-        #     vort_control[4 * i + 1] = np.random.uniform(0.0, 1.0)  # y
-        #     vort_control[4 * i + 2] = np.random.uniform(-1.0, 1.0)  # strength
-        #     vort_control[4 * i + 3] = np.random.uniform(-2.0, -4.0)  # decay
-
-        # init_func.leapfrog_vel_func(
-        #     self.grid_goal_u,
-        #     ctr_X0,
-        #     control=vort_control,
-        #     control_num=vort_num,
-        # )
-
-        # grid_goal_u -> mac_goal_u
-        # split_central_vector2D_with_time(
-        #     central=self.grid_goal_u,
-        #     horizontal=self.mac_goal_u.data[0],
-        #     vertical=self.mac_goal_u.data[1],
-        #     t=0,
-        # )
         pass
 
     def init_initial_velocity_grad(self, ctr_X0):
@@ -117,6 +104,22 @@ class PfmWind:
         #     control_num=self.vorticity_control.shape[0] // 4,
         # )
         pass
+
+    # * gradient
+    def clear_grad(self):
+        # field
+        self.grid_init_u.grad.fill(0.0)
+
+        # controller
+        self.vorticity_control.grad.fill(0.0)
+
+    def get_shape(self):
+        return [self.grid_init_u.shape]
+        # return [self.vorticity_control.shape]
+
+    def get_parameter(self):
+        return [self.grid_init_u]
+        # return [self.vorticity_control]
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):

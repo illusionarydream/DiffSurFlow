@@ -51,8 +51,8 @@ class Simulator:
         self.loss_list = []
         self.loss_func = LossFunc(dim=self.dim)
         self.optimizer = TorchAdamOptimizer(
-            # params_list=self.pfm_dyn.level_set.get_parameter(),
-            params_list=self.pfm_dyn.pfm_wind.get_parameter(),
+            params_list=self.pfm_dyn.level_set.get_parameter(),
+            # params_list=self.pfm_dyn.pfm_wind.get_parameter(),
             lr=self.learning_rate,
             betas=(0.9, 0.999),
             warmup_steps=self.N_iters * 0.1,
@@ -84,11 +84,6 @@ class Simulator:
         self.pfm_dyn.level_set.init_control_params()
 
         # * set goal smoke color
-        init_func.load_smoke_from_image(
-            self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            img_path="dataset/blobby_tgt.png",
-        )
-        copy2D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c_goal, 0)
 
         print("[LOAD] Done\n")
 
@@ -99,41 +94,6 @@ class Simulator:
         self.pfm_dyn.level_set.init_levelset()
 
         # * Initialize the smoke color
-        init_func.load_smoke_from_image(
-            self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            img_path="dataset/blobby_src.png",
-        )
-        copy2D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c, 0)
-        # init_func.sphere_func_with_time(
-        #     qf=self.pfm_dyn.pfm_grid.grid_c,
-        #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
-        #     col=ti.Vector([1.0, 1.0, 1.0]),
-        #     center=ti.Vector([0.5, 0.5]),
-        #     radius=0.15,
-        #     time_step=0,
-        # )
-        # init_func.square_func_with_time(
-        #     qf=self.pfm_dyn.pfm_grid.grid_c,
-        #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
-        #     col=ti.Vector([0.5, 0.0, 0.0]),
-        #     center=ti.Vector([2.0, 0.25]),
-        #     size=ti.Vector([4.0, 0.5]),
-        #     time_step=0,
-        # )  # 4*1
-        # init_func.square_func_with_time(
-        #     qf=self.pfm_dyn.pfm_grid.grid_c,
-        #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
-        #     col=ti.Vector([0.0, 0.5, 0.0]),
-        #     center=ti.Vector([2.0, 0.75]),
-        #     size=ti.Vector([4.0, 0.5]),
-        #     time_step=0,
-        # )
-        self.pfm_dyn.apply_smoke_boundary2D(
-            self.pfm_dyn.pfm_grid.grid_c,
-            self.pfm_dyn.level_set.cell_type[0],
-            value=ti.Vector([0.25, 0.25, 0.0]),
-            tU=0,
-        )
 
         # * Initialize the velocity
         # init grid_init_u
@@ -141,16 +101,15 @@ class Simulator:
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
         # grid_init_u -> mac_u 0(0)
-        split_central_vector2D_with_time(
-            central=self.pfm_dyn.pfm_wind.grid_init_u,
-            horizontal=self.pfm_dyn.pfm_grid.mac_u.data[0],
-            vertical=self.pfm_dyn.pfm_grid.mac_u.data[1],
+        split_central_vector3D_with_time(
+            self.pfm_dyn.pfm_wind.grid_init_u,
+            *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
 
         # Poisson solver to get mac_uprime 0(0)
-        copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_uprime.data[0], 0, 0)
-        copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_uprime.data[1], 0, 0)
+        for d in range(self.dim):
+            copy3D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
         self.pfm_dyn.solver.Poisson(
             mac_u=self.pfm_dyn.pfm_grid.mac_uprime,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
@@ -175,14 +134,13 @@ class Simulator:
         self.pfm_dyn.pfm_wind.init_initial_velocity(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
-        split_central_vector2D_with_time(
-            central=self.pfm_dyn.pfm_wind.grid_init_u,
-            horizontal=self.pfm_dyn.pfm_grid.mac_u.data[0],
-            vertical=self.pfm_dyn.pfm_grid.mac_u.data[1],
+        split_central_vector3D_with_time(
+            self.pfm_dyn.pfm_wind.grid_init_u,
+            *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
-        copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[0], self.pfm_dyn.pfm_grid.mac_uprime.data[0], 0, 0)
-        copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[1], self.pfm_dyn.pfm_grid.mac_uprime.data[1], 0, 0)
+        for d in range(self.dim):
+            copy3D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
         self.pfm_dyn.solver.Poisson(
             mac_u=self.pfm_dyn.pfm_grid.mac_uprime,
             pressure=self.pfm_dyn.pfm_grid.mac_p,
@@ -204,21 +162,20 @@ class Simulator:
 
         # ? case1: wind optimization
         # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
-        split_central_vector2D_with_time.grad(
-            central=self.pfm_dyn.pfm_wind.grid_init_u,
-            horizontal=self.pfm_dyn.pfm_grid.mac_u.data[0],
-            vertical=self.pfm_dyn.pfm_grid.mac_u.data[1],
-            t=0,
-        )
+        # split_central_vector3D_with_time.grad(
+        #     self.pfm_dyn.pfm_wind.grid_init_u,
+        #     *self.pfm_dyn.pfm_grid.mac_u.data,
+        #     t=0,
+        # )
 
         # grid_init_u.grad 0(0) -> controller.grad
-        self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
-            ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
-        )
+        # self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
+        #     ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
+        # )
 
         # ? case2: karman vortex street optimization
         # mac_alpha.grad -> controller.grad
-        # self.pfm_dyn.level_set.init_levelset_grad()
+        self.pfm_dyn.level_set.init_levelset_grad()
 
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
@@ -229,17 +186,18 @@ class Simulator:
 
     def visualize_forward(self, frame_idx: int, inner_idx: int):
         # * output the energy of the frame
-        get_central_vector2D_with_time(
-            horizontal=self.pfm_dyn.pfm_grid.mac_uprime.data[0],
-            vertical=self.pfm_dyn.pfm_grid.mac_uprime.data[1],
-            central=self.pfm_dyn.pfm_grid.grid_u,
+        get_central_vector3D_with_time(
+            *self.pfm_dyn.pfm_grid.mac_uprime.data,
+            self.pfm_dyn.pfm_grid.grid_u,
             t=inner_idx,
         )
 
         # compute the energy of the frame
         u_np = self.pfm_dyn.pfm_grid.mac_uprime.to_numpy(inner_idx)
-        energy = np.sum(u_np[0] ** 2) / ((self.res[0] + 1) * self.pfm_dyn.res[1]) + np.sum(u_np[1] ** 2) / (
-            self.pfm_dyn.res[0] * (self.pfm_dyn.res[1] + 1)
+        energy = (
+            np.sum(u_np[0] ** 2) / ((self.pfm_dyn.res[0] + 1) * self.pfm_dyn.res[1] * self.pfm_dyn.res[2])
+            + np.sum(u_np[1] ** 2) / (self.pfm_dyn.res[0] * (self.pfm_dyn.res[1] + 1) * self.pfm_dyn.res[2])
+            + np.sum(u_np[2] ** 2) / (self.pfm_dyn.res[0] * self.pfm_dyn.res[1] * (self.pfm_dyn.res[2] + 1))
         )
         self.frame_energy[frame_idx] = energy
         np.save(f"{self.energydir}/energy.npy", self.frame_energy)
@@ -248,7 +206,7 @@ class Simulator:
         # * output the grid velocity, vorticity and pressure
         if self.use_save_grid:
             # grid vorticity and grid velocity
-            curl2D(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
+            curl3D(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
             write_grid_vtk(
                 self.pfm_dyn.pfm_grid.res,
                 self.pfm_dyn.pfm_grid.dx,
@@ -293,12 +251,12 @@ class Simulator:
 
             if self.use_gradient_descent:
                 # save control parameters
-                self.pfm_dyn.pfm_wind.save_ckpts(
-                    os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
-                )
-                # self.pfm_dyn.level_set.save_ckpts(
+                # self.pfm_dyn.pfm_wind.save_ckpts(
                 #     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
                 # )
+                self.pfm_dyn.level_set.save_ckpts(
+                    os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
+                )
             else:
                 # save grid_u
                 np.save(
@@ -482,6 +440,7 @@ class Simulator:
             # ! Uniform mode
             if inner_steps == self.reinit_every:
                 self.pfm_dyn.march_flowmap_grad(dt=dt, N=self.reinit_every)
+
             # n-1 ~ 0 steps, total n steps; the first two steps are special
             for inner_idx in range(inner_steps - 1, -1, -1):
                 self.pfm_dyn.advection_grad(dt=dt, tU=inner_idx)
@@ -516,45 +475,47 @@ class Simulator:
             print(f"[Forward] Episode {episode_idx} took {end_time - start_time:.2f} seconds.\n")
 
         # * compute loss
-        self.compute_loss(verbose=True)
+        if self.use_gradient_descent:
+            self.compute_loss(verbose=True)
 
     def clear_grad(self):
         # clear the global gradient of dynamics
         self.pfm_dyn.clear_global_grad()
 
     def compute_loss(self, verbose=False):
-        self.loss_func.compute_smokeAB_MSE2D(
-            smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-            smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
-            A_step=self.episodes_num - 1,
-            B_step=0,
-        )
+        # self.loss_func.compute_smokeAB_MSE2D(
+        #     smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
+        #     smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
+        #     A_step=self.episodes_num - 1,
+        #     B_step=0,
+        # )
         # self.loss_func.compute_smoke_MSE2D(
         #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
         #     time_step=self.episodes_num - 1,
         # )
         # self.loss_func.compute_U_MSE2D(
-        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-        #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-        #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
-        #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+        #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+        #     *self.pfm_dyn.level_set.mac_alpha[0].data
         #     time_step=self.episodes_num - 1,
         # )
         # self.loss_func.compute_UV_MSE2D(
-        #     ux=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-        #     uy=self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-        #     vx=self.pfm_dyn.pfm_wind.mac_goal_u.data[0],
-        #     vy=self.pfm_dyn.pfm_wind.mac_goal_u.data[1],
+        #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data
+        #     *self.pfm_dyn.pfm_wind.mac_goal_u.data,
         #     u_step=self.episodes_num - 1,
         #     v_step=0,
         # )
+        self.loss_func.compute_U_MSE3D(
+            *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+            *self.pfm_dyn.level_set.mac_alpha[0].data,
+            time_step=self.episodes_num - 1,
+        )
 
         # * Calculated in intermediate steps
 
         # compute the final loss
         self.loss_func.compute_loss(
-            param_list=self.pfm_dyn.pfm_wind.get_parameter(),
-            # param_list=self.pfm_dyn.level_set.get_parameter(),
+            # param_list=self.pfm_dyn.pfm_wind.get_parameter(),
+            param_list=self.pfm_dyn.level_set.get_parameter(),
             verbose=verbose,
             save_path=self.lossdir,
         )  # TODO: Need to be set each time

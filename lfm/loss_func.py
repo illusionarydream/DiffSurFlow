@@ -67,7 +67,7 @@ class LossFunc:
         for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
             # self.U_sum[None] += (ux[time_step, i, j] ** 2 + uy[time_step, i, j] ** 2) * self.k_vel
             # if i >= ux.shape[1] // 2:
-            self.U_sum[None] += ((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2 * self.k_vel
+            self.U_sum[None] += (((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2) * self.k_vel
         # if i >= ux.shape[1] - 10:  # only compute the loss on the right edge
         #     self.U_sum[None] += ((ux[time_step, i, j] - 0.2 * 3) * ux_alpha[i, j]) ** 2 * self.k_vel
 
@@ -106,7 +106,7 @@ class LossFunc:
     ):
         # velocity
         for i, j, k in ti.ndrange(ux.shape[1], ux.shape[2], ux.shape[3]):
-            self.U_sum[None] += ((ux[time_step, i, j, k] - 0.2) * ux_alpha[i, j, k]) ** 2 * self.k_vel
+            self.U_sum[None] += -(((ux[time_step, i, j, k] - 0.2) * ux_alpha[i, j, k]) ** 2) * self.k_vel
 
     @ti.kernel
     def compute_UV_MSE2D(

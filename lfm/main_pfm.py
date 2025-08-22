@@ -16,10 +16,6 @@ ti.init(
 )
 
 
-# ? debug
-print_gpu_memory("taichi init")
-
-
 def build_directory(config):
     # Create necessary directories
     os.makedirs(config["logsdir"], exist_ok=True)
@@ -49,8 +45,9 @@ def main():
     args = parse_args()
 
     # Create necessary directories
-    config = define_config(exp_name=args.exp_name, use_trick=args.use_trick)
-    # ? debug: add extension to config
+    config = define_config(exp_name=args.exp_name)
+    # * Add extension to config
+    config["use_trick"] = args.use_trick
     config["file_path"] = args.file_path
 
     build_directory(config)
