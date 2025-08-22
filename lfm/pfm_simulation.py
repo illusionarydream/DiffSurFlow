@@ -79,10 +79,6 @@ class Simulator:
         print("[LOAD] Loading the initial state")
         # * set initial velocity controller
         self.pfm_dyn.pfm_wind.init_control_params()
-        # if self.file_path == "dataset/G.png":
-        #     self.pfm_dyn.pfm_wind.load_ckpts_low_res("logs/difflfm_G_test64/checkpoints/ckpt_49.npz")
-        # elif self.file_path == "dataset/X.png":
-        #     self.pfm_dyn.pfm_wind.load_ckpts_low_res("logs/difflfm_X_test64/checkpoints/ckpt_49.npz")
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
@@ -90,7 +86,7 @@ class Simulator:
         # * set goal smoke color
         init_func.load_smoke_from_image(
             self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            self.file_path,
+            img_path="dataset/blobby_tgt.png",
         )
         copy2D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c_goal, 0)
 
@@ -103,14 +99,19 @@ class Simulator:
         self.pfm_dyn.level_set.init_levelset()
 
         # * Initialize the smoke color
-        init_func.sphere_func_with_time(
-            qf=self.pfm_dyn.pfm_grid.grid_c,
-            pf=self.pfm_dyn.pfm_grid.ctr_X0,
-            col=ti.Vector([1.0, 1.0, 1.0]),
-            center=ti.Vector([0.5, 0.5]),
-            radius=0.15,
-            time_step=0,
+        init_func.load_smoke_from_image(
+            self.pfm_dyn.pfm_grid.grid_c_auxiliary,
+            img_path="dataset/blobby_src.png",
         )
+        copy2D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c, 0)
+        # init_func.sphere_func_with_time(
+        #     qf=self.pfm_dyn.pfm_grid.grid_c,
+        #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
+        #     col=ti.Vector([1.0, 1.0, 1.0]),
+        #     center=ti.Vector([0.5, 0.5]),
+        #     radius=0.15,
+        #     time_step=0,
+        # )
         # init_func.square_func_with_time(
         #     qf=self.pfm_dyn.pfm_grid.grid_c,
         #     pf=self.pfm_dyn.pfm_grid.ctr_X0,
