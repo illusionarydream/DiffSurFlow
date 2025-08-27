@@ -19,6 +19,10 @@ def define_config(exp_name="diffpfm"):
         "use_CFL": False,
         "CFL": 1.0,
         #
+        # Fixed Simulation Time
+        "use_total_dt": False,
+        "total_dt": 0.4,
+        #
         # Time and Visualization Settings
         "use_visualization": True,
         "visualize_every": 10,

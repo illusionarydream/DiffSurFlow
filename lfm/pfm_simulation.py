@@ -474,15 +474,31 @@ class Simulator:
 
         frame_idx = [0] if iter == -1 else [iter]  # use iter as frame_idx for backward simulation
 
-        for episode_idx in range(self.episodes_num):
-            # * Run several steps of the simulation
-            start_time = time.time()
-            self.one_episode(
-                episode_idx,
-                frame_idx,
-            )
-            end_time = time.time()
-            print(f"[Forward] Episode {episode_idx} took {end_time - start_time:.2f} seconds.\n")
+        # ! Total Steps
+        if not self.use_total_dt:
+            for episode_idx in range(self.episodes_num):
+                # * Run several steps of the simulation
+                start_time = time.time()
+                self.one_episode(
+                    episode_idx,
+                    frame_idx,
+                )
+                end_time = time.time()
+                print(f"[Forward] Episode {episode_idx} took {end_time - start_time:.2f} seconds.\n")
+
+        # ! Total Time
+        if self.use_total_dt:
+            episode_idx = 0
+            while self.pfm_dyn.accumulated_dt < self.total_dt:
+                # * Run several steps of the simulation
+                start_time = time.time()
+                self.one_episode(
+                    episode_idx,
+                    frame_idx,
+                )
+                episode_idx += 1
+                end_time = time.time()
+                print(f"[Forward] Extra episode took {end_time - start_time:.2f} seconds.\n")
 
         # * compute loss
         if self.use_gradient_descent:

@@ -1862,6 +1862,7 @@ class PfmDynamics:
     # ! SPECIAL FUNCTIONS
     def Overload_grad(self, dt: float, N: int):
         truncated_num = N // 2 + 1
+        # truncated_num = N
 
         # * mac_phi, mac_F advect gradient
         # (tU_in, tU_out, tU_mid, dt)
@@ -1922,21 +1923,20 @@ class PfmDynamics:
                 )
             else:
                 for d in range(self.dim):
-                    copy3D_with_time.grad(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_u.data[d], idx[1], idx[1])
+                    copy3D_grad_with_time(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_u.data[d], idx[1], idx[1])
 
-            if idx[4]:
-                # Leapfrog RK4 advection gradient
-                for d in range(self.dim):
-                    self.RK4_advect3D_adjoint(
-                        self.pfm_grid.mac_u.data[d],
-                        *self.pfm_grid.mac_uprime.data,
-                        self.pfm_grid.mac_X0.data[d],
-                        self.pfm_grid.mac_T0.data[d],
-                        dt * idx[2],
-                        tU_in=idx[0],
-                        tU_mid=idx[5] if idx[4] else idx[0],
-                        tU_out=idx[1],
-                    )
+            # Leapfrog RK4 advection gradient
+            for d in range(self.dim):
+                self.RK4_advect3D_adjoint(
+                    self.pfm_grid.mac_u.data[d],
+                    *self.pfm_grid.mac_uprime.data,
+                    self.pfm_grid.mac_X0.data[d],
+                    self.pfm_grid.mac_T0.data[d],
+                    dt * idx[2],
+                    tU_in=idx[0],
+                    tU_mid=idx[5] if idx[4] else idx[0],
+                    tU_out=idx[1],
+                )
 
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint_grad(self, tU: int, tC: int):
