@@ -372,11 +372,16 @@ class Simulator:
                     #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
                     #     time_step=episode_idx + 1,
                     # )
-                    self.loss_func.compute_U_MSE2D(
-                        self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-                        self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-                        ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
-                        uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+                    # self.loss_func.compute_U_MSE2D(
+                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+                    #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
+                    #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+                    #     time_step=episode_idx + 1,
+                    # )
+                    self.loss_func.compute_U_MSE3D(
+                        *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+                        *self.pfm_dyn.level_set.mac_alpha[0].data,
                         time_step=episode_idx + 1,
                     )
 
@@ -418,11 +423,16 @@ class Simulator:
                     #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
                     #     time_step=episode_idx + 1,
                     # )
-                    self.loss_func.compute_U_MSE2D.grad(
-                        self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-                        self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-                        ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
-                        uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+                    # self.loss_func.compute_U_MSE2D.grad(
+                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
+                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
+                    #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
+                    #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
+                    #     time_step=episode_idx + 1,
+                    # )
+                    self.loss_func.compute_U_MSE3D.grad(
+                        *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+                        *self.pfm_dyn.level_set.mac_alpha[0].data,
                         time_step=episode_idx + 1,
                     )
 
@@ -504,11 +514,11 @@ class Simulator:
         #     u_step=self.episodes_num - 1,
         #     v_step=0,
         # )
-        self.loss_func.compute_U_MSE3D(
-            *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
-            *self.pfm_dyn.level_set.mac_alpha[0].data,
-            time_step=self.episodes_num - 1,
-        )
+        # self.loss_func.compute_U_MSE3D(
+        #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+        #     *self.pfm_dyn.level_set.mac_alpha[0].data,
+        #     time_step=self.episodes_num - 1,
+        # )
 
         # * Calculated in intermediate steps
 

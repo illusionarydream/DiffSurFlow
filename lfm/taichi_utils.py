@@ -1,6 +1,7 @@
 import taichi as ti
 import torch
 from mac_field import MacField
+import numpy as np
 
 utils_dim = 2  # need to be edited, which is used for selecting proper kernel
 eps = 1.0e-6
@@ -484,3 +485,10 @@ def interp_cubic_bezier(P, t):
     x = b0 * P[0] + b1 * P[2] + b2 * P[4] + b3 * P[6]
     y = b0 * P[1] + b1 * P[3] + b2 * P[5] + b3 * P[7]
     return x, y
+
+
+# judge wthether the global field has NAN
+def has_nan(field: ti.template()):
+    field_np = field.to_numpy()
+    nan_count = np.isnan(field_np).sum()
+    return nan_count

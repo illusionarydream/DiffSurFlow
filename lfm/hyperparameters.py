@@ -10,30 +10,30 @@ def define_config(exp_name="diffpfm"):
         # Simulation Hyperparameters
         "dim": 3,
         "res": [64, 64, 64],
-        "total_steps": 51,
+        "total_steps": 201,
         "reinit_every": 10,
         "forward_verbose": False,
         #
         # Time Step and CFL Settings
-        "fixed_dt": 0.012,
-        "use_CFL": True,
+        "fixed_dt": 0.04,
+        "use_CFL": False,
         "CFL": 1.0,
         #
         # Time and Visualization Settings
         "use_visualization": True,
-        "visualize_every": 1,
+        "visualize_every": 10,
         "use_save_grid": True,
         "use_save_ckpt": True,
-        "use_save_levelset": False,
+        "use_save_levelset": True,
         "use_wandb": False,
         "dpi_vor": 512 if False else 512 // 8,
         #
         # Backpropagation and Optimization Settings
         "use_gradient_descent": True,
-        "N_iters": 10,
-        "learning_rate": 5e-3,
-        "use_intermediate_loss": False,
-        "intermediate_loss_start": 60,
+        "N_iters": 30,
+        "learning_rate": 1e-2,
+        "use_intermediate_loss": True,
+        "intermediate_loss_start": 15,
         "intermediate_loss_every": 1,  # select a irregular interval
         "use_visualize_loss": True,
         "use_visualize_grad": False,

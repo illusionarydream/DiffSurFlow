@@ -476,6 +476,219 @@ class Polar_Controller:
         self.ratio[None] = ti.sqrt(self.static_area / self.area[None]) * self.target_radius
 
 
+@ti.data_oriented
+class Polar_Controller3D:
+    def __init__(self, needs_grad=True):
+        self.needs_grad = needs_grad
+
+        # geometry hyperparameters
+        self.DOFs_center = 9
+        self.DOFs_polar = 1
+        self.sub_theta = 2 * np.pi / self.DOFs_polar
+        self.sigmoid_coeff = 10.0
+
+        self.volume = ti.field(float, shape=(), needs_grad=self.needs_grad)
+        self.volume_tgt = ti.field(float, shape=())
+
+        self.center_pos_param = ti.field(float, shape=(3), needs_grad=self.needs_grad)
+        self.center_params = ti.field(float, shape=(3 * self.DOFs_center), needs_grad=self.needs_grad)
+        self.center_params_constant = ti.field(float, shape=(3 * self.DOFs_center))
+        self.polar_params = ti.field(float, shape=(self.DOFs_center * self.DOFs_polar), needs_grad=self.needs_grad)
+
+    # * initialize weight
+    def init_weights(self):
+        # set the center position
+        self.center_pos_param.from_numpy(np.array([0.3, 0.5, 0.5], dtype=np.float32))
+
+        # set section center(offset to the center)
+        # fmt: off
+        np_params = np.array(
+                [
+                    -0.12, 0.0, 0.0,
+                    -0.09, 0.0, 0.0,
+                    -0.06, 0.0, 0.0,
+                    -0.03, 0.0, 0.0,
+                    0.0, 0.0, 0.0,
+                    0.03, 0.0, 0.0,
+                    0.06, 0.0, 0.0,
+                    0.09, 0.0, 0.0,
+                    0.12, 0.0, 0.0,
+                ],
+                dtype=np.float32,
+            )
+        # fmt: on
+        self.center_params.from_numpy(np_params)
+        self.center_params_constant.from_numpy(np_params)
+
+        # 0.5 radius
+        Ns = self.DOFs_polar
+        np_params = np.zeros((self.DOFs_center * Ns), dtype=np.float32)
+        for i in range(self.DOFs_center):
+            np_params[i * Ns : (i + 1) * Ns] = self.sigmoid_inv(0.02 * i + 0.01, self.sigmoid_coeff)
+        self.polar_params.from_numpy(np_params)
+
+        # calculate the target volume
+        self.volume_tgt.fill(0.0)
+        self.calculate_volume(self.volume_tgt)
+
+    # * auxiliary functions
+    @ti.pyfunc
+    def sigmoid(self, x, coeff=1.0):
+        """
+        Sigmoid function
+        """
+        return 1.0 / (1.0 + ti.exp(-coeff * x))
+
+    @ti.pyfunc
+    def sigmoid_inv(self, y, coeff=1.0):
+        """
+        Inverse Sigmoid function
+        """
+        return -ti.log(1.0 / y - 1.0) / coeff
+
+    @ti.pyfunc
+    def RBF(self, x, sigma):
+        """
+        RBF function
+        """
+        return ti.exp(-((x / sigma) ** 2))
+
+    @ti.pyfunc
+    def B_spline(self, x, coeff=4.0):
+        """
+        3-rd order B-spline function
+        coeff: control the width of the B-spline
+        """
+        result = 0.0
+        abs_x = ti.abs(x * 4.0 / coeff)
+        if abs_x < 1.0:
+            result = 0.5 * abs_x**3 - abs_x**2 + 2.0 / 3.0
+        elif abs_x < 2.0:
+            result = 1.0 / 6.0 * (2.0 - abs_x) ** 3
+        return result
+
+    # * get phi
+    @ti.func
+    def get_section_phi(self, y, z, section_id):
+        """
+        Get the radius at the section
+        y, z: the position in the section plane
+        """
+        # scale ratio
+        ratio = ti.pow(self.volume_tgt[None] / (self.volume[None] + 1e-6), 1.0 / 2.0)
+        # get the theta
+        yy = y - (self.center_params_constant[3 * section_id + 1] * ratio + self.center_pos_param[1])
+        zz = z - (self.center_params_constant[3 * section_id + 2] * ratio + self.center_pos_param[2])
+        theta = ti.atan2(zz, yy)
+        radius = ti.sqrt(yy * yy + zz * zz)
+
+        weight_sum = 0.0
+        radius_sum = 0.0
+        for i in ti.static(range(self.DOFs_polar)):
+            # get the angle: - pi ~ pi
+            angle = i * self.sub_theta - np.pi
+            # get the weight
+            dist = ti.abs(theta - angle) / self.sub_theta
+            if dist > self.DOFs_polar / 2:
+                dist = self.DOFs_polar - dist
+            w = self.B_spline(dist)
+            weight_sum += w
+            # get the value
+            radius_sum += w * self.sigmoid(self.polar_params[section_id * self.DOFs_polar + i], self.sigmoid_coeff) * ratio
+
+        return radius - radius_sum / weight_sum
+
+    @ti.func
+    def get_phi(self, pos: ti.template()):
+        """
+        Get the phi value at pos
+        phi = sum(w * section_phi) / sum(w)
+        """
+        phi_sum = 1e-3
+        weight_sum = 1e-3
+        for i in ti.static(range(self.DOFs_center)):
+            # get the weight
+            dist = ti.abs(pos[0] - (self.center_params_constant[3 * i] + self.center_pos_param[0]))
+            w = self.B_spline(dist, coeff=0.1)
+            if w > 1e-3:
+                # get the section phi
+                weight_sum += w
+                phi_sum += w * self.get_section_phi(pos[1], pos[2], i)
+
+        return phi_sum / weight_sum
+
+    # * calculate volume
+    @ti.func
+    def calculate_section_area(self, section_id):
+        area = 0.0
+        for i in ti.static(range(self.DOFs_polar)):
+            i_ = (i + 1) % self.DOFs_polar
+            r1 = self.sigmoid(self.polar_params[section_id * self.DOFs_polar + i], self.sigmoid_coeff)
+            r2 = self.sigmoid(self.polar_params[section_id * self.DOFs_polar + i_], self.sigmoid_coeff)
+            area += r1 * r2
+        return area
+
+    @ti.kernel
+    def calculate_volume(self, volume: ti.template()):
+        for i in range(self.DOFs_center - 1):
+            area1 = self.calculate_section_area(i)
+            area2 = self.calculate_section_area(i + 1)
+            h1 = self.center_params_constant[3 * i]
+            h2 = self.center_params_constant[3 * (i + 1)]
+            volume[None] += (area1 + area2 + ti.sqrt(area1 * area2)) * (h2 - h1) / 3.0
+
+    # * gradient descent
+    def clear_grad(self):
+        self.center_pos_param.grad.fill(0.0)
+        self.center_params.grad.fill(0.0)
+        self.polar_params.grad.fill(0.0)
+
+        self.volume.fill(0.0)
+        self.volume.grad.fill(0.0)
+
+    def get_shape(self):
+        """
+        Get the shape list of the MLP model.
+        """
+        shape_list = [
+            (3 * self.DOFs_center),
+            (self.DOFs_center * self.DOFs_polar),
+        ]
+
+        return shape_list
+
+    def get_parameter(self):
+        """
+        Get the parameters of the MLP model.
+        """
+        params = [
+            self.center_params,
+            self.polar_params,
+        ]
+
+        return params
+
+    def load_ckpt(self, ckpt_path):
+        """
+        Load the checkpoint from the given path.
+        """
+        ckpt = np.load(ckpt_path)
+        self.center_params.from_numpy(ckpt["center_params"])
+        self.polar_params.from_numpy(ckpt["polar_params"])
+        print(f"Checkpoint loaded from {ckpt_path}")
+
+    def save_ckpt(self, ckpt_path):
+        """
+        Save the checkpoint to the given path.
+        """
+        np.savez(
+            ckpt_path,
+            center_params=self.center_params.to_numpy(),
+            polar_params=self.polar_params.to_numpy(),
+        )
+        print(f"Checkpoint saved to {ckpt_path}")
+
+
 def main_MLP():
     ti.init(arch=ti.cpu)
     np.random.seed(0)

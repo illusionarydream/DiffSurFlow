@@ -3,7 +3,7 @@ import taichi as ti
 import level_set_utils
 import taichi_utils
 from mac_field import MacField
-from controller import Polar_Controller
+from controller import Polar_Controller, Polar_Controller3D
 
 from write_vtk import write_grid_vtk, write_mac_grid_vtk
 from functools import reduce
@@ -530,6 +530,10 @@ class NeuralLevelSet3D:
         self.center = ti.field(dtype=self.real, shape=(3))
         self.radius = ti.field(dtype=self.real, shape=(1), needs_grad=self.needs_grad)
 
+        # Polar controller
+        self.polar_num = 1
+        self.polar_controllers = [Polar_Controller3D(needs_grad=needs_grad) for _ in range(self.polar_num)]
+
     # * Reset
     def reset(self):
         # Geometry related fields
@@ -581,7 +585,7 @@ class NeuralLevelSet3D:
             self.phi[I] = value
 
     @ti.kernel
-    def init_phi(self, center: ti.template(), radius: ti.template()):
+    def init_sphere_phi(self, center: ti.template(), radius: ti.template()):
         for I in ti.grouped(self.phi):
             dr = ti.Vector(
                 [
@@ -591,6 +595,16 @@ class NeuralLevelSet3D:
                 ]
             )
             self.phi[I] = ti.min(self.phi[I], dr.norm() - radius[0])
+
+    @ti.kernel
+    def init_phi(self):
+        for I in ti.grouped(self.phi):
+            x, y, z = I[0] * self.dx, I[1] * self.dx, I[2] * self.dx
+            for i in ti.static(range(self.polar_num)):
+                self.phi[I] = ti.min(
+                    self.phi[I],
+                    self.polar_controllers[i].get_phi(ti.Vector([x, y, z])),
+                )
 
     @ti.kernel
     def init_mac_type(self):
@@ -746,6 +760,13 @@ class NeuralLevelSet3D:
                     or self.mac_types[l].data[1][i, j + 1, k] == level_set_utils.FLUID
                     or self.mac_types[l].data[2][i, j, k] == level_set_utils.FLUID
                     or self.mac_types[l].data[2][i, j, k + 1] == level_set_utils.FLUID
+                ) and (
+                    self.mac_alpha[l].data[0][i, j, k] > 0
+                    or self.mac_alpha[l].data[0][i + 1, j, k] > 0
+                    or self.mac_alpha[l].data[1][i, j, k] > 0
+                    or self.mac_alpha[l].data[1][i, j + 1, k] > 0
+                    or self.mac_alpha[l].data[2][i, j, k] > 0
+                    or self.mac_alpha[l].data[2][i, j, k + 1] > 0
                 ):
                     self.cell_type[l][i, j, k] = level_set_utils.FLUID
                 else:
@@ -858,17 +879,23 @@ class NeuralLevelSet3D:
     ############################
 
     def init_control_params(self):
+        # sphere parameters
         self.radius.from_numpy(np.array([0.2]).astype(np.float32))
         self.center.from_numpy(np.array([0.25, 0.5, 0.5]).astype(np.float32))
+
+        # polar controller
+        for i in range(self.polar_num):
+            self.polar_controllers[i].init_weights()
 
     # * Main function
     def init_levelset(self):
         # phi init
         self.init_constant_phi(1e12)
-        self.init_phi(
-            center=self.center,
-            radius=self.radius,
-        )
+        for i in ti.static(range(self.polar_num)):
+            self.polar_controllers[i].calculate_volume(self.polar_controllers[i].volume)
+            print(self.polar_controllers[i].volume[None], self.polar_controllers[i].volume_tgt[None])
+        self.init_phi()
+        # self.init_sphere_phi(center=self.center, radius=self.radius)
 
         # mac type init: phi -> mac_type
         self.init_mac_type()
@@ -887,10 +914,10 @@ class NeuralLevelSet3D:
         self.init_mac_alpha.grad()
 
         # phi.grad -> radius.grad
-        self.init_phi.grad(
-            center=self.center,
-            radius=self.radius,
-        )
+        self.init_phi.grad()
+        for i in ti.static(range(self.polar_num)):
+            self.polar_controllers[i].calculate_volume(self.polar_controllers[i].volume)
+        # self.init_sphere_phi.grad(center=self.center, radius=self.radius)
 
     # * Gradient
     def clear_grad(self):
@@ -901,24 +928,33 @@ class NeuralLevelSet3D:
         self.phi.grad.fill(0)
         self.radius.grad.fill(0)
 
+        for i in ti.static(range(self.polar_num)):
+            self.polar_controllers[i].clear_grad()
+
     def get_shape(self):
-        return [self.radius.shape]
+        # return [self.radius.shape]
+        return sum([self.polar_controllers[i].get_shape() for i in range(self.polar_num)], [])
 
     def get_parameter(self):
-        return [self.radius]
+        # return [self.radius]
+        return sum([self.polar_controllers[i].get_parameter() for i in range(self.polar_num)], [])
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
-        ckpt = np.load(ckpt_path)
-        self.radius.from_numpy(ckpt["radius"])
-        print("Neural level set loaded from ", ckpt_path)
+        # ckpt = np.load(ckpt_path)
+        # self.radius.from_numpy(ckpt["radius"])
+        # print("Neural level set loaded from ", ckpt_path)
+        for i in range(self.polar_num):
+            self.polar_controllers[i].load_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
 
     def save_ckpts(self, ckpt_path):
-        ckpt = {
-            "radius": self.radius.to_numpy(),
-        }
-        np.savez(ckpt_path, **ckpt)
-        print("Neural level set saved to ", ckpt_path)
+        # ckpt = {
+        #     "radius": self.radius.to_numpy(),
+        # }
+        # np.savez(ckpt_path, **ckpt)
+        # print("Neural level set saved to ", ckpt_path)
+        for i in range(self.polar_num):
+            self.polar_controllers[i].save_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
 
     def save_levelset(self, base_dir, idx=0):
         # write phi

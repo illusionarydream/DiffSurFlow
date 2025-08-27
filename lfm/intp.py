@@ -394,18 +394,18 @@ class GridInterpolator:
         # 3rd-order B-spline weights
         w_x = ti.Vector(
             [
-                1.0 / 6 * (2 - ds) ** 3,
+                1 / 6 * (2 - ds) ** 3,
                 2 / 3 - (ds - 1) ** 2 + 0.5 * (ds - 1) ** 3,
                 2 / 3 - (ds - 2) ** 2 - 0.5 * (ds - 2) ** 3,
-                1.0 / 6 * (ds - 1) ** 3,
+                1 / 6 * (ds - 1) ** 3,
             ]
         )
         w_y = ti.Vector(
             [
-                1.0 / 6 * (2 - dt) ** 3,
+                1 / 6 * (2 - dt) ** 3,
                 2 / 3 - (dt - 1) ** 2 + 0.5 * (dt - 1) ** 3,
                 2 / 3 - (dt - 2) ** 2 - 0.5 * (dt - 2) ** 3,
-                1.0 / 6 * (dt - 1) ** 3,
+                1 / 6 * (dt - 1) ** 3,
             ]
         )
         w_z = ti.Vector(
@@ -417,9 +417,30 @@ class GridInterpolator:
             ]
         )
 
-        dw_x = ti.Vector([-0.5 * (2 - ds) ** 2, 1.5 * (ds - 1) ** 2 - 2 * (ds - 1), -1.5 * (ds - 2) ** 2 - 2 * (ds - 2), 0.5 * (ds - 1) ** 2])
-        dw_y = ti.Vector([-0.5 * (2 - dt) ** 2, 1.5 * (dt - 1) ** 2 - 2 * (dt - 1), -1.5 * (dt - 2) ** 2 - 2 * (dt - 2), 0.5 * (dt - 1) ** 2])
-        dw_z = ti.Vector([-0.5 * (2 - dr) ** 2, 1.5 * (dr - 1) ** 2 - 2 * (dr - 1), -1.5 * (dr - 2) ** 2 - 2 * (dr - 2), 0.5 * (dr - 1) ** 2])
+        dw_x = ti.Vector(
+            [
+                -0.5 * (2 - ds) ** 2,
+                1.5 * (ds - 1) ** 2 - 2 * (ds - 1),
+                -1.5 * (ds - 2) ** 2 - 2 * (ds - 2),
+                0.5 * (ds - 1) ** 2,
+            ]
+        )
+        dw_y = ti.Vector(
+            [
+                -0.5 * (2 - dt) ** 2,
+                1.5 * (dt - 1) ** 2 - 2 * (dt - 1),
+                -1.5 * (dt - 2) ** 2 - 2 * (dt - 2),
+                0.5 * (dt - 1) ** 2,
+            ]
+        )
+        dw_z = ti.Vector(
+            [
+                -0.5 * (2 - dr) ** 2,
+                1.5 * (dr - 1) ** 2 - 2 * (dr - 1),
+                -1.5 * (dr - 2) ** 2 - 2 * (dr - 2),
+                0.5 * (dr - 1) ** 2,
+            ]
+        )
 
         d2w_x = ti.Vector([2 - ds, 3 * ds - 5, -3 * ds + 4, ds - 1])
         d2w_y = ti.Vector([2 - dt, 3 * dt - 5, -3 * dt + 4, dt - 1])
@@ -436,7 +457,7 @@ class GridInterpolator:
                     # kk = ti.max(0, ti.min(int(iw + k), w_dim - 1))
 
                     ii, jj, kk = int(iu + i), int(iv + j), int(iw + k)
-                    if 1 <= ii < u_dim - 1 and 1 <= jj < v_dim - 1 and 1 <= kk < w_dim - 1:
+                    if 0 <= ii < u_dim and 0 <= jj < v_dim and 0 <= kk < w_dim:
                         value = alpha[ii, jj, kk] * vf[time_step, ii, jj, kk]
                         w_xyz = w_x[i] * w_y[j] * w_z[k]
                         w_dxyz, w_xdyz, w_xydz = (

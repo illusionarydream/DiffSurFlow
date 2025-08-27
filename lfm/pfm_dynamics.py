@@ -1146,8 +1146,8 @@ class PfmDynamics:
         for i, j in ti.ndrange(u_x0.shape[1], u_x0.shape[2]):
             u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, mac_psi_x[0, i, j], 2)
             u_x_hat.grad[0, i, j] += u_x1.grad[N + 1, i, j]
-            mac_T_x.grad[0, i, j] += u_x1.grad[N + 1, i, j] * u_out
-            u_out_adj = u_x1.grad[N + 1, i, j] * mac_T_x[0, i, j]
+            mac_T_x.grad[0, i, j] += -u_x1.grad[N + 1, i, j] * u_out
+            u_out_adj = -u_x1.grad[N + 1, i, j] * mac_T_x[0, i, j]
             mac_psi_x.grad[0, i, j] += self.grid_intp.interp_u_MAC_grad_adjoint(
                 u_out_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x_hat, u_y_hat, mac_psi_x[0, i, j], 2
             )
@@ -1155,8 +1155,8 @@ class PfmDynamics:
         for i, j in ti.ndrange(u_y0.shape[1], u_y0.shape[2]):
             u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, mac_psi_y[0, i, j], 2)
             u_y_hat.grad[0, i, j] += u_y1.grad[N + 1, i, j]
-            mac_T_y.grad[0, i, j] += u_y1.grad[N + 1, i, j] * u_out
-            u_out_adj = u_y1.grad[N + 1, i, j] * mac_T_y[0, i, j]
+            mac_T_y.grad[0, i, j] += -u_y1.grad[N + 1, i, j] * u_out
+            u_out_adj = -u_y1.grad[N + 1, i, j] * mac_T_y[0, i, j]
             mac_psi_y.grad[0, i, j] += self.grid_intp.interp_u_MAC_grad_adjoint(
                 u_out_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x_hat, u_y_hat, mac_psi_y[0, i, j], 2
             )
@@ -1213,7 +1213,7 @@ class PfmDynamics:
 
         # ! TRICK: AIR boundary set to zero
         for i in range(self.res[1] + 1):
-            u_x1[tU, self.res[0] - 2, i] = u_x1[tU, self.res[0] - 3, i]
+            u_y1[tU, self.res[0] - 2, i] = u_y1[tU, self.res[0] - 3, i]
             u_y1[tU, self.res[0] - 1, i] = u_y1[tU, self.res[0] - 2, i]
 
         for i in range(self.res[1]):
@@ -1325,24 +1325,24 @@ class PfmDynamics:
         for i, j, k in ti.ndrange(u_x0.shape[1], u_x0.shape[2], u_x0.shape[3]):
             u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_x[0, i, j, k], 2)
             u_x_hat.grad[0, i, j, k] += u_x1.grad[N + 1, i, j, k]
-            mac_T_x.grad[0, i, j, k] += u_x1.grad[N + 1, i, j, k] * u_out
-            u_out_adj = u_x1.grad[N + 1, i, j, k] * mac_T_x[0, i, j, k]
+            mac_T_x.grad[0, i, j, k] += -u_x1.grad[N + 1, i, j, k] * u_out
+            u_out_adj = -u_x1.grad[N + 1, i, j, k] * mac_T_x[0, i, j, k]
             mac_psi_x.grad[0, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
                 u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x_hat, u_y_hat, u_z_hat, mac_psi_x[0, i, j, k], 2
             )
         for i, j, k in ti.ndrange(u_y0.shape[1], u_y0.shape[2], u_y0.shape[3]):
             u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_y[0, i, j, k], 2)
             u_y_hat.grad[0, i, j, k] += u_y1.grad[N + 1, i, j, k]
-            mac_T_y.grad[0, i, j, k] += u_y1.grad[N + 1, i, j, k] * u_out
-            u_out_adj = u_y1.grad[N + 1, i, j, k] * mac_T_y[0, i, j, k]
+            mac_T_y.grad[0, i, j, k] += -u_y1.grad[N + 1, i, j, k] * u_out
+            u_out_adj = -u_y1.grad[N + 1, i, j, k] * mac_T_y[0, i, j, k]
             mac_psi_y.grad[0, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
                 u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x_hat, u_y_hat, u_z_hat, mac_psi_y[0, i, j, k], 2
             )
         for i, j, k in ti.ndrange(u_z0.shape[1], u_z0.shape[2], u_z0.shape[3]):
             u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_z[0, i, j, k], 2)
             u_z_hat.grad[0, i, j, k] += u_z1.grad[N + 1, i, j, k]
-            mac_T_z.grad[0, i, j, k] += u_z1.grad[N + 1, i, j, k] * u_out
-            u_out_adj = u_z1.grad[N + 1, i, j, k] * mac_T_z[0, i, j, k]
+            mac_T_z.grad[0, i, j, k] += -u_z1.grad[N + 1, i, j, k] * u_out
+            u_out_adj = -u_z1.grad[N + 1, i, j, k] * mac_T_z[0, i, j, k]
             mac_psi_z.grad[0, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
                 u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x_hat, u_y_hat, u_z_hat, mac_psi_z[0, i, j, k], 2
             )
@@ -1366,7 +1366,6 @@ class PfmDynamics:
             mac_phi_x.grad[N, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
                 u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x_hat, u_y_hat, u_z_hat, mac_phi_x[N, i, j, k], 0
             )
-
         for i, j, k in ti.ndrange(u_y0.shape[1], u_y0.shape[2], u_y0.shape[3]):
             u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_y[N, i, j, k], 0)
             mac_F_y.grad[N, i, j, k] += u_y_hat.grad[1, i, j, k] * u_out
@@ -1408,12 +1407,25 @@ class PfmDynamics:
     @ti.kernel
     def BFECC_stablize3D(self, u_x1: ti.template(), u_y1: ti.template(), u_z1: ti.template(), tU: int):
         # Step 5: clamp(u1[tU], val_min, val_max)
+        threshold = 0.4
         for i, j, k in ti.ndrange(u_x1.shape[1], u_x1.shape[2], u_x1.shape[3]):
-            u_x1[tU, i, j, k] = clamp(u_x1[tU, i, j, k], -1, 1)
+            u_x1[tU, i, j, k] = clamp(u_x1[tU, i, j, k], -threshold, threshold)
         for i, j, k in ti.ndrange(u_y1.shape[1], u_y1.shape[2], u_y1.shape[3]):
-            u_y1[tU, i, j, k] = clamp(u_y1[tU, i, j, k], -1, 1)
+            u_y1[tU, i, j, k] = clamp(u_y1[tU, i, j, k], -threshold, threshold)
         for i, j, k in ti.ndrange(u_z1.shape[1], u_z1.shape[2], u_z1.shape[3]):
-            u_z1[tU, i, j, k] = clamp(u_z1[tU, i, j, k], -1, 1)
+            u_z1[tU, i, j, k] = clamp(u_z1[tU, i, j, k], -threshold, threshold)
+
+        # ! TRICK: AIR boundary set to zero
+        for i, k in ti.ndrange(self.res[1] + 1, self.res[2]):
+            u_y1[tU, self.res[0] - 2, i, k] = u_y1[tU, self.res[0] - 3, i, k]
+            u_y1[tU, self.res[0] - 1, i, k] = u_y1[tU, self.res[0] - 2, i, k]
+        for i, j in ti.ndrange(self.res[1], self.res[2] + 1):
+            u_z1[tU, self.res[0] - 2, i, j] = u_z1[tU, self.res[0] - 3, i, j]
+            u_z1[tU, self.res[0] - 1, i, j] = u_z1[tU, self.res[0] - 2, i, j]
+
+        for j, k in ti.ndrange(self.res[1], self.res[2]):
+            u_x1[tU, self.res[0] - 1, j, k] = 0.0
+            u_x1[tU, self.res[0], j, k] = 0.0
 
     # Scalar interpolation
     @ti.kernel
