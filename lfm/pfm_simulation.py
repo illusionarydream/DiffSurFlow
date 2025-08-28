@@ -82,6 +82,7 @@ class Simulator:
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
+        # self.pfm_dyn.level_set.load_ckpts("logs/difflfm_full3D_200/checkpoints/ckpt_29.npz")
 
         # * set goal smoke color
 
