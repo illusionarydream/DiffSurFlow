@@ -82,7 +82,6 @@ class Simulator:
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
-        # self.pfm_dyn.level_set.load_ckpts("logs/difflfm_full3D_200/checkpoints/ckpt_29.npz")
 
         # * set goal smoke color
 
@@ -340,8 +339,11 @@ class Simulator:
 
         # * CFL Condition: inner step in the same episode uses the same dt
         dt = self.fixed_dt if not self.use_CFL else self.pfm_dyn.calculate_CFL(tU=0, CFL=self.CFL)
-        inner_steps = min(self.reinit_every, self.total_steps - episode_idx * self.reinit_every + 1)
+        inner_steps = self.reinit_every
+        if not self.use_total_time:  # use total steps
+            inner_steps = min(inner_steps, self.total_steps - episode_idx * self.reinit_every + 1)
         self.pfm_dyn.accumulated_dt += dt * inner_steps  # accumulated dt
+        print(f"[Time] accumulated dt: {self.pfm_dyn.accumulated_dt}.\n")
 
         # * Advect: 0~n-1, total n steps
         for inner_idx in range(0, inner_steps):
@@ -363,23 +365,6 @@ class Simulator:
             if self.use_gradient_descent and self.use_intermediate_loss:
                 episode_offset = episode_idx - self.intermediate_loss_start
                 if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
-                    # self.loss_func.compute_smokeAB_MSE2D(
-                    #     smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-                    #     smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
-                    #     A_step=episode_idx + 1,
-                    #     B_step=0,
-                    # )
-                    # self.loss_func.compute_smoke_MSE2D(
-                    #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-                    #     time_step=episode_idx + 1,
-                    # )
-                    # self.loss_func.compute_U_MSE2D(
-                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-                    #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
-                    #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
-                    #     time_step=episode_idx + 1,
-                    # )
                     self.loss_func.compute_U_MSE3D(
                         *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
                         *self.pfm_dyn.level_set.mac_alpha[0].data,
@@ -396,14 +381,19 @@ class Simulator:
                 self.visualize_gradient(i=total_idx, inner_idx=inner_idx)
 
         # * Recover intermediate state
+        start_time = time.time()
         self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx)
         dt = self.fixed_dt if not self.use_CFL else self.pfm_dyn.calculate_CFL(tU=0, CFL=self.CFL)
-        inner_steps = min(self.reinit_every, self.total_steps - episode_idx * self.reinit_every)
+        inner_steps = self.reinit_every
+        if not self.use_total_time:  # use total steps
+            inner_steps = min(inner_steps, self.total_steps - episode_idx * self.reinit_every + 1)
         for inner_idx in range(0, inner_steps):
             self.pfm_dyn.advection(dt=dt, tU=inner_idx)
         if inner_steps == self.reinit_every:
             self.pfm_dyn.march_flowmap(dt=dt, N=self.reinit_every)
             self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every)
+        end_time = time.time()
+        print(f"[Backprop] Recover episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
 
         # * Backpropagation of the dynamics
         start_time = time.time()
@@ -414,23 +404,6 @@ class Simulator:
             if self.use_intermediate_loss:
                 episode_offset = episode_idx - self.intermediate_loss_start
                 if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
-                    # self.loss_func.compute_smokeAB_MSE2D.grad(
-                    #     smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-                    #     smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
-                    #     A_step=episode_idx + 1,
-                    #     B_step=0,
-                    # )
-                    # self.loss_func.compute_smoke_MSE2D.grad(
-                    #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-                    #     time_step=episode_idx + 1,
-                    # )
-                    # self.loss_func.compute_U_MSE2D.grad(
-                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[0],
-                    #     self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data[1],
-                    #     ux_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[0],
-                    #     uy_alpha=self.pfm_dyn.level_set.mac_alpha[0].data[1],
-                    #     time_step=episode_idx + 1,
-                    # )
                     self.loss_func.compute_U_MSE3D.grad(
                         *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
                         *self.pfm_dyn.level_set.mac_alpha[0].data,
@@ -474,9 +447,10 @@ class Simulator:
         self.init_scene()
 
         frame_idx = [0] if iter == -1 else [iter]  # use iter as frame_idx for backward simulation
+        self.pfm_dyn.accumulated_dt = 0.0
 
         # ! Total Steps
-        if not self.use_total_dt:
+        if not self.use_total_time:
             for episode_idx in range(self.episodes_num):
                 # * Run several steps of the simulation
                 start_time = time.time()
@@ -487,10 +461,14 @@ class Simulator:
                 end_time = time.time()
                 print(f"[Forward] Episode {episode_idx} took {end_time - start_time:.2f} seconds.\n")
 
+            # * compute loss
+            if self.use_gradient_descent:
+                self.compute_loss(self.episodes_num - 1, verbose=True)
+
         # ! Total Time
-        if self.use_total_dt:
+        if self.use_total_time:
             episode_idx = 0
-            while self.pfm_dyn.accumulated_dt < self.total_dt:
+            while self.pfm_dyn.accumulated_dt < self.total_time:
                 # * Run several steps of the simulation
                 start_time = time.time()
                 self.one_episode(
@@ -501,40 +479,40 @@ class Simulator:
                 end_time = time.time()
                 print(f"[Forward] Extra episode took {end_time - start_time:.2f} seconds.\n")
 
-        # * compute loss
-        if self.use_gradient_descent:
-            self.compute_loss(verbose=True)
+            # * compute loss
+            if self.use_gradient_descent:
+                self.compute_loss(episode_idx - 1, verbose=True)
 
     def clear_grad(self):
         # clear the global gradient of dynamics
         self.pfm_dyn.clear_global_grad()
 
-    def compute_loss(self, verbose=False):
+    def compute_loss(self, episode_idx: int, verbose=False):
         # self.loss_func.compute_smokeAB_MSE2D(
         #     smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
         #     smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
-        #     A_step=self.episodes_num - 1,
+        #     A_step=self.episodes_idx,
         #     B_step=0,
         # )
         # self.loss_func.compute_smoke_MSE2D(
         #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-        #     time_step=self.episodes_num - 1,
+        #     time_step=self.episodes_idx,
         # )
         # self.loss_func.compute_U_MSE2D(
         #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
         #     *self.pfm_dyn.level_set.mac_alpha[0].data
-        #     time_step=self.episodes_num - 1,
+        #     time_step=self.episodes_idx,
         # )
         # self.loss_func.compute_UV_MSE2D(
         #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data
         #     *self.pfm_dyn.pfm_wind.mac_goal_u.data,
-        #     u_step=self.episodes_num - 1,
+        #     u_step=self.episodes_idx,
         #     v_step=0,
         # )
         # self.loss_func.compute_U_MSE3D(
         #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
         #     *self.pfm_dyn.level_set.mac_alpha[0].data,
-        #     time_step=self.episodes_num - 1,
+        #     time_step=self.episodes_idx,
         # )
 
         # * Calculated in intermediate steps

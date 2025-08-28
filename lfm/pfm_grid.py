@@ -37,7 +37,6 @@ class PfmGrid:
         self.mac_u = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
         self.mac_uprime = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
         self.mac_u_hat = MacField(dim, res, 3, float, float, needs_grad=needs_grad)  # u0-mn, u1-u^0, u2-e
-        self.mac_u_constant = MacField(dim, res, 1, float, float)
 
         # flow map storage
         self.mac_phi = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
