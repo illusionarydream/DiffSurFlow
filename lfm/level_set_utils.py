@@ -2,6 +2,11 @@ import taichi as ti
 
 # import taichi_glsl as ts
 import numpy as np
+import trimesh
+import mesh_to_sdf
+import scipy.ndimage
+import write_vtk
+
 
 FLUID = 0
 AIR = 1
@@ -234,3 +239,80 @@ def hermite_interp(data, grad_phi, grad_grad_phi, pos):
         # hermite_interp_f(s) * hermite_interp_f(1 - t) * data[i, jp] + \
         # hermite_interp_f(1 - s) * hermite_interp_f(t) * data[ip, j] + \
         # hermite_interp_f(1 - s) * hermite_interp_f(1 - t) * data[ip, jp]
+
+
+def load_levelset_from_obj(phi, dx, file_path, save_path=None):
+    """
+    Load level set from an .obj file.
+    The level set is represented as a signed distance field (SDF) on a grid.
+    The SDF is negative inside the object and positive outside.
+
+    Args:
+        phi: A 3D numpy array to store the SDF values.
+        filename: The path to the .obj file.
+        res: The resolution of the grid (number of cells in each dimension).
+        padding: The number of cells to pad around the object.
+
+    Returns:
+        None. The SDF values are stored in the `phi` array.
+    """
+
+    # Load the mesh from the .obj file
+    scene = trimesh.load(file_path)
+    if isinstance(scene, trimesh.Scene):
+        mesh = scene.to_geometry()
+    else:
+        mesh = scene
+
+    # Normalize and center the mesh within the unit cube [0, 1]^3
+    mesh.apply_translation(-mesh.bounding_box.centroid)
+    scale = 1.0 / np.max(mesh.bounding_box.extents)
+    mesh.apply_scale(scale)
+    mesh.apply_translation([0.5, 0.5, 0.5])
+
+    # Create a grid of points where we want to evaluate the SDF
+    x = np.array([i * dx for i in range(phi.shape[0])])
+    y = np.array([i * dx for i in range(phi.shape[1])])
+    z = np.array([i * dx for i in range(phi.shape[2])])
+    X, Y, Z = np.meshgrid(x, y, z, indexing="ij")
+    points = np.vstack((X.ravel(), Y.ravel(), Z.ravel())).T
+
+    # Compute the signed distance from each point in the grid to the mesh surface
+    sdf = mesh_to_sdf.mesh_to_sdf(mesh, points, surface_point_method="sample").reshape(phi.shape)
+    sdf = scipy.ndimage.median_filter(sdf, size=5)
+
+    # Reshape the SDF values back into a 3D grid
+    phi.from_numpy(sdf)
+
+    if save_path is not None:
+        np.save(save_path, sdf)
+
+        write_vtk.write_grid_vtk(
+            sdf.shape,
+            dx,
+            {"phi": phi},
+            "dataset/cctv",
+        )
+
+
+@ti.func
+def sample_trilinear(field, pos):
+    I = ti.floor(pos).cast(int)
+    f = pos - I.cast(float)
+    res = 0.0
+    for dx in ti.static(range(2)):
+        for dy in ti.static(range(2)):
+            for dz in ti.static(range(2)):
+                w = (1 - f[0] if dx == 0 else f[0]) * (1 - f[1] if dy == 0 else f[1]) * (1 - f[2] if dz == 0 else f[2])
+                idx = I + ti.Vector([dx, dy, dz])
+                res += w * field[idx]
+    return res
+
+
+if __name__ == "__main__":
+    ti.init(arch=ti.gpu)
+    res = (65, 65, 65)
+    dx = 1.0 / 64
+    phi = ti.field(float, shape=res)
+    load_levelset_from_obj(phi, dx, "dataset/cctv_simplified.obj", "dataset/cctv.npy")
+    # load_levelset_from_obj(phi, dx, "dataset/cube.obj", "dataset/cube.npy")

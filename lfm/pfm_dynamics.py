@@ -1923,7 +1923,7 @@ class PfmDynamics:
                 )
             else:
                 for d in range(self.dim):
-                    copy3D_grad_with_time(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_u.data[d], idx[1], idx[1])
+                    copy3D_with_time.grad(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], idx[1], idx[1])
 
             # Leapfrog RK4 advection gradient
             for d in range(self.dim):

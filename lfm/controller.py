@@ -482,49 +482,36 @@ class Polar_Controller3D:
         self.needs_grad = needs_grad
 
         # geometry hyperparameters
-        self.DOFs_center = 9
+        self.DOFs_section = 10
         self.DOFs_polar = 1
+
         self.sub_theta = 2 * np.pi / self.DOFs_polar
+        self.sub_z = 1.0 / (self.DOFs_section - 1)
         self.sigmoid_coeff = 10.0
 
+        self.z_params = ti.field(float, shape=(2), needs_grad=self.needs_grad)
+        self.center_params0 = ti.field(float, shape=(2 * self.DOFs_section))
+        self.center_params = ti.field(float, shape=(2 * self.DOFs_section), needs_grad=self.needs_grad)
+        self.polar_params = ti.field(float, shape=(self.DOFs_section * self.DOFs_polar), needs_grad=self.needs_grad)
+
+        # volume
         self.volume = ti.field(float, shape=(), needs_grad=self.needs_grad)
         self.volume_tgt = ti.field(float, shape=())
 
-        self.center_pos_param = ti.field(float, shape=(3), needs_grad=self.needs_grad)
-        self.center_params = ti.field(float, shape=(3 * self.DOFs_center), needs_grad=self.needs_grad)
-        self.center_params_constant = ti.field(float, shape=(3 * self.DOFs_center))
-        self.polar_params = ti.field(float, shape=(self.DOFs_center * self.DOFs_polar), needs_grad=self.needs_grad)
-
     # * initialize weight
     def init_weights(self):
-        # set the center position
-        self.center_pos_param.from_numpy(np.array([0.3, 0.5, 0.5], dtype=np.float32))
+        # set section position
+        self.z_params.from_numpy(np.array([0.25, 0.75], dtype=np.float32))
 
-        # set section center(offset to the center)
-        # fmt: off
-        np_params = np.array(
-                [
-                    -0.12, 0.0, 0.0,
-                    -0.09, 0.0, 0.0,
-                    -0.06, 0.0, 0.0,
-                    -0.03, 0.0, 0.0,
-                    0.0, 0.0, 0.0,
-                    0.03, 0.0, 0.0,
-                    0.06, 0.0, 0.0,
-                    0.09, 0.0, 0.0,
-                    0.12, 0.0, 0.0,
-                ],
-                dtype=np.float32,
-            )
-        # fmt: on
-        self.center_params.from_numpy(np_params)
-        self.center_params_constant.from_numpy(np_params)
+        # set center paramas
+        self.center_params.fill(0.5)
+        self.center_params0.fill(0.5)
 
-        # 0.5 radius
-        Ns = self.DOFs_polar
-        np_params = np.zeros((self.DOFs_center * Ns), dtype=np.float32)
-        for i in range(self.DOFs_center):
-            np_params[i * Ns : (i + 1) * Ns] = self.sigmoid_inv(0.02 * i + 0.01, self.sigmoid_coeff)
+        # set polar params
+        Ns, Np = self.DOFs_section, self.DOFs_polar
+        np_params = np.zeros((Ns * Np), dtype=np.float32)
+        for i in range(self.DOFs_section):
+            np_params[i * Np : (i + 1) * Np] = self.sigmoid_inv(0.03 * i + 0.03, self.sigmoid_coeff)
         self.polar_params.from_numpy(np_params)
 
         # calculate the target volume
@@ -575,11 +562,12 @@ class Polar_Controller3D:
         y, z: the position in the section plane
         """
         # scale ratio
-        ratio = ti.pow(self.volume_tgt[None] / (self.volume[None] + 1e-6), 1.0 / 2.0)
+        ratio = ti.sqrt(self.volume_tgt[None] / (self.volume[None] + 1e-6))
         # get the theta
-        yy = y - (self.center_params_constant[3 * section_id + 1] * ratio + self.center_pos_param[1])
-        zz = z - (self.center_params_constant[3 * section_id + 2] * ratio + self.center_pos_param[2])
-        theta = ti.atan2(zz, yy)
+        # ! actually here should add ratio to normalize the shape
+        yy = y - self.center_params0[2 * section_id]
+        zz = z - self.center_params0[2 * section_id + 1]
+        theta = ti.atan2(zz, yy)  # ! gradient nan
         radius = ti.sqrt(yy * yy + zz * zz)
 
         weight_sum = 0.0
@@ -594,28 +582,35 @@ class Polar_Controller3D:
             w = self.B_spline(dist)
             weight_sum += w
             # get the value
-            radius_sum += w * self.sigmoid(self.polar_params[section_id * self.DOFs_polar + i], self.sigmoid_coeff) * ratio
+            polar_id = section_id * self.DOFs_polar + i
+            radius_sum += w * self.sigmoid(self.polar_params[polar_id], self.sigmoid_coeff) * ratio
 
         return radius - radius_sum / weight_sum
 
     @ti.func
     def get_phi(self, pos: ti.template()):
-        """
-        Get the phi value at pos
-        phi = sum(w * section_phi) / sum(w)
-        """
-        phi_sum = 1e-3
-        weight_sum = 1e-3
-        for i in ti.static(range(self.DOFs_center)):
-            # get the weight
-            dist = ti.abs(pos[0] - (self.center_params_constant[3 * i] + self.center_pos_param[0]))
-            w = self.B_spline(dist, coeff=0.1)
-            if w > 1e-3:
-                # get the section phi
-                weight_sum += w
-                phi_sum += w * self.get_section_phi(pos[1], pos[2], i)
+        """Compute phi value at given position using cubic B-spline interpolation"""
+        phi_val = 1.0  # default value if out of range
 
-        return phi_sum / weight_sum
+        if pos[0] >= self.z_params[0] and pos[0] <= self.z_params[1]:
+            # normalized distance along z-axis
+            dist = (pos[0] - self.z_params[0]) / self.sub_z
+            base_id = ti.floor(dist)
+            t = dist - base_id
+
+            phi_sum = 0.0
+            w_sum = 0.0
+            for i in ti.static(range(-1, 3)):
+                section_id = int(base_id + i)
+                if 0 <= section_id < self.DOFs_section:
+                    w = self.B_spline(t - i)
+                    phi_sum += w * self.get_section_phi(pos[1], pos[2], section_id)
+                    w_sum += w
+
+            if w_sum > 0:
+                phi_val = phi_sum / w_sum
+
+        return phi_val
 
     # * calculate volume
     @ti.func
@@ -630,16 +625,14 @@ class Polar_Controller3D:
 
     @ti.kernel
     def calculate_volume(self, volume: ti.template()):
-        for i in range(self.DOFs_center - 1):
+        for i in range(self.DOFs_section - 1):
             area1 = self.calculate_section_area(i)
             area2 = self.calculate_section_area(i + 1)
-            h1 = self.center_params_constant[3 * i]
-            h2 = self.center_params_constant[3 * (i + 1)]
-            volume[None] += (area1 + area2 + ti.sqrt(area1 * area2)) * (h2 - h1) / 3.0
+            volume[None] += (area1 + area2 + ti.sqrt(area1 * area2)) * self.sub_z / 3.0
 
     # * gradient descent
     def clear_grad(self):
-        self.center_pos_param.grad.fill(0.0)
+        self.z_params.grad.fill(0.0)
         self.center_params.grad.fill(0.0)
         self.polar_params.grad.fill(0.0)
 
@@ -651,8 +644,7 @@ class Polar_Controller3D:
         Get the shape list of the MLP model.
         """
         shape_list = [
-            (3 * self.DOFs_center),
-            (self.DOFs_center * self.DOFs_polar),
+            (self.DOFs_section * self.DOFs_polar),
         ]
 
         return shape_list
@@ -662,7 +654,6 @@ class Polar_Controller3D:
         Get the parameters of the MLP model.
         """
         params = [
-            self.center_params,
             self.polar_params,
         ]
 
