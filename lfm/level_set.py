@@ -901,14 +901,14 @@ class NeuralLevelSet3D:
     def init_control_params(self):
         # sphere parameters
         self.radius.from_numpy(np.array([0.2]).astype(np.float32))
-        self.center.from_numpy(np.array([0.25, 0.5, 0.5]).astype(np.float32))
+        self.center.from_numpy(np.array([0.5, 0.5, 0.5]).astype(np.float32))
 
         # polar controller
         for i in range(self.polar_num):
             self.polar_controllers[i].init_weights()
 
         # orientation parameters
-        self.load_levelset(self.phi0, "dataset/cctv.npy")
+        # self.load_levelset(self.phi0, "dataset/cctv.npy")
         self.theta.from_numpy(np.array([0.0]).astype(np.float32))
 
     # * Main function

@@ -50,17 +50,22 @@ class Simulator:
         # backward optimization
         self.loss_list = []
         self.loss_func = LossFunc(dim=self.dim)
+        self.intermediate_loss_idx = 0
+        self.intermediate_loss_list = []
+
         self.optimizer = TorchAdamOptimizer(
             params_list=self.pfm_dyn.level_set.get_parameter(),
             # params_list=self.pfm_dyn.pfm_wind.get_parameter(),
             lr=self.learning_rate,
             betas=(0.9, 0.999),
             warmup_steps=self.N_iters * 0.1,
+            smoothing_K=0,
+            sigma=0.01,
         )
         self.monitor = None
         if self.use_wandb:
             self.monitor = wandb.init(
-                project="DiffLPFM",  # TODO: Need to be set each time
+                project="DiffLFM",  # TODO: Need to be set each time
                 name=self.exp_name,
                 config=config,
             )
@@ -82,6 +87,7 @@ class Simulator:
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
+        # self.pfm_dyn.level_set.load_ckpts(self.file_path)
 
         # * set goal smoke color
 
@@ -326,19 +332,43 @@ class Simulator:
                 return
 
             # Mode1: Backward simulation
-            if self.use_gradient_descent and total_idx == self.total_steps:
-                self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
+            if not self.use_total_time:
+                # use total steps
+                if self.use_gradient_descent and total_idx == self.total_steps:
+                    self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
+            else:
+                # use total time
+                if self.use_gradient_descent and (total_idx + 1) % self.reinit_every == 0 and self.pfm_dyn.accumulated_dt >= self.total_time:
+                    self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
 
             # Mode2: Forward simulation
             if not self.use_gradient_descent and total_idx % self.visualize_every == 0:
                 self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
                 frame_idx[0] += 1
 
+        def compute_dt():
+            # use total step
+            dt = self.fixed_dt if not self.use_CFL else self.pfm_dyn.calculate_CFL(tU=0, CFL=self.CFL)
+
+            # use total time
+            if self.use_total_time:
+                time_mark = self.total_time
+                if self.use_gradient_descent and self.use_intermediate_loss:
+                    time_mark = min(
+                        time_mark,
+                        self.intermediate_loss_start + self.intermediate_loss_idx * self.intermediate_loss_every,
+                    )
+                if self.pfm_dyn.accumulated_dt + dt * self.reinit_every > time_mark:
+                    dt = (time_mark - self.pfm_dyn.accumulated_dt) / self.reinit_every + 1e-5
+
+            self.pfm_dyn.curr_dt[episode_idx] = dt
+            return dt
+
         # Load the checkpoint: mac_uprime_ckpt episode_idx -> mac_uprime 0(0)
         self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx)
 
         # * CFL Condition: inner step in the same episode uses the same dt
-        dt = self.fixed_dt if not self.use_CFL else self.pfm_dyn.calculate_CFL(tU=0, CFL=self.CFL)
+        dt = compute_dt()
         inner_steps = self.reinit_every
         if not self.use_total_time:  # use total steps
             inner_steps = min(inner_steps, self.total_steps - episode_idx * self.reinit_every + 1)
@@ -361,15 +391,9 @@ class Simulator:
             # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
-            # * Compute the intermediate loss
+            # compute intermediate loss
             if self.use_gradient_descent and self.use_intermediate_loss:
-                episode_offset = episode_idx - self.intermediate_loss_start
-                if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
-                    self.loss_func.compute_U_MSE3D(
-                        *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
-                        *self.pfm_dyn.level_set.mac_alpha[0].data,
-                        time_step=episode_idx + 1,
-                    )
+                self.compute_intermediate_loss(episode_idx, True)
 
     @ti.ad.grad_for(one_episode)
     def one_episode_grad(self, episode_idx: int, frame_idx: list):
@@ -383,7 +407,7 @@ class Simulator:
         # * Recover intermediate state
         start_time = time.time()
         self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx)
-        dt = self.fixed_dt if not self.use_CFL else self.pfm_dyn.calculate_CFL(tU=0, CFL=self.CFL)
+        dt = self.pfm_dyn.curr_dt[episode_idx]
         inner_steps = self.reinit_every
         if not self.use_total_time:  # use total steps
             inner_steps = min(inner_steps, self.total_steps - episode_idx * self.reinit_every + 1)
@@ -402,13 +426,7 @@ class Simulator:
         if inner_steps == self.reinit_every:
             # intermediate loss
             if self.use_intermediate_loss:
-                episode_offset = episode_idx - self.intermediate_loss_start
-                if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
-                    self.loss_func.compute_U_MSE3D.grad(
-                        *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
-                        *self.pfm_dyn.level_set.mac_alpha[0].data,
-                        time_step=episode_idx + 1,
-                    )
+                self.compute_intermediate_loss_grad(episode_idx, True)
 
             # mac_uprime_ckpt.grad episode_idx+1 -> mac_uprime n(n+1)
             self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
@@ -448,6 +466,8 @@ class Simulator:
 
         frame_idx = [0] if iter == -1 else [iter]  # use iter as frame_idx for backward simulation
         self.pfm_dyn.accumulated_dt = 0.0
+        self.intermediate_loss_idx = 0
+        self.intermediate_loss_list = []
 
         # ! Total Steps
         if not self.use_total_time:
@@ -487,32 +507,68 @@ class Simulator:
         # clear the global gradient of dynamics
         self.pfm_dyn.clear_global_grad()
 
+    def compute_intermediate_loss(self, episode_idx: int, verbose: bool):
+        flag = False
+        if not self.use_total_time:
+            # use total steps
+            episode_offset = episode_idx - self.intermediate_loss_start
+            if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
+                flag = True
+        else:
+            # use total time
+            if self.pfm_dyn.accumulated_dt >= self.intermediate_loss_start + self.intermediate_loss_idx * self.intermediate_loss_every:
+                self.intermediate_loss_idx += 1
+                flag = True
+
+        if flag:
+            self.loss_func.compute_U_MSE3D(
+                *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+                *self.pfm_dyn.level_set.mac_alpha[0].data,
+                time_step=episode_idx + 1,
+            )
+            self.intermediate_loss_list.append(episode_idx)
+            if verbose:
+                print(
+                    f"[Loss] Compute intermediate loss at time {self.intermediate_loss_start + (self.intermediate_loss_idx - 1) * self.intermediate_loss_every}, episode {episode_idx}.\n"
+                )
+
+    def compute_intermediate_loss_grad(self, episode_idx: int, verbose: bool):
+        if episode_idx in self.intermediate_loss_list:
+            self.loss_func.compute_U_MSE3D.grad(
+                *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+                *self.pfm_dyn.level_set.mac_alpha[0].data,
+                time_step=episode_idx + 1,
+            )
+
+            if verbose:
+                print(f"[Backprop] Compute intermediate loss grad at episode {episode_idx}.\n")
+
     def compute_loss(self, episode_idx: int, verbose=False):
         # self.loss_func.compute_smokeAB_MSE2D(
         #     smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
         #     smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
-        #     A_step=self.episodes_idx,
+        #     A_step=episode_idx,
         #     B_step=0,
         # )
         # self.loss_func.compute_smoke_MSE2D(
         #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-        #     time_step=self.episodes_idx,
+        #     time_step=episode_idx,
         # )
         # self.loss_func.compute_U_MSE2D(
         #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
         #     *self.pfm_dyn.level_set.mac_alpha[0].data
-        #     time_step=self.episodes_idx,
+        #     time_step=episode_idx,
         # )
         # self.loss_func.compute_UV_MSE2D(
         #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data
         #     *self.pfm_dyn.pfm_wind.mac_goal_u.data,
-        #     u_step=self.episodes_idx,
+        #     u_step=episode_idx,
         #     v_step=0,
         # )
         # self.loss_func.compute_U_MSE3D(
         #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
         #     *self.pfm_dyn.level_set.mac_alpha[0].data,
-        #     time_step=self.episodes_idx,
+        #     time_step=episode_idx,
         # )
 
         # * Calculated in intermediate steps

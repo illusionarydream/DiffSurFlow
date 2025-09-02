@@ -486,7 +486,6 @@ class Polar_Controller3D:
         self.DOFs_polar = 1
 
         self.sub_theta = 2 * np.pi / self.DOFs_polar
-        self.sub_z = 1.0 / (self.DOFs_section - 1)
         self.sigmoid_coeff = 10.0
 
         self.z_params = ti.field(float, shape=(2), needs_grad=self.needs_grad)
@@ -511,7 +510,7 @@ class Polar_Controller3D:
         Ns, Np = self.DOFs_section, self.DOFs_polar
         np_params = np.zeros((Ns * Np), dtype=np.float32)
         for i in range(self.DOFs_section):
-            np_params[i * Np : (i + 1) * Np] = self.sigmoid_inv(0.03 * i + 0.03, self.sigmoid_coeff)
+            np_params[i * Np : (i + 1) * Np] = self.sigmoid_inv(0.02 * i + 0.02, self.sigmoid_coeff)
         self.polar_params.from_numpy(np_params)
 
         # calculate the target volume
@@ -594,7 +593,8 @@ class Polar_Controller3D:
 
         if pos[0] >= self.z_params[0] and pos[0] <= self.z_params[1]:
             # normalized distance along z-axis
-            dist = (pos[0] - self.z_params[0]) / self.sub_z
+            sub_z = (self.z_params[1] - self.z_params[0]) / (self.DOFs_section - 1)
+            dist = (pos[0] - self.z_params[0]) / sub_z
             base_id = ti.floor(dist)
             t = dist - base_id
 
@@ -606,9 +606,9 @@ class Polar_Controller3D:
                     w = self.B_spline(t - i)
                     phi_sum += w * self.get_section_phi(pos[1], pos[2], section_id)
                     w_sum += w
-
-            if w_sum > 0:
-                phi_val = phi_sum / w_sum
+            phi_val = phi_sum / w_sum
+        else:
+            phi_val = ti.max(pos[0] - self.z_params[1], self.z_params[0] - pos[0])
 
         return phi_val
 
@@ -628,7 +628,7 @@ class Polar_Controller3D:
         for i in range(self.DOFs_section - 1):
             area1 = self.calculate_section_area(i)
             area2 = self.calculate_section_area(i + 1)
-            volume[None] += (area1 + area2 + ti.sqrt(area1 * area2)) * self.sub_z / 3.0
+            volume[None] += (area1 + area2 + ti.sqrt(area1 * area2)) / 3.0  # h is constant and ignored
 
     # * gradient descent
     def clear_grad(self):

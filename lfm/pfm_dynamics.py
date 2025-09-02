@@ -90,7 +90,7 @@ class PfmDynamics:
 
         # CFL related
         self.max_speed = ti.field(float, shape=(self.steps_shape[0],))
-        self.curr_dt = ti.field(float, shape=(self.steps_shape[0],))
+        self.curr_dt = ti.field(float, shape=(self.steps_shape[1],))
         self.accumulated_dt = 0.0
 
         # time list
@@ -1089,7 +1089,7 @@ class PfmDynamics:
         u_hat[1] = F[N]^T * u_hat[0](interp at phi[N])
         u_hat[2] = 0.5*(u_hat[1] - u0[0])
         u1[N+1] = u_hat[0] - T[0]^T * u_hat[2](interp at psi[0])
-        clamp(u[N+1], val_min, val_max) and stablize.
+        Choice: clamp(u[N+1], val_min, val_max) and stablize.
         """
         # Step 1: u_hat[0] = T[0]^T * u0[0](interp at psi[0])
         for i, j in ti.ndrange(u_x0.shape[1], u_x0.shape[2]):
@@ -1206,10 +1206,10 @@ class PfmDynamics:
     @ti.kernel
     def BFECC_stablize2D(self, u_x1: ti.template(), u_y1: ti.template(), tU: int):
         # Step 5: clamp(u1[N+1], val_min, val_max)
-        for i, j in ti.ndrange(u_x1.shape[1], u_x1.shape[2]):
-            u_x1[tU, i, j] = clamp(u_x1[tU, i, j], -1, 1)
-        for i, j in ti.ndrange(u_y1.shape[1], u_y1.shape[2]):
-            u_y1[tU, i, j] = clamp(u_y1[tU, i, j], -1, 1)
+        # for i, j in ti.ndrange(u_x1.shape[1], u_x1.shape[2]):
+        #     u_x1[tU, i, j] = clamp(u_x1[tU, i, j], -1, 1)
+        # for i, j in ti.ndrange(u_y1.shape[1], u_y1.shape[2]):
+        #     u_y1[tU, i, j] = clamp(u_y1[tU, i, j], -1, 1)
 
         # ! TRICK: AIR boundary set to zero
         for i in range(self.res[1] + 1):
@@ -1252,7 +1252,7 @@ class PfmDynamics:
         u_hat[1] = F[N]^T * u_hat[0](interp at phi[N])
         u_hat[2] = 0.5*(u_hat[1] - u0[0])
         u1[N+1] = u_hat[0] - T[0]^T * u_hat[2](interp at psi[0])
-        clamp(u[N+1], val_min, val_max) and stabilize
+        Choice: clamp(u[N+1], val_min, val_max) and stabilize
         """
         # Step 1: u_hat[0] = T[0]^T * u0[0](interp at psi[0])
         for i, j, k in ti.ndrange(u_x0.shape[1], u_x0.shape[2], u_x0.shape[3]):
@@ -1407,13 +1407,13 @@ class PfmDynamics:
     @ti.kernel
     def BFECC_stablize3D(self, u_x1: ti.template(), u_y1: ti.template(), u_z1: ti.template(), tU: int):
         # Step 5: clamp(u1[tU], val_min, val_max)
-        threshold = 0.4
-        for i, j, k in ti.ndrange(u_x1.shape[1], u_x1.shape[2], u_x1.shape[3]):
-            u_x1[tU, i, j, k] = clamp(u_x1[tU, i, j, k], -threshold, threshold)
-        for i, j, k in ti.ndrange(u_y1.shape[1], u_y1.shape[2], u_y1.shape[3]):
-            u_y1[tU, i, j, k] = clamp(u_y1[tU, i, j, k], -threshold, threshold)
-        for i, j, k in ti.ndrange(u_z1.shape[1], u_z1.shape[2], u_z1.shape[3]):
-            u_z1[tU, i, j, k] = clamp(u_z1[tU, i, j, k], -threshold, threshold)
+        # threshold = 1.0
+        # for i, j, k in ti.ndrange(u_x1.shape[1], u_x1.shape[2], u_x1.shape[3]):
+        #     u_x1[tU, i, j, k] = clamp(u_x1[tU, i, j, k], -threshold, threshold)
+        # for i, j, k in ti.ndrange(u_y1.shape[1], u_y1.shape[2], u_y1.shape[3]):
+        #     u_y1[tU, i, j, k] = clamp(u_y1[tU, i, j, k], -threshold, threshold)
+        # for i, j, k in ti.ndrange(u_z1.shape[1], u_z1.shape[2], u_z1.shape[3]):
+        #     u_z1[tU, i, j, k] = clamp(u_z1[tU, i, j, k], -threshold, threshold)
 
         # ! TRICK: AIR boundary set to zero
         for i, k in ti.ndrange(self.res[1] + 1, self.res[2]):
@@ -1659,6 +1659,7 @@ class PfmDynamics:
             self.max_speed,
             tU=tU,
         )
+
         return CFL * self.dx / self.max_speed[tU]
 
     # * MAIN FUNCTION: Advection
