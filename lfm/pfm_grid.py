@@ -45,7 +45,7 @@ class PfmGrid:
         self.mac_T = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
 
         # pressure storage: use for pressure projection gradient computation
-        self.mac_p = MacField(dim, res, steps_shape[0], float, float)
+        self.grid_p = ti.field(float, shape=(steps_shape[0], *res), needs_grad=needs_grad)
 
         # auxiliary fields
         self.grid_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=needs_grad)

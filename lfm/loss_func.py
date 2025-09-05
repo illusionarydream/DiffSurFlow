@@ -13,6 +13,7 @@ class LossFunc:
 
         # for param normalization
         self.U_sum = ti.field(float, shape=(), needs_grad=True)
+        self.P_sum = ti.field(float, shape=(100), needs_grad=True)
         self.param_sum = ti.field(float, shape=(), needs_grad=True)
 
         # some weights
@@ -24,9 +25,11 @@ class LossFunc:
         self.loss.fill(0.0)
 
         self.U_sum.fill(0.0)
+        self.P_sum.fill(0.0)
         self.param_sum.fill(0.0)
 
         self.U_sum.grad.fill(0.0)
+        self.P_sum.grad.fill(0.0)
         self.param_sum.grad.fill(0.0)
 
     # Compute the loss for the smoke field
@@ -122,6 +125,28 @@ class LossFunc:
         # velocity
         for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
             self.U_sum[None] += ((ux[u_step, i, j] - vx[v_step, i, j]) ** 2 + (uy[u_step, i, j] - vy[v_step, i, j]) ** 2) * self.k_vel
+
+    @ti.kernel
+    def compute_pressure3D(
+        self,
+        p: ti.template(),
+        ux_alpha: ti.template(),
+        uy_alpha: ti.template(),
+        uz_alpha: ti.template(),
+        P_step: ti.i32,
+        loss_idx: ti.i32,
+    ):
+        # NOTE: only compute the x-axis forces
+        for i, j, k in ti.ndrange(ux_alpha.shape[0], ux_alpha.shape[1], ux_alpha.shape[2]):
+            if ux_alpha[i, j, k] < 1 - 1e-6:
+                pl = sample3D_with_time(p, i - 1, j, k, P_step)
+                pr = sample3D_with_time(p, i, j, k, P_step)
+                self.P_sum[loss_idx] += (pr - pl) * (1.0 - ux_alpha[i, j, k])
+
+    @ti.kernel
+    def compute_pressure_final3D(self, N: int):
+        for idx in range(N):
+            self.U_sum[None] += self.P_sum[idx] ** 2 * self.k_vel / N
 
     @ti.kernel
     def compute_param_L2(

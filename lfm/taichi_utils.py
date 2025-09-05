@@ -331,6 +331,12 @@ def copy2D_with_dst_time(source: ti.template(), dest: ti.template(), dst_step: i
         dest[dst_step, i, j] = source[i, j]
 
 
+@ti.kernel
+def copy3D_with_dst_time(source: ti.template(), dest: ti.template(), dst_step: int):
+    for i, j, k in ti.ndrange(source.shape[0], source.shape[1], source.shape[2]):
+        dest[dst_step, i, j, k] = source[i, j, k]
+
+
 # Copy grad with time
 @ti.kernel
 def copy1D_grad_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):

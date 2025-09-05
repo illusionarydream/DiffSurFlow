@@ -33,14 +33,42 @@ class PfmDynamics:
         self.dx = self.pfm_grid.dx
         self.reset_grid()
 
-        # * Initialize level set
-        # AIR = Dirichlet, SOLID = Neumann
-        # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
-        # self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
-        # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
-        self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
+        # * Define function dimension
+        if self.dim == 2:
+            # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
+            self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
+            level_set_cls = NeuralLevelSet2D
+            MGPCG_cls = MGPCG_2
+            self.calc_max_speed = self.calc_max_speed2D
+            self.RK4_grid = self.RK4_grid2D
+            self.RK4_grid_adjoint = self.RK4_grid2D_adjoint
+            self.RK4_advect = self.RK4_advect2D
+            self.RK4_advect_adjoint = self.RK4_advect2D_adjoint
+            self.RK2_advect = self.RK2_advect2D
+            self.RK2_advect_adjoint = self.RK2_advect2D_adjoint
+            self.BFECC_forward = self.BFECC2D
+            self.BFECC_adjoint = self.BFECC2D_adjoint
+            self.BFECC_stablize = self.BFECC_stablize2D
+            self.copy_with_time = copy2D_with_time
 
-        level_set_cls = NeuralLevelSet2D if self.dim == 2 else NeuralLevelSet3D
+        elif self.dim == 3:
+            # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
+            self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
+            level_set_cls = NeuralLevelSet3D
+            MGPCG_cls = MGPCG_3
+            self.calc_max_speed = self.calc_max_speed3D
+            self.RK4_grid = self.RK4_grid3D
+            self.RK4_grid_adjoint = self.RK4_grid3D_adjoint
+            self.RK4_advect = self.RK4_advect3D
+            self.RK4_advect_adjoint = self.RK4_advect3D_adjoint
+            self.RK2_advect = self.RK2_advect3D
+            self.RK2_advect_adjoint = self.RK2_advect3D_adjoint
+            self.BFECC_forward = self.BFECC3D
+            self.BFECC_adjoint = self.BFECC3D_adjoint
+            self.BFECC_stablize = self.BFECC_stablize3D
+            self.copy_with_time = copy3D_with_time
+
+        # * Initialize level set
         self.level_set = level_set_cls(
             dim=self.dim,
             res=self.res,
@@ -67,18 +95,7 @@ class PfmDynamics:
         )
 
         # Solver setup
-        MGPCG_cls = MGPCG_2 if self.dim == 2 else MGPCG_3
         self.solver = MGPCG_cls(
-            boundary_types=self.boundary_types,
-            mac_types=self.level_set.mac_types,
-            mac_alpha=self.level_set.mac_alpha,
-            cell_types=self.level_set.cell_type,
-            mac_usolid=self.level_set.mac_usolid,
-            N=self.res,
-            base_level=3,
-        )
-        MGPCG_adjoint_cls = MGPCG_2_adjoint if self.dim == 2 else MGPCG_3_adjoint
-        self.solver_adjoint = MGPCG_adjoint_cls(
             boundary_types=self.boundary_types,
             mac_types=self.level_set.mac_types,
             mac_alpha=self.level_set.mac_alpha,
@@ -594,10 +611,6 @@ class PfmDynamics:
         tU_mid: int,
         tU_out: int,
     ):
-        """
-        MODE1: Leapfrog midpoint RK4 advection method.
-        MODE2: Uniform RK4 advection method.
-        """
         # kernel fusion: RK4 + Advect u_x
         for i, j in ti.ndrange(u_x1.shape[1], u_x1.shape[2]):
             neg_dt = -1 * dt  # travel back in time
@@ -1053,6 +1066,260 @@ class PfmDynamics:
             u1_adj += 0.5 * neg_dt * psi_x1_adj
             dT_x_dt1_adj += 0.5 * neg_dt * T_x1_adj
             # first order adjoint
+            grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x0[i, j, k])
+            psi_x0_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u1_adj,
+                grad_u_at_psi1_adj,
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x0[i, j, k],
+                tU_mid,
+            )
+
+    # RK2 semi-lagrangian advection methods
+    @ti.kernel
+    def RK2_advect2D(
+        self,
+        u_x1: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        psi_x0: ti.template(),
+        T_x0: ti.template(),
+        dt: float,
+        tU_in: int,
+        tU_mid: int,
+        tU_out: int,
+    ):
+        for i, j in ti.ndrange(u_x1.shape[1], u_x1.shape[2]):
+            neg_dt = -1 * dt  # travel back in time
+
+            # first step: k1
+            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x0[i, j],
+                tU_mid,
+            )
+            dT_x_dt1 = grad_u_at_psi @ T_x0[i, j]
+
+            # midpoint step: k2
+            psi_mid = psi_x0[i, j] + 0.5 * neg_dt * u1
+            T_mid = T_x0[i, j] + 0.5 * neg_dt * dT_x_dt1
+
+            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_mid,
+                tU_mid,
+            )
+            dT_x_dt2 = grad_u_at_psi @ T_mid
+
+            # final advance
+            psi_x_out = psi_x0[i, j] + neg_dt * u2
+            T_x_out = T_x0[i, j] + neg_dt * dT_x_dt2
+
+            # advect velocity
+            u_x_out, _ = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x_out,
+                tU_in,  # Leapfrog origin velocity at tU-1
+            )
+            u_x1[tU_out, i, j] = T_x_out.dot(u_x_out)
+
+    @ti.kernel
+    def RK2_advect2D_adjoint(
+        self,
+        u_x1: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        psi_x0: ti.template(),  # constant, (res[0], res[1])
+        T_x0: ti.template(),  # constant, (res[0], res[1])
+        dt: float,
+        tU_in: int,
+        tU_mid: int,
+        tU_out: int,
+    ):
+        """
+        Leapfrog midpoint RK2 advection method.
+        mac_u0(tU-1) -> mac_umid(tU) -> mac_u1(tU+1)
+        """
+        for i, j in ti.ndrange(u_x1.shape[1], u_x1.shape[2]):
+            neg_dt = -1 * dt  # backward in time
+
+            # * Recover intermediate results.
+            # first step k1
+            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x0[i, j], tU_mid)
+            dT_x_dt1 = grad_u_at_psi1 @ T_x0[i, j]
+
+            # midpoint step k2
+            psi_mid = psi_x0[i, j] + 0.5 * neg_dt * u1
+            T_mid = T_x0[i, j] + 0.5 * neg_dt * dT_x_dt1
+
+            u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU_mid)
+            dT_x_dt2 = grad_u_at_psi2 @ T_mid
+
+            # final advance
+            psi_x_out = psi_x0[i, j] + neg_dt * u2
+            T_x_out = T_x0[i, j] + neg_dt * dT_x_dt2
+
+            # advect velocity
+            u_x_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x_out, tU_in)
+            u_x1[tU_out, i, j] = T_x_out.dot(u_x_out)
+
+            # * Backpropagate the adjoint.
+            T_x_out_adj = u_x1.grad[tU_out, i, j] * u_x_out
+            u_x_out_adj = u_x1.grad[tU_out, i, j] * T_x_out
+
+            psi_x_out_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_x_out_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_x_out,
+                tU_in,
+            )
+
+            # RK2 adjoint propagation
+            u2_adj = neg_dt * psi_x_out_adj
+            dT_x_dt2_adj = neg_dt * T_x_out_adj
+
+            # midpoint step adjoint
+            T_mid_adj = grad_u_at_psi2.transpose() @ dT_x_dt2_adj
+            grad_u_at_psi2_adj = dT_x_dt2_adj.outer_product(T_mid)
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u2_adj,
+                grad_u_at_psi2_adj,
+                u_x0,
+                u_y0,
+                psi_mid,
+                tU_mid,
+            )
+
+            u1_adj = 0.5 * neg_dt * psi_mid_adj
+            dT_x_dt1_adj = 0.5 * neg_dt * T_mid_adj
+
+            # first step adjoint
+            grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x0[i, j])
+            psi_x0_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u1_adj,
+                grad_u_at_psi1_adj,
+                u_x0,
+                u_y0,
+                psi_x0[i, j],
+                tU_mid,
+            )
+
+    @ti.kernel
+    def RK2_advect3D(
+        self,
+        u_x1: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_z0: ti.template(),
+        psi_x0: ti.template(),
+        T_x0: ti.template(),
+        dt: float,
+        tU_in: int,
+        tU_mid: int,
+        tU_out: int,
+    ):
+        """
+        Leapfrog midpoint RK2 advection method for 3D fields.
+        mac_u0(tU-1) -> mac_umid(tU) -> mac_u1(tU+1)
+        """
+        for i, j, k in ti.ndrange(u_x1.shape[1], u_x1.shape[2], u_x1.shape[3]):
+            neg_dt = -1 * dt
+
+            # --- Forward RK2 ---
+            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_x0[i, j, k], tU_mid)
+            dT_x_dt1 = grad_u_at_psi1 @ T_x0[i, j, k]
+
+            # midpoint step
+            psi_mid = psi_x0[i, j, k] + 0.5 * neg_dt * u1
+            T_mid = T_x0[i, j, k] + 0.5 * neg_dt * dT_x_dt1
+
+            u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_mid, tU_mid)
+            dT_x_dt2 = grad_u_at_psi2 @ T_mid
+
+            # final advect
+            psi_x_out = psi_x0[i, j, k] + neg_dt * u2
+            T_x_out = T_x0[i, j, k] + neg_dt * dT_x_dt2
+
+            u_x_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_x_out, tU_in)
+            u_x1[tU_out, i, j, k] = T_x_out.dot(u_x_out)
+
+    @ti.kernel
+    def RK2_advect3D_adjoint(
+        self,
+        u_x1: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_z0: ti.template(),
+        psi_x0: ti.template(),
+        T_x0: ti.template(),
+        dt: float,
+        tU_in: int,
+        tU_mid: int,
+        tU_out: int,
+    ):
+        """
+        Leapfrog midpoint RK2 adjoint for 3D fields.
+        """
+        for i, j, k in ti.ndrange(u_x1.shape[1], u_x1.shape[2], u_x1.shape[3]):
+            neg_dt = -1 * dt
+
+            # * Recover intermediate results.
+            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_x0[i, j, k], tU_mid)
+            dT_x_dt1 = grad_u_at_psi1 @ T_x0[i, j, k]
+
+            psi_mid = psi_x0[i, j, k] + 0.5 * neg_dt * u1
+            T_mid = T_x0[i, j, k] + 0.5 * neg_dt * dT_x_dt1
+
+            u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_mid, tU_mid)
+            dT_x_dt2 = grad_u_at_psi2 @ T_mid
+
+            psi_x_out = psi_x0[i, j, k] + neg_dt * u2
+            T_x_out = T_x0[i, j, k] + neg_dt * dT_x_dt2
+
+            u_x_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_x_out, tU_in)
+
+            # * Backpropagate the adjoint.
+            T_x_out_adj = u_x1.grad[tU_out, i, j, k] * u_x_out
+            u_x_out_adj = u_x1.grad[tU_out, i, j, k] * T_x_out
+
+            psi_x_out_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_x_out_adj,
+                ti.Matrix.zero(ti.f32, 3, 3),
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_x_out,
+                tU_in,
+            )
+
+            # RK2 adjoint propagation
+            u2_adj = neg_dt * psi_x_out_adj
+            dT_x_dt2_adj = neg_dt * T_x_out_adj
+
+            # midpoint step adjoint
+            T_mid_adj = grad_u_at_psi2.transpose() @ dT_x_dt2_adj
+            grad_u_at_psi2_adj = dT_x_dt2_adj.outer_product(T_mid)
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u2_adj,
+                grad_u_at_psi2_adj,
+                u_x0,
+                u_y0,
+                u_z0,
+                psi_mid,
+                tU_mid,
+            )
+
+            u1_adj = 0.5 * neg_dt * psi_mid_adj
+            dT_x_dt1_adj = 0.5 * neg_dt * T_mid_adj
+
+            # first step adjoint
             grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x0[i, j, k])
             psi_x0_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
                 u1_adj,
@@ -1654,7 +1921,7 @@ class PfmDynamics:
     #######################################################
     # * MAIN FUNCTION: CFL
     def calculate_CFL(self, tU: int, CFL: float):
-        self.calc_max_speed3D(
+        self.calc_max_speed(
             *self.pfm_grid.mac_uprime.data,
             self.max_speed,
             tU=tU,
@@ -1672,7 +1939,7 @@ class PfmDynamics:
         # 2~n-1 steps, apply Leapfrog RK4 advection
         # mac_uprime tU -> mac_u tU+1, apply Leapfrog RK4 advection
         for d in range(self.dim):
-            self.RK4_advect3D(
+            self.RK4_advect(
                 self.pfm_grid.mac_u.data[d],
                 *self.pfm_grid.mac_uprime.data,
                 self.pfm_grid.mac_X0.data[d],
@@ -1685,10 +1952,10 @@ class PfmDynamics:
 
         # Poisson solve to get mac_uprime tU+1
         for d in range(self.dim):
-            copy3D_with_time(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], tU + 1, tU + 1)
+            self.copy_with_time(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], tU + 1, tU + 1)
         self.solver.Poisson(
             self.pfm_grid.mac_uprime,
-            self.pfm_grid.mac_p,
+            self.pfm_grid.grid_p,
             t=tU + 1,
         )
 
@@ -1731,7 +1998,7 @@ class PfmDynamics:
         Poisson solve to get mac_uprime N+1
         """
         # BFECC to get mac_u N+
-        self.BFECC3D(
+        self.BFECC_forward(
             *self.pfm_grid.mac_u.data,
             *self.pfm_grid.mac_uprime.data,
             *self.pfm_grid.mac_u_hat.data,
@@ -1741,17 +2008,17 @@ class PfmDynamics:
             *self.pfm_grid.mac_T.data,
             N,
         )
-        self.BFECC_stablize3D(
+        self.BFECC_stablize(
             *self.pfm_grid.mac_u.data,
             N + 1,
         )
 
         # Poisson solve to get mac_uprime N+1
         for d in range(self.dim):
-            copy3D_with_time(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], N + 1, N + 1)
+            self.copy_with_time(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], N + 1, N + 1)
         self.solver.Poisson(
             self.pfm_grid.mac_uprime,
-            self.pfm_grid.mac_p,
+            self.pfm_grid.grid_p,
             t=N + 1,
         )
 
@@ -1761,20 +2028,20 @@ class PfmDynamics:
         mac_uprime tU -> store -> mac_uprime_ckpt tC
         """
         for d in range(self.dim):
-            copy3D_with_time(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_uprime_ckpt.data[d], tU, tC)
+            self.copy_with_time(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_uprime_ckpt.data[d], tU, tC)
 
         # ? Smoke
-        copy3D_with_time(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
+        self.copy_with_time(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
 
     def load_checkpoint(self, tU: int, tC: int):
         """
         mac_uprime_ckpt tC -> load -> mac_uprime tU
         """
         for d in range(self.dim):
-            copy3D_with_time(self.pfm_grid.mac_uprime_ckpt.data[d], self.pfm_grid.mac_uprime.data[d], tC, tU)
+            self.copy_with_time(self.pfm_grid.mac_uprime_ckpt.data[d], self.pfm_grid.mac_uprime.data[d], tC, tU)
 
         # ? Smoke
-        copy3D_with_time(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
+        self.copy_with_time(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
 
     ########################################################
     ################## BACKWARD VERSION ####################
@@ -1784,10 +2051,10 @@ class PfmDynamics:
     def advection_grad(self, dt: float, tU: int):
         # Poisson solve to get mac_u.grad t+0.5(t+1)
         # start_time = time.time()
-        self.solver_adjoint.Poisson_adjoint(
+        self.solver.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
-            self.pfm_grid.mac_p,
+            self.pfm_grid.grid_p,
             t=tU + 1,
             use_update_alpha=True,  # TODO: whether update alpha?
         )
@@ -1796,7 +2063,7 @@ class PfmDynamics:
 
         # start_time = time.time()
         for d in range(self.dim):
-            self.RK4_advect3D_adjoint(
+            self.RK4_advect_adjoint(
                 self.pfm_grid.mac_u.data[d],
                 *self.pfm_grid.mac_uprime.data,
                 self.pfm_grid.mac_X0.data[d],
@@ -1814,7 +2081,7 @@ class PfmDynamics:
         for i in range(N - 1, -1, -1):
             # mac_phi, mac_F i+1 -> mac_phi, mac_F i
             for d in range(self.dim):
-                self.RK4_grid3D_adjoint(
+                self.RK4_grid_adjoint(
                     self.pfm_grid.mac_phi.data[d],
                     self.pfm_grid.mac_F.data[d],
                     *self.pfm_grid.mac_uprime.data,
@@ -1827,7 +2094,7 @@ class PfmDynamics:
         for i in range(0, N, 1):
             # mac_psi, mac_T i -> mac_psi, mac_T i+1
             for d in range(self.dim):
-                self.RK4_grid3D_adjoint(
+                self.RK4_grid_adjoint(
                     self.pfm_grid.mac_psi.data[d],
                     self.pfm_grid.mac_T.data[d],
                     *self.pfm_grid.mac_uprime.data,
@@ -1839,17 +2106,17 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: BFECC error correction
     def BFECC_grad(self, dt: float, N: int):
-        # mac_uprime.grad N+1 -> mac_uprime.grad N
-        self.solver_adjoint.Poisson_adjoint(
+        # mac_uprime.grad N+1 -> mac_u.grad N+1
+        self.solver.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
-            self.pfm_grid.mac_p,
+            self.pfm_grid.grid_p,
             t=N + 1,
             use_update_alpha=True,  # TODO: whether update alpha?
         )
 
         # BFECC backtrace
-        self.BFECC3D_adjoint(
+        self.BFECC_adjoint(
             *self.pfm_grid.mac_u.data,
             *self.pfm_grid.mac_uprime.data,
             *self.pfm_grid.mac_u_hat.data,
@@ -1871,7 +2138,7 @@ class PfmDynamics:
         # idx_list_phiF = [(i, i + 1, i + 1, -1) for i in range(N - 1, -1, -1)]
         for idx in idx_list_phiF:
             for d in range(self.dim):
-                self.RK4_grid3D_adjoint(
+                self.RK4_grid_adjoint(
                     self.pfm_grid.mac_phi.data[d],
                     self.pfm_grid.mac_F.data[d],
                     *self.pfm_grid.mac_uprime.data,
@@ -1887,7 +2154,7 @@ class PfmDynamics:
         # idx_list_psiT = [(i + 1, i, i + 1, 1) for i in range(0, N, 1)]
         for idx in idx_list_psiT:
             for d in range(self.dim):
-                self.RK4_grid3D_adjoint(
+                self.RK4_grid_adjoint(
                     self.pfm_grid.mac_psi.data[d],
                     self.pfm_grid.mac_T.data[d],
                     *self.pfm_grid.mac_uprime.data,
@@ -1900,31 +2167,31 @@ class PfmDynamics:
         # * Poisson solve gradient and mac_u advect gradient
         # (tU_in, tU_out, dt, use_Poisson, use_Leapfrog, tU_mid)
         # NOTE: the first two steps need Poisson solve, and the last step needs Poisson solve.
-        idx_list_mac_u = [
-            *[(i - 2, i, 2, (i >= truncated_num - 1), True, i - 1) for i in range(truncated_num, 2, -1)],
-            # first two special steps
-            (1, 2, 1, False, False, -1),
-            (0, 1, 0.5, True, False, -1),
-        ]
         # idx_list_mac_u = [
-        #     *[(i - 2, i, 2, True, True, i - 1) for i in range(truncated_num, 2, -1)],
+        #     *[(i - 2, i, 2, (i >= truncated_num - 1), True, i - 1) for i in range(truncated_num, 2, -1)],
         #     # first two special steps
-        #     (1, 2, 1, True, False, -1),
+        #     (1, 2, 1, False, False, -1),
         #     (0, 1, 0.5, True, False, -1),
         # ]
+        idx_list_mac_u = [
+            *[(i - 2, i, 2, True, True, i - 1) for i in range(truncated_num, 2, -1)],
+            # first two special steps
+            (1, 2, 1, True, False, -1),
+            (0, 1, 0.5, True, False, -1),
+        ]
         for idx in idx_list_mac_u:
             # Poisson solve gradient/ Copy mac_uprime
             if idx[3]:
-                self.solver_adjoint.Poisson_adjoint(
+                self.solver.Poisson_adjoint(
                     self.pfm_grid.mac_uprime,
                     self.pfm_grid.mac_u,
-                    self.pfm_grid.mac_p,
+                    self.pfm_grid.grid_p,
                     t=idx[1],  # tU_out
                     use_update_alpha=True,  # TODO: whether update alpha?
                 )
             else:
                 for d in range(self.dim):
-                    copy3D_with_time.grad(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], idx[1], idx[1])
+                    self.copy_with_time.grad(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], idx[1], idx[1])
 
             # Leapfrog RK4 advection gradient
             for d in range(self.dim):
@@ -1942,17 +2209,17 @@ class PfmDynamics:
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint_grad(self, tU: int, tC: int):
         for d in range(self.dim):
-            copy3D_with_time.grad(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_uprime_ckpt.data[d], tU, tC)
+            self.copy_with_time.grad(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_uprime_ckpt.data[d], tU, tC)
 
         # ? Smoke
-        copy3D_with_time.grad(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
+        self.copy_with_time.grad(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
 
     def load_checkpoint_grad(self, tU: int, tC: int):
         for d in range(self.dim):
-            copy3D_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[d], self.pfm_grid.mac_uprime.data[d], tC, tU)
+            self.copy_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[d], self.pfm_grid.mac_uprime.data[d], tC, tU)
 
         # ? Smoke
-        copy3D_with_time.grad(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
+        self.copy_with_time.grad(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
 
     # * MAIN FUNCTION: clear gradients
     def clear_temporary_grad(self):
@@ -1965,7 +2232,7 @@ class PfmDynamics:
             self.pfm_grid.mac_T.data[d].grad.fill(0.0)
             self.pfm_grid.mac_phi.data[d].grad.fill(0.0)
             self.pfm_grid.mac_F.data[d].grad.fill(0.0)
-
+        self.pfm_grid.grid_p.grad.fill(0.0)
         # ? smoke
         self.pfm_grid.grid_c.grad.fill(0.0)
         self.pfm_grid.grid_c_forward.grad.fill(0.0)
@@ -1982,6 +2249,7 @@ class PfmDynamics:
             self.pfm_grid.mac_T.data[d].grad.fill(0.0)
             self.pfm_grid.mac_phi.data[d].grad.fill(0.0)
             self.pfm_grid.mac_F.data[d].grad.fill(0.0)
+        self.pfm_grid.grid_p.grad.fill(0.0)
         self.pfm_grid.grid_u.grad.fill(0.0)
         self.pfm_grid.grid_w.grad.fill(0.0)
 

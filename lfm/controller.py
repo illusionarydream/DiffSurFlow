@@ -510,7 +510,8 @@ class Polar_Controller3D:
         Ns, Np = self.DOFs_section, self.DOFs_polar
         np_params = np.zeros((Ns * Np), dtype=np.float32)
         for i in range(self.DOFs_section):
-            np_params[i * Np : (i + 1) * Np] = self.sigmoid_inv(0.02 * i + 0.02, self.sigmoid_coeff)
+            np_params[i * Np : (i + 1) * Np] = self.sigmoid_inv(0.02 * i + 0.02, self.sigmoid_coeff)  # 10
+            # np_params[i * Np : (i + 1) * Np] = self.sigmoid_inv(0.2 * i + 0.02, self.sigmoid_coeff)  # 2
         self.polar_params.from_numpy(np_params)
 
         # calculate the target volume

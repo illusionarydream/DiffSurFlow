@@ -60,7 +60,7 @@ class Simulator:
             betas=(0.9, 0.999),
             warmup_steps=self.N_iters * 0.1,
             smoothing_K=0,
-            sigma=0.01,
+            sigma=0.001,
         )
         self.monitor = None
         if self.use_wandb:
@@ -118,7 +118,7 @@ class Simulator:
             copy3D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
         self.pfm_dyn.solver.Poisson(
             mac_u=self.pfm_dyn.pfm_grid.mac_uprime,
-            pressure=self.pfm_dyn.pfm_grid.mac_p,
+            pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
         )
 
@@ -149,7 +149,7 @@ class Simulator:
             copy3D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
         self.pfm_dyn.solver.Poisson(
             mac_u=self.pfm_dyn.pfm_grid.mac_uprime,
-            pressure=self.pfm_dyn.pfm_grid.mac_p,
+            pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
         )
 
@@ -158,10 +158,10 @@ class Simulator:
         self.pfm_dyn.save_checkpoint_grad(tU=0, tC=0)
 
         # mac_uprime.grad 0(0) -> mac_u 0(0)
-        self.pfm_dyn.solver_adjoint.Poisson_adjoint(
+        self.pfm_dyn.solver.Poisson_adjoint(
             mac_uprime=self.pfm_dyn.pfm_grid.mac_uprime,
             mac_u=self.pfm_dyn.pfm_grid.mac_u,
-            pressure=self.pfm_dyn.pfm_grid.mac_p,
+            pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
             use_update_alpha=True,  # TODO: whether update alpha?
         )
@@ -219,24 +219,12 @@ class Simulator:
                 {
                     "u": self.pfm_dyn.pfm_grid.grid_u,
                     "vort": self.pfm_dyn.pfm_grid.grid_w,
+                    "p": self.pfm_dyn.pfm_grid.grid_p.to_numpy()[inner_idx],
                     # ? Smoke
                     "c": self.pfm_dyn.pfm_grid.grid_c.to_numpy()[inner_idx],
                 },
                 self.griddir + "/cell_" + str(frame_idx),
             )
-
-            # mac pressure
-            # write_mac_grid_vtk(
-            #     self.pfm_dyn.pfm_grid.res,
-            #     self.pfm_dyn.pfm_grid.dx,
-            #     [
-            #         {
-            #             "p": self.pfm_dyn.pfm_grid.mac_p.data[d].to_numpy()[inner_idx],
-            #         }
-            #         for d in range(self.dim)
-            #     ],
-            #     [self.griddir + f"/pressure{d}_" + str(frame_idx) for d in range(self.dim)],
-            # )
 
             # mac velocity
             # write_mac_grid_vtk(
@@ -521,10 +509,16 @@ class Simulator:
                 flag = True
 
         if flag:
-            self.loss_func.compute_U_MSE3D(
-                *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+            # self.loss_func.compute_U_MSE3D(
+            #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+            #     *self.pfm_dyn.level_set.mac_alpha[0].data,
+            #     time_step=episode_idx + 1,
+            # )
+            self.loss_func.compute_pressure3D(
+                self.pfm_dyn.pfm_grid.grid_p,
                 *self.pfm_dyn.level_set.mac_alpha[0].data,
-                time_step=episode_idx + 1,
+                P_step=self.reinit_every // 2 + 1,
+                loss_idx=self.intermediate_loss_idx - 1,
             )
             self.intermediate_loss_list.append(episode_idx)
             if verbose:
@@ -534,10 +528,16 @@ class Simulator:
 
     def compute_intermediate_loss_grad(self, episode_idx: int, verbose: bool):
         if episode_idx in self.intermediate_loss_list:
-            self.loss_func.compute_U_MSE3D.grad(
-                *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+            # self.loss_func.compute_U_MSE3D.grad(
+            #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+            #     *self.pfm_dyn.level_set.mac_alpha[0].data,
+            #     time_step=episode_idx + 1,
+            # )
+            self.loss_func.compute_pressure3D.grad(
+                self.pfm_dyn.pfm_grid.grid_p,
                 *self.pfm_dyn.level_set.mac_alpha[0].data,
-                time_step=episode_idx + 1,
+                P_step=self.reinit_every // 2 + 1,
+                loss_idx=self.intermediate_loss_list.index(episode_idx),
             )
 
             if verbose:
@@ -570,6 +570,9 @@ class Simulator:
         #     *self.pfm_dyn.level_set.mac_alpha[0].data,
         #     time_step=episode_idx,
         # )
+        self.loss_func.compute_pressure_final3D(
+            N=len(self.intermediate_loss_list),
+        )
 
         # * Calculated in intermediate steps
 
