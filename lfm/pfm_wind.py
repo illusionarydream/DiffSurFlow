@@ -91,7 +91,7 @@ class PfmWind:
         # )
 
         # constant velocity initialization
-        init_func.constant_vel_func(self.grid_init_u, ti.Vector([0.2, 0.0, 0.0]))
+        init_func.constant_vel_func(self.grid_init_u, ti.Vector([0.0, 0.2, 0.0]))
 
         pass
 

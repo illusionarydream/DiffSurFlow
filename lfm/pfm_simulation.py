@@ -57,7 +57,7 @@ class Simulator:
             params_list=self.pfm_dyn.level_set.get_parameter(),
             # params_list=self.pfm_dyn.pfm_wind.get_parameter(),
             lr=self.learning_rate,
-            betas=(0.9, 0.999),
+            betas=(0.0, 0.999),
             warmup_steps=self.N_iters * 0.1,
             smoothing_K=0,
             sigma=0.001,
@@ -87,7 +87,6 @@ class Simulator:
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
-        # self.pfm_dyn.level_set.load_ckpts(self.file_path)
 
         # * set goal smoke color
 
@@ -505,7 +504,6 @@ class Simulator:
         else:
             # use total time
             if self.pfm_dyn.accumulated_dt >= self.intermediate_loss_start + self.intermediate_loss_idx * self.intermediate_loss_every:
-                self.intermediate_loss_idx += 1
                 flag = True
 
         if flag:
@@ -517,9 +515,12 @@ class Simulator:
             self.loss_func.compute_pressure3D(
                 self.pfm_dyn.pfm_grid.grid_p,
                 *self.pfm_dyn.level_set.mac_alpha[0].data,
+                *self.pfm_dyn.level_set.mac_types[0].data,
+                delta_t=self.pfm_dyn.curr_dt[episode_idx],
                 P_step=self.reinit_every // 2 + 1,
-                loss_idx=self.intermediate_loss_idx - 1,
+                loss_idx=self.intermediate_loss_idx,
             )
+            self.intermediate_loss_idx += 1
             self.intermediate_loss_list.append(episode_idx)
             if verbose:
                 print(
@@ -536,10 +537,11 @@ class Simulator:
             self.loss_func.compute_pressure3D.grad(
                 self.pfm_dyn.pfm_grid.grid_p,
                 *self.pfm_dyn.level_set.mac_alpha[0].data,
+                *self.pfm_dyn.level_set.mac_types[0].data,
+                delta_t=self.pfm_dyn.curr_dt[episode_idx],
                 P_step=self.reinit_every // 2 + 1,
                 loss_idx=self.intermediate_loss_list.index(episode_idx),
             )
-
             if verbose:
                 print(f"[Backprop] Compute intermediate loss grad at episode {episode_idx}.\n")
 

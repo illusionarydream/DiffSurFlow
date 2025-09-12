@@ -3,7 +3,7 @@ import taichi as ti
 import level_set_utils
 import taichi_utils
 from mac_field import MacField
-from controller import Polar_Controller, Polar_Controller3D
+from controller import Polar_Controller, Section_Controller3D
 
 from write_vtk import write_grid_vtk, write_mac_grid_vtk
 from functools import reduce
@@ -530,9 +530,9 @@ class NeuralLevelSet3D:
         self.center = ti.field(dtype=self.real, shape=(3))
         self.radius = ti.field(dtype=self.real, shape=(1), needs_grad=self.needs_grad)
 
-        # Polar controller
-        self.polar_num = 1
-        self.polar_controllers = [Polar_Controller3D(needs_grad=needs_grad) for _ in range(self.polar_num)]
+        # Section controller
+        self.controller_num = 1
+        self.section_controllers = [Section_Controller3D(needs_grad=needs_grad) for _ in range(self.controller_num)]
 
         # Orientation parameters
         self.theta = ti.field(dtype=self.real, shape=(1), needs_grad=self.needs_grad)
@@ -620,10 +620,10 @@ class NeuralLevelSet3D:
     def init_phi(self):
         for I in ti.grouped(self.phi):
             x, y, z = I[0] * self.dx, I[1] * self.dx, I[2] * self.dx
-            for i in ti.static(range(self.polar_num)):
+            for i in ti.static(range(self.controller_num)):
                 self.phi[I] = ti.min(
                     self.phi[I],
-                    self.polar_controllers[i].get_phi(ti.Vector([x, y, z])),
+                    self.section_controllers[i].get_phi(ti.Vector([x, y, z])),
                 )
 
     @ti.kernel
@@ -873,7 +873,7 @@ class NeuralLevelSet3D:
         """
         for I in ti.grouped(self.mac_usolid.data[0]):
             if I[0] < 1 and self.boundary_types[0, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[0][I] = 0.2  # TODO: need to be changed
+                self.mac_usolid.data[0][I] = 0
             elif I[0] > self.res[0] - 1 and self.boundary_types[0, 1] == level_set_utils.SOLID:
                 self.mac_usolid.data[0][I] = 0
             else:
@@ -881,7 +881,7 @@ class NeuralLevelSet3D:
 
         for I in ti.grouped(self.mac_usolid.data[1]):
             if I[1] < 1 and self.boundary_types[1, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[1][I] = 0
+                self.mac_usolid.data[1][I] = 0.2  # TODO: need to be changed
             elif I[1] > self.res[1] - 1 and self.boundary_types[1, 1] == level_set_utils.SOLID:
                 self.mac_usolid.data[1][I] = 0
             else:
@@ -903,9 +903,9 @@ class NeuralLevelSet3D:
         self.radius.from_numpy(np.array([0.2]).astype(np.float32))
         self.center.from_numpy(np.array([0.5, 0.5, 0.5]).astype(np.float32))
 
-        # polar controller
-        for i in range(self.polar_num):
-            self.polar_controllers[i].init_weights()
+        # section controller
+        for i in range(self.controller_num):
+            self.section_controllers[i].init_weights()
 
         # orientation parameters
         # self.load_levelset(self.phi0, "dataset/cctv.npy")
@@ -920,9 +920,9 @@ class NeuralLevelSet3D:
         #     ti.Vector([0.6, 0.6, 0.6]),
         #     self.theta,
         # )
-        for i in ti.static(range(self.polar_num)):
-            self.polar_controllers[i].calculate_volume(self.polar_controllers[i].volume)
-            print(self.polar_controllers[i].volume[None], self.polar_controllers[i].volume_tgt[None])
+        for i in ti.static(range(self.controller_num)):
+            self.section_controllers[i].clamp_weights()
+            self.section_controllers[i].calculate_volume(self.section_controllers[i].volume)
         self.init_phi()
         # self.init_sphere_phi(center=self.center, radius=self.radius)
 
@@ -949,8 +949,8 @@ class NeuralLevelSet3D:
         #     self.theta,
         # )
         self.init_phi.grad()
-        for i in ti.static(range(self.polar_num)):
-            self.polar_controllers[i].calculate_volume.grad(self.polar_controllers[i].volume)
+        for i in ti.static(range(self.controller_num)):
+            self.section_controllers[i].calculate_volume.grad(self.section_controllers[i].volume)
         # self.init_sphere_phi.grad(center=self.center, radius=self.radius)
 
     # * Gradient
@@ -964,20 +964,20 @@ class NeuralLevelSet3D:
         self.radius.grad.fill(0)
 
         # Polar controller
-        for i in ti.static(range(self.polar_num)):
-            self.polar_controllers[i].clear_grad()
+        for i in ti.static(range(self.controller_num)):
+            self.section_controllers[i].clear_grad()
 
         # Orientation parameters
         self.theta.grad.fill(0)
 
     def get_shape(self):
         # return [self.radius.shape]
-        return sum([self.polar_controllers[i].get_shape() for i in range(self.polar_num)], [])
+        return sum([self.section_controllers[i].get_shape() for i in range(self.controller_num)], [])
         # return [self.theta.shape]
 
     def get_parameter(self):
         # return [self.radius]
-        return sum([self.polar_controllers[i].get_parameter() for i in range(self.polar_num)], [])
+        return sum([self.section_controllers[i].get_parameter() for i in range(self.controller_num)], [])
         # return [self.theta]
 
     # * load and save control parameters
@@ -992,8 +992,8 @@ class NeuralLevelSet3D:
         # self.center.from_numpy(ckpt["center"])
         # self.theta.from_numpy(ckpt["theta"])
         # print("Neural level set loaded from ", ckpt_path)
-        for i in range(self.polar_num):
-            self.polar_controllers[i].load_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
+        for i in range(self.controller_num):
+            self.section_controllers[i].load_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
 
     def save_ckpts(self, ckpt_path):
         # ckpt = {
@@ -1003,8 +1003,8 @@ class NeuralLevelSet3D:
         # }
         # np.savez(ckpt_path, **ckpt)
         # print("Neural level set saved to ", ckpt_path)
-        for i in range(self.polar_num):
-            self.polar_controllers[i].save_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
+        for i in range(self.controller_num):
+            self.section_controllers[i].save_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
 
     def save_levelset(self, base_dir, idx=0):
         # write phi

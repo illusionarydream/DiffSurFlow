@@ -10,7 +10,7 @@ import argparse
 # pa
 ti.init(
     arch=ti.gpu,
-    device_memory_GB=18,
+    device_memory_GB=20,
     debug=False,
     # kernel_profiler=True,
 )

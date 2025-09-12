@@ -14,22 +14,25 @@ class LossFunc:
         # for param normalization
         self.U_sum = ti.field(float, shape=(), needs_grad=True)
         self.P_sum = ti.field(float, shape=(100), needs_grad=True)
+        self.D_sum = ti.field(float, shape=(100), needs_grad=True)
         self.param_sum = ti.field(float, shape=(), needs_grad=True)
 
         # some weights
         self.k_vort = 1e-5
-        self.k_vel = 1e-2
-        self.k_param = 0.0
+        self.k_vel = 1e-5
+        self.k_param = 1e3
 
     def reset(self):
         self.loss.fill(0.0)
 
         self.U_sum.fill(0.0)
         self.P_sum.fill(0.0)
+        self.D_sum.fill(0.0)
         self.param_sum.fill(0.0)
 
         self.U_sum.grad.fill(0.0)
         self.P_sum.grad.fill(0.0)
+        self.D_sum.grad.fill(0.0)
         self.param_sum.grad.fill(0.0)
 
     # Compute the loss for the smoke field
@@ -133,20 +136,69 @@ class LossFunc:
         ux_alpha: ti.template(),
         uy_alpha: ti.template(),
         uz_alpha: ti.template(),
+        ux_type: ti.template(),
+        uy_type: ti.template(),
+        uz_type: ti.template(),
+        delta_t: ti.f32,
         P_step: ti.i32,
         loss_idx: ti.i32,
     ):
+        """
+        fluid = 0
+        air = 1
+        solid = 2
+
+        p_real = p / delta_t, because in MGPCG we ignore the factor delta_t
+        """
         # NOTE: only compute the x-axis forces
-        for i, j, k in ti.ndrange(ux_alpha.shape[0], ux_alpha.shape[1], ux_alpha.shape[2]):
-            if ux_alpha[i, j, k] < 1 - 1e-6:
-                pl = sample3D_with_time(p, i - 1, j, k, P_step)
-                pr = sample3D_with_time(p, i, j, k, P_step)
-                self.P_sum[loss_idx] += (pr - pl) * (1.0 - ux_alpha[i, j, k])
+        # for i, j, k in ti.ndrange(ux_alpha.shape[0], ux_alpha.shape[1], ux_alpha.shape[2]):
+        #     if ux_alpha[i, j, k] < 1 - 1e-6:
+        #         pl = sample3D_with_time(p, i - 1, j, k, P_step)
+        #         pr = sample3D_with_time(p, i, j, k, P_step)
+        #         self.P_sum[loss_idx] += (pr - pl) * (1.0 - ux_alpha[i, j, k])
+
+        # for i, j, k in ti.ndrange(uz_type.shape[0], uz_type.shape[1], uz_type.shape[2]):
+        #     if 0 < k < uz_type.shape[2] - 1 and uz_type[i, j, k] == 2:
+        #         sample_start, sample_end = 2, 7
+        #         # upper pressure
+        #         if uz_type[i, j, k + 1] == 0:
+        #             # for dk in range(sample_start, sample_end):
+        #             # pu = sample3D_with_time(p, i, j, k + dk, P_step)
+        #             # self.P_sum[loss_idx] += pu
+        #             self.P_sum[loss_idx] += sample3D_with_time(p, i, j, k, P_step)
+
+        #         # lower pressure
+        #         if uz_type[i, j, k - 1] == 0:
+        #             # for dk in range(sample_start, sample_end):
+        #             #     pb = sample3D_with_time(p, i, j, k - dk, P_step)
+        #             #     self.P_sum[loss_idx] -= pb
+        #             self.P_sum[loss_idx] -= sample3D_with_time(p, i, j, k - 1, P_step)
+
+        # for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
+        #     if 5 < k < p.shape[3] - 5 and uz_alpha[i, j, k] > uz_alpha[i, j, k + 1]:
+        #         self.P_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uz_alpha[i, j, k] - uz_alpha[i, j, k + 1])
+        #     if 5 < k < p.shape[3] - 5 and uz_alpha[i, j, k] < uz_alpha[i, j, k + 1]:
+        #         self.D_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uz_alpha[i, j, k] - uz_alpha[i, j, k + 1])
+
+        # lift force
+        for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
+            if 5 < k < p.shape[3] - 5:
+                self.P_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uz_alpha[i, j, k] - uz_alpha[i, j, k + 1])
+
+        # drag force
+        for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
+            if 5 < j < p.shape[2] - 5:
+                self.D_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uy_alpha[i, j, k] - uy_alpha[i, j + 1, k])
 
     @ti.kernel
     def compute_pressure_final3D(self, N: int):
         for idx in range(N):
-            self.U_sum[None] += self.P_sum[idx] ** 2 * self.k_vel / N
+            # self.U_sum[None] += self.P_sum[idx] ** 2 * self.k_vel / N
+            # self.U_sum[None] += self.P_sum[idx] * self.k_vel / N
+            # self.U_sum[None] += 20.0 * self.D_sum[idx] * self.k_vel / N  # lift-to-drag ratio
+            self.U_sum[None] += (200.0 * self.D_sum[idx] - self.P_sum[idx]) * self.k_vel / N  # lift-to-drag ratio
+            # self.U_sum[None] -= (self.D_sum[idx] + self.P_sum[idx]) * self.k_vel / N  # lift-to-drag ratio
+            print(idx, self.P_sum[idx], self.D_sum[idx])
 
     @ti.kernel
     def compute_param_L2(
@@ -156,8 +208,14 @@ class LossFunc:
         """
         L2 loss for parameters
         """
-        for I in ti.grouped(param):
-            self.param_sum[None] += param[I] ** 2 * self.k_param
+        # for I in ti.grouped(param):
+        #     self.param_sum[None] += param[I] ** 2 * self.k_param
+
+        # t -> 0.12
+        # for i in range(param.shape[0] // 4):
+        #     # (t, c, m, p)
+        #     self.param_sum[None] += (param[4 * i + 0] - 0.12) ** 2 * self.k_param
+        pass
 
     @ti.kernel
     def _compute_final_loss(self):
@@ -173,21 +231,29 @@ class LossFunc:
         # U MSE is computed in the forward pass as intermediate loss
 
         # param L2 loss
-        # for param in param_list:
-        #     self.compute_param_L2(param)
+        for param in param_list:
+            self.compute_param_L2(param)
 
         # MSE loss = U MSE + param L2 loss
         self._compute_final_loss()
 
         # print loss info
         if verbose:
-            print(f"U_loss: {self.U_sum[None]:<10.4f} | " f"param_loss: {self.param_sum[None]:<10.4f} | " f"total_loss: {self.loss[None]:<10.4f}")
+            print(
+                f"U_loss: {self.U_sum[None]:<10.4f} | ",
+                f"P_loss: {self.P_sum[0]:<10.4f} | ",
+                f"D_loss: {self.D_sum[0]:<10.4f} | ",
+                f"param_loss: {self.param_sum[None]:<10.4f} | ",
+                f"total_loss: {self.loss[None]:<10.4f}",
+            )
 
             if save_path is not None:
                 loss_file = os.path.join(save_path, "loss_history.txt")
                 with open(loss_file, "a") as f:
                     f.write(
                         f"U_loss: {self.U_sum[None]:<10.4f} | "
+                        f"P_loss: {self.P_sum[0]:<10.4f} | "
+                        f"D_loss: {self.D_sum[0]:<10.4f} | "
                         f"param_loss: {self.param_sum[None]:<10.4f} | "
                         f"total_loss: {self.loss[None]:<10.4f}\n"
                     )

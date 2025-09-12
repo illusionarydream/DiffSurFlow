@@ -53,7 +53,7 @@ class PfmDynamics:
 
         elif self.dim == 3:
             # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
-            self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
+            self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for 3D
             level_set_cls = NeuralLevelSet3D
             MGPCG_cls = MGPCG_3
             self.calc_max_speed = self.calc_max_speed3D
@@ -399,7 +399,7 @@ class PfmDynamics:
         for i, j, k in ti.ndrange(psi_x.shape[1], psi_x.shape[2], psi_x.shape[3]):
             neg_dt = -1 * dt  # travel back in time
             # first
-            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+            u1, grad_u_at_psi, w1 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -411,7 +411,7 @@ class PfmDynamics:
             psi_x1 = psi_x[tU_in, i, j, k] + 0.5 * neg_dt * u1  # advance 0.5 steps
             T_x1 = T_x[tU_in, i, j, k] + 0.5 * neg_dt * dT_x_dt1
             # second
-            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+            u2, grad_u_at_psi, w2 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -423,7 +423,7 @@ class PfmDynamics:
             psi_x2 = psi_x[tU_in, i, j, k] + 0.5 * neg_dt * u2  # advance 0.5 again
             T_x2 = T_x[tU_in, i, j, k] + 0.5 * neg_dt * dT_x_dt2
             # third
-            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+            u3, grad_u_at_psi, w3 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -435,7 +435,7 @@ class PfmDynamics:
             psi_x3 = psi_x[tU_in, i, j, k] + 1.0 * neg_dt * u3
             T_x3 = T_x[tU_in, i, j, k] + 1.0 * neg_dt * dT_x_dt3  # advance 1.0
             # fourth
-            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+            u4, grad_u_at_psi, w4 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -465,7 +465,7 @@ class PfmDynamics:
             neg_dt = -1 * dt  # travel back in time
             # * Recover intermediate results.
             # first
-            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(
+            u1, grad_u_at_psi1, w1 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -477,7 +477,7 @@ class PfmDynamics:
             psi_x1 = psi_x[tU_in, i, j, k] + 0.5 * neg_dt * u1  # advance 0.5 steps
             T_x1 = T_x[tU_in, i, j, k] + 0.5 * neg_dt * dT_x_dt1
             # second
-            u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(
+            u2, grad_u_at_psi2, w2 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -489,7 +489,7 @@ class PfmDynamics:
             psi_x2 = psi_x[tU_in, i, j, k] + 0.5 * neg_dt * u2  # advance 0.5 again
             T_x2 = T_x[tU_in, i, j, k] + 0.5 * neg_dt * dT_x_dt2
             # third
-            u3, grad_u_at_psi3 = self.grid_intp.interp_u_MAC_grad(
+            u3, grad_u_at_psi3, w3 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -501,7 +501,7 @@ class PfmDynamics:
             psi_x3 = psi_x[tU_in, i, j, k] + 1.0 * neg_dt * u3
             T_x3 = T_x[tU_in, i, j, k] + 1.0 * neg_dt * dT_x_dt3  # advance 1.0
             # fourth
-            u4, grad_u_at_psi4 = self.grid_intp.interp_u_MAC_grad(
+            u4, grad_u_at_psi4, w4 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -534,15 +534,7 @@ class PfmDynamics:
             # fourth order adjoint
             T_x3_adj = grad_u_at_psi4.transpose() @ dT_x_dt4_adj
             grad_u_at_psi4_adj = dT_x_dt4_adj.outer_product(T_x3)
-            psi_x3_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u4_adj,
-                grad_u_at_psi4_adj,
-                u_x0,
-                u_y0,
-                u_z0,
-                psi_x3,
-                tU_mid,
-            )
+            psi_x3_adj = self.grid_intp.interp_u_MAC_grad_adjoint(u4_adj, grad_u_at_psi4_adj, u4, w4, u_x0, u_y0, u_z0, psi_x3, tU_mid)
             # prepare fourth adjoint
             psi_x.grad[tU_in, i, j, k] += psi_x3_adj
             T_x.grad[tU_in, i, j, k] += T_x3_adj
@@ -551,15 +543,7 @@ class PfmDynamics:
             # third order adjoint
             T_x2_adj = grad_u_at_psi3.transpose() @ dT_x_dt3_adj
             grad_u_at_psi3_adj = dT_x_dt3_adj.outer_product(T_x2)
-            psi_x2_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u3_adj,
-                grad_u_at_psi3_adj,
-                u_x0,
-                u_y0,
-                u_z0,
-                psi_x2,
-                tU_mid,
-            )
+            psi_x2_adj = self.grid_intp.interp_u_MAC_grad_adjoint(u3_adj, grad_u_at_psi3_adj, u3, w3, u_x0, u_y0, u_z0, psi_x2, tU_mid)
             # prepare third adjoint
             psi_x.grad[tU_in, i, j, k] += psi_x2_adj
             T_x.grad[tU_in, i, j, k] += T_x2_adj
@@ -568,15 +552,7 @@ class PfmDynamics:
             # second order adjoint
             T_x1_adj = grad_u_at_psi2.transpose() @ dT_x_dt2_adj
             grad_u_at_psi2_adj = dT_x_dt2_adj.outer_product(T_x1)
-            psi_x1_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u2_adj,
-                grad_u_at_psi2_adj,
-                u_x0,
-                u_y0,
-                u_z0,
-                psi_x1,
-                tU_mid,
-            )
+            psi_x1_adj = self.grid_intp.interp_u_MAC_grad_adjoint(u2_adj, grad_u_at_psi2_adj, u2, w2, u_x0, u_y0, u_z0, psi_x1, tU_mid)
             # prepare second adjoint
             psi_x.grad[tU_in, i, j, k] += psi_x1_adj
             T_x.grad[tU_in, i, j, k] += T_x1_adj
@@ -585,15 +561,7 @@ class PfmDynamics:
             # first order adjoint
             T_x0_adj = grad_u_at_psi1.transpose() @ dT_x_dt1_adj
             grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x[tU_in, i, j, k])
-            psi_x0_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u1_adj,
-                grad_u_at_psi1_adj,
-                u_x0,
-                u_y0,
-                u_z0,
-                psi_x[tU_in, i, j, k],
-                tU_mid,
-            )
+            psi_x0_adj = self.grid_intp.interp_u_MAC_grad_adjoint(u1_adj, grad_u_at_psi1_adj, u1, w1, u_x0, u_y0, u_z0, psi_x[tU_in, i, j, k], tU_mid)
             psi_x.grad[tU_in, i, j, k] += psi_x0_adj
             T_x.grad[tU_in, i, j, k] += T_x0_adj
 
@@ -849,7 +817,7 @@ class PfmDynamics:
         for i, j, k in ti.ndrange(u_x1.shape[1], u_x1.shape[2], u_x1.shape[3]):
             neg_dt = -1 * dt  # travel back in time
             # first
-            u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+            u1, grad_u_at_psi, w1 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -861,7 +829,7 @@ class PfmDynamics:
             psi_x1 = psi_x0[i, j, k] + 0.5 * neg_dt * u1  # advance 0.5 steps
             T_x1 = T_x0[i, j, k] + 0.5 * neg_dt * dT_x_dt1
             # second
-            u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+            u2, grad_u_at_psi, w2 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -873,7 +841,7 @@ class PfmDynamics:
             psi_x2 = psi_x0[i, j, k] + 0.5 * neg_dt * u2  # advance 0.5 again
             T_x2 = T_x0[i, j, k] + 0.5 * neg_dt * dT_x_dt2
             # third
-            u3, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+            u3, grad_u_at_psi, w3 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -885,7 +853,7 @@ class PfmDynamics:
             psi_x3 = psi_x0[i, j, k] + 1.0 * neg_dt * u3
             T_x3 = T_x0[i, j, k] + 1.0 * neg_dt * dT_x_dt3  # advance 1.0
             # fourth
-            u4, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
+            u4, grad_u_at_psi, w4 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -899,7 +867,7 @@ class PfmDynamics:
             T_x_out = T_x0[i, j, k] + neg_dt * 1.0 / 6 * (dT_x_dt1 + 2 * dT_x_dt2 + 2 * dT_x_dt3 + dT_x_dt4)  # advance full
 
             # final advect the velocity field
-            u_x_out, _ = self.grid_intp.interp_u_MAC_grad(
+            u_x_out, grad_u_at_psi, w_out = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -931,7 +899,7 @@ class PfmDynamics:
             neg_dt = -1 * dt  # travel back in time
             # * Recover intermediate results.
             # first
-            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(
+            u1, grad_u_at_psi1, w1 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -943,7 +911,7 @@ class PfmDynamics:
             psi_x1 = psi_x0[i, j, k] + 0.5 * neg_dt * u1  # advance 0.5 steps
             T_x1 = T_x0[i, j, k] + 0.5 * neg_dt * dT_x_dt1
             # second
-            u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(
+            u2, grad_u_at_psi2, w2 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -955,7 +923,7 @@ class PfmDynamics:
             psi_x2 = psi_x0[i, j, k] + 0.5 * neg_dt * u2  # advance 0.5 again
             T_x2 = T_x0[i, j, k] + 0.5 * neg_dt * dT_x_dt2
             # third
-            u3, grad_u_at_psi3 = self.grid_intp.interp_u_MAC_grad(
+            u3, grad_u_at_psi3, w3 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -967,7 +935,7 @@ class PfmDynamics:
             psi_x3 = psi_x0[i, j, k] + 1.0 * neg_dt * u3
             T_x3 = T_x0[i, j, k] + 1.0 * neg_dt * dT_x_dt3  # advance 1.0
             # fourth
-            u4, grad_u_at_psi4 = self.grid_intp.interp_u_MAC_grad(
+            u4, grad_u_at_psi4, w4 = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -981,7 +949,7 @@ class PfmDynamics:
             T_x_out = T_x0[i, j, k] + neg_dt * 1.0 / 6 * (dT_x_dt1 + 2 * dT_x_dt2 + 2 * dT_x_dt3 + dT_x_dt4)  # advance full
 
             # final advect the velocity field
-            u_x_out, _ = self.grid_intp.interp_u_MAC_grad(
+            u_x_out, grad_u_at_psi, w_out = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
                 u_z0,
@@ -996,13 +964,7 @@ class PfmDynamics:
             u_x_out_adj = u_x1.grad[tU_out, i, j, k] * T_x_out  # u_x_out.adj = u_x1.adj * T_x_out
 
             psi_x_out_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_x_out_adj,
-                ti.Matrix.zero(ti.f32, 3, 3),
-                u_x0,
-                u_y0,
-                u_z0,
-                psi_x_out,
-                tU_in,
+                u_x_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x_out, w_out, u_x0, u_y0, u_z0, psi_x_out, tU_in
             )
 
             # psi_x_out_adj -> u1.adj~u4.adj
@@ -1023,59 +985,27 @@ class PfmDynamics:
             # fourth order adjoint
             T_x3_adj = grad_u_at_psi4.transpose() @ dT_x_dt4_adj
             grad_u_at_psi4_adj = dT_x_dt4_adj.outer_product(T_x3)
-            psi_x3_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u4_adj,
-                grad_u_at_psi4_adj,
-                u_x0,
-                u_y0,
-                u_z0,
-                psi_x3,
-                tU_mid,
-            )
+            psi_x3_adj = self.grid_intp.interp_u_MAC_grad_adjoint(u4_adj, grad_u_at_psi4_adj, u4, w4, u_x0, u_y0, u_z0, psi_x3, tU_mid)
             # prepare fourth adjoint
             u3_adj += neg_dt * psi_x3_adj
             dT_x_dt3_adj += neg_dt * T_x3_adj
             # third order adjoint
             T_x2_adj = grad_u_at_psi3.transpose() @ dT_x_dt3_adj
             grad_u_at_psi3_adj = dT_x_dt3_adj.outer_product(T_x2)
-            psi_x2_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u3_adj,
-                grad_u_at_psi3_adj,
-                u_x0,
-                u_y0,
-                u_z0,
-                psi_x2,
-                tU_mid,
-            )
+            psi_x2_adj = self.grid_intp.interp_u_MAC_grad_adjoint(u3_adj, grad_u_at_psi3_adj, u3, w3, u_x0, u_y0, u_z0, psi_x2, tU_mid)
             # prepare third adjoint
             u2_adj += 0.5 * neg_dt * psi_x2_adj
             dT_x_dt2_adj += 0.5 * neg_dt * T_x2_adj
             # second order adjoint
             T_x1_adj = grad_u_at_psi2.transpose() @ dT_x_dt2_adj
             grad_u_at_psi2_adj = dT_x_dt2_adj.outer_product(T_x1)
-            psi_x1_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u2_adj,
-                grad_u_at_psi2_adj,
-                u_x0,
-                u_y0,
-                u_z0,
-                psi_x1,
-                tU_mid,
-            )
+            psi_x1_adj = self.grid_intp.interp_u_MAC_grad_adjoint(u2_adj, grad_u_at_psi2_adj, u2, w2, u_x0, u_y0, u_z0, psi_x1, tU_mid)
             # prepare second adjoint
             u1_adj += 0.5 * neg_dt * psi_x1_adj
             dT_x_dt1_adj += 0.5 * neg_dt * T_x1_adj
             # first order adjoint
             grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x0[i, j, k])
-            psi_x0_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u1_adj,
-                grad_u_at_psi1_adj,
-                u_x0,
-                u_y0,
-                u_z0,
-                psi_x0[i, j, k],
-                tU_mid,
-            )
+            psi_x0_adj = self.grid_intp.interp_u_MAC_grad_adjoint(u1_adj, grad_u_at_psi1_adj, u1, w1, u_x0, u_y0, u_z0, psi_x0[i, j, k], tU_mid)
 
     # RK2 semi-lagrangian advection methods
     @ti.kernel
@@ -1523,24 +1453,24 @@ class PfmDynamics:
         """
         # Step 1: u_hat[0] = T[0]^T * u0[0](interp at psi[0])
         for i, j, k in ti.ndrange(u_x0.shape[1], u_x0.shape[2], u_x0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_x[0, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_x[0, i, j, k], 0)
             u_x_hat[0, i, j, k] = mac_T_x[0, i, j, k].dot(u_out)
         for i, j, k in ti.ndrange(u_y0.shape[1], u_y0.shape[2], u_y0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_y[0, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_y[0, i, j, k], 0)
             u_y_hat[0, i, j, k] = mac_T_y[0, i, j, k].dot(u_out)
         for i, j, k in ti.ndrange(u_z0.shape[1], u_z0.shape[2], u_z0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_z[0, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_z[0, i, j, k], 0)
             u_z_hat[0, i, j, k] = mac_T_z[0, i, j, k].dot(u_out)
 
         # Step 2: u_hat[1] = F[N]^T * u_hat[0](interp at phi[N])
         for i, j, k in ti.ndrange(u_x0.shape[1], u_x0.shape[2], u_x0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_x[N, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_x[N, i, j, k], 0)
             u_x_hat[1, i, j, k] = mac_F_x[N, i, j, k].dot(u_out)
         for i, j, k in ti.ndrange(u_y0.shape[1], u_y0.shape[2], u_y0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_y[N, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_y[N, i, j, k], 0)
             u_y_hat[1, i, j, k] = mac_F_y[N, i, j, k].dot(u_out)
         for i, j, k in ti.ndrange(u_z0.shape[1], u_z0.shape[2], u_z0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_z[N, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_z[N, i, j, k], 0)
             u_z_hat[1, i, j, k] = mac_F_z[N, i, j, k].dot(u_out)
 
         # Step 3: u_hat[2] = 0.5*(u_hat[1] - u0[0])
@@ -1553,13 +1483,13 @@ class PfmDynamics:
 
         # Step 4: u1[N+1] = u_hat[0] - T[0]^T * u_hat[2](interp at psi[0])
         for i, j, k in ti.ndrange(u_x0.shape[1], u_x0.shape[2], u_x0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_x[0, i, j, k], 2)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_x[0, i, j, k], 2)
             u_x1[N + 1, i, j, k] = u_x_hat[0, i, j, k] - mac_T_x[0, i, j, k].dot(u_out)
         for i, j, k in ti.ndrange(u_y0.shape[1], u_y0.shape[2], u_y0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_y[0, i, j, k], 2)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_y[0, i, j, k], 2)
             u_y1[N + 1, i, j, k] = u_y_hat[0, i, j, k] - mac_T_y[0, i, j, k].dot(u_out)
         for i, j, k in ti.ndrange(u_z0.shape[1], u_z0.shape[2], u_z0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_z[0, i, j, k], 2)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_z[0, i, j, k], 2)
             u_z1[N + 1, i, j, k] = u_z_hat[0, i, j, k] - mac_T_z[0, i, j, k].dot(u_out)
 
     @ti.kernel
@@ -1590,28 +1520,28 @@ class PfmDynamics:
     ):
         # Step 4: u1[N+1] = u_hat[0] - T[0]^T * u_hat[2](interp at psi[0])
         for i, j, k in ti.ndrange(u_x0.shape[1], u_x0.shape[2], u_x0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_x[0, i, j, k], 2)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_x[0, i, j, k], 2)
             u_x_hat.grad[0, i, j, k] += u_x1.grad[N + 1, i, j, k]
             mac_T_x.grad[0, i, j, k] += -u_x1.grad[N + 1, i, j, k] * u_out
             u_out_adj = -u_x1.grad[N + 1, i, j, k] * mac_T_x[0, i, j, k]
             mac_psi_x.grad[0, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x_hat, u_y_hat, u_z_hat, mac_psi_x[0, i, j, k], 2
+                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_out, w_out, u_x_hat, u_y_hat, u_z_hat, mac_psi_x[0, i, j, k], 2
             )
         for i, j, k in ti.ndrange(u_y0.shape[1], u_y0.shape[2], u_y0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_y[0, i, j, k], 2)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_y[0, i, j, k], 2)
             u_y_hat.grad[0, i, j, k] += u_y1.grad[N + 1, i, j, k]
             mac_T_y.grad[0, i, j, k] += -u_y1.grad[N + 1, i, j, k] * u_out
             u_out_adj = -u_y1.grad[N + 1, i, j, k] * mac_T_y[0, i, j, k]
             mac_psi_y.grad[0, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x_hat, u_y_hat, u_z_hat, mac_psi_y[0, i, j, k], 2
+                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_out, w_out, u_x_hat, u_y_hat, u_z_hat, mac_psi_y[0, i, j, k], 2
             )
         for i, j, k in ti.ndrange(u_z0.shape[1], u_z0.shape[2], u_z0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_z[0, i, j, k], 2)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_psi_z[0, i, j, k], 2)
             u_z_hat.grad[0, i, j, k] += u_z1.grad[N + 1, i, j, k]
             mac_T_z.grad[0, i, j, k] += -u_z1.grad[N + 1, i, j, k] * u_out
             u_out_adj = -u_z1.grad[N + 1, i, j, k] * mac_T_z[0, i, j, k]
             mac_psi_z.grad[0, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x_hat, u_y_hat, u_z_hat, mac_psi_z[0, i, j, k], 2
+                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_out, w_out, u_x_hat, u_y_hat, u_z_hat, mac_psi_z[0, i, j, k], 2
             )
 
         # Step 3: u_hat[2] = 0.5*(u_hat[1] - u0[0])
@@ -1627,48 +1557,48 @@ class PfmDynamics:
 
         # Step 2: u_hat[1] = F[N]^T * u_hat[0](interp at phi[N])
         for i, j, k in ti.ndrange(u_x0.shape[1], u_x0.shape[2], u_x0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_x[N, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_x[N, i, j, k], 0)
             mac_F_x.grad[N, i, j, k] += u_x_hat.grad[1, i, j, k] * u_out
             u_out_adj = u_x_hat.grad[1, i, j, k] * mac_F_x[N, i, j, k]
             mac_phi_x.grad[N, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x_hat, u_y_hat, u_z_hat, mac_phi_x[N, i, j, k], 0
+                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_out, w_out, u_x_hat, u_y_hat, u_z_hat, mac_phi_x[N, i, j, k], 0
             )
         for i, j, k in ti.ndrange(u_y0.shape[1], u_y0.shape[2], u_y0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_y[N, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_y[N, i, j, k], 0)
             mac_F_y.grad[N, i, j, k] += u_y_hat.grad[1, i, j, k] * u_out
             u_out_adj = u_y_hat.grad[1, i, j, k] * mac_F_y[N, i, j, k]
             mac_phi_y.grad[N, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x_hat, u_y_hat, u_z_hat, mac_phi_y[N, i, j, k], 0
+                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_out, w_out, u_x_hat, u_y_hat, u_z_hat, mac_phi_y[N, i, j, k], 0
             )
         for i, j, k in ti.ndrange(u_z0.shape[1], u_z0.shape[2], u_z0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_z[N, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, u_z_hat, mac_phi_z[N, i, j, k], 0)
             mac_F_z.grad[N, i, j, k] += u_z_hat.grad[1, i, j, k] * u_out
             u_out_adj = u_z_hat.grad[1, i, j, k] * mac_F_z[N, i, j, k]
             mac_phi_z.grad[N, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x_hat, u_y_hat, u_z_hat, mac_phi_z[N, i, j, k], 0
+                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_out, w_out, u_x_hat, u_y_hat, u_z_hat, mac_phi_z[N, i, j, k], 0
             )
 
         # Step 1: u_hat[0] = T[0]^T * u0[0](interp at psi[0])
         for i, j, k in ti.ndrange(u_x0.shape[1], u_x0.shape[2], u_x0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_x[0, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_x[0, i, j, k], 0)
             mac_T_x.grad[0, i, j, k] += u_x_hat.grad[0, i, j, k] * u_out
             u_out_adj = u_x_hat.grad[0, i, j, k] * mac_T_x[0, i, j, k]
             mac_psi_x.grad[0, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x0, u_y0, u_z0, mac_psi_x[0, i, j, k], 0
+                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_out, w_out, u_x0, u_y0, u_z0, mac_psi_x[0, i, j, k], 0
             )
         for i, j, k in ti.ndrange(u_y0.shape[1], u_y0.shape[2], u_y0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_y[0, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_y[0, i, j, k], 0)
             mac_T_y.grad[0, i, j, k] += u_y_hat.grad[0, i, j, k] * u_out
             u_out_adj = u_y_hat.grad[0, i, j, k] * mac_T_y[0, i, j, k]
             mac_psi_y.grad[0, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x0, u_y0, u_z0, mac_psi_y[0, i, j, k], 0
+                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_out, w_out, u_x0, u_y0, u_z0, mac_psi_y[0, i, j, k], 0
             )
         for i, j, k in ti.ndrange(u_z0.shape[1], u_z0.shape[2], u_z0.shape[3]):
-            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_z[0, i, j, k], 0)
+            u_out, _, w_out = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, mac_psi_z[0, i, j, k], 0)
             mac_T_z.grad[0, i, j, k] += u_z_hat.grad[0, i, j, k] * u_out
             u_out_adj = u_z_hat.grad[0, i, j, k] * mac_T_z[0, i, j, k]
             mac_psi_z.grad[0, i, j, k] += self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x0, u_y0, u_z0, mac_psi_z[0, i, j, k], 0
+                u_out_adj, ti.Matrix.zero(ti.f32, 3, 3), u_out, w_out, u_x0, u_y0, u_z0, mac_psi_z[0, i, j, k], 0
             )
 
     @ti.kernel
@@ -1683,16 +1613,20 @@ class PfmDynamics:
         #     u_z1[tU, i, j, k] = clamp(u_z1[tU, i, j, k], -threshold, threshold)
 
         # ! TRICK: AIR boundary set to zero
-        for i, k in ti.ndrange(self.res[1] + 1, self.res[2]):
-            u_y1[tU, self.res[0] - 2, i, k] = u_y1[tU, self.res[0] - 3, i, k]
-            u_y1[tU, self.res[0] - 1, i, k] = u_y1[tU, self.res[0] - 2, i, k]
-        for i, j in ti.ndrange(self.res[1], self.res[2] + 1):
-            u_z1[tU, self.res[0] - 2, i, j] = u_z1[tU, self.res[0] - 3, i, j]
-            u_z1[tU, self.res[0] - 1, i, j] = u_z1[tU, self.res[0] - 2, i, j]
+        # for i, k in ti.ndrange(self.res[1] + 1, self.res[2]):
+        #     u_y1[tU, self.res[0] - 2, i, k] = u_y1[tU, self.res[0] - 3, i, k]
+        #     u_y1[tU, self.res[0] - 1, i, k] = u_y1[tU, self.res[0] - 2, i, k]
+        # for i, j in ti.ndrange(self.res[1], self.res[2] + 1):
+        #     u_z1[tU, self.res[0] - 2, i, j] = u_z1[tU, self.res[0] - 3, i, j]
+        #     u_z1[tU, self.res[0] - 1, i, j] = u_z1[tU, self.res[0] - 2, i, j]
 
-        for j, k in ti.ndrange(self.res[1], self.res[2]):
-            u_x1[tU, self.res[0] - 1, j, k] = 0.0
-            u_x1[tU, self.res[0], j, k] = 0.0
+        # for j, k in ti.ndrange(self.res[1], self.res[2]):
+        #     u_x1[tU, self.res[0] - 1, j, k] = 0.0
+        #     u_x1[tU, self.res[0], j, k] = 0.0
+
+        for i, k in ti.ndrange(self.res[0], self.res[2]):
+            u_y1[tU, i, self.res[1] - 1, k] = 0.0
+            u_y1[tU, i, self.res[1], k] = 0.0
 
     # Scalar interpolation
     @ti.kernel
