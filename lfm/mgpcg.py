@@ -72,6 +72,15 @@ class MGPCG:
         self.r_mean = ti.field(dtype=self.real, shape=())
         self.num_entries = math.prod(self.N)
 
+        # ! for serialization summation
+        # Tree reduction summation
+        self.sum_depth = int(math.log2(min(self.N)) // 2)  # for 2D and 3D
+        self.sum_tmp = [ti.field(dtype=self.real, shape=[n // (4**d) for n in self.N]) for d in range(1, self.sum_depth + 1)]
+
+        # ! for coarsest fast recover
+        self.recover_num = 10
+        self.coarsest_z = ti.field(dtype=self.real, shape=[self.recover_num, *self.z[self.n_mg_levels - 1].shape])
+
         # field will be updated online automatically
         self.boundary_types = boundary_types
         self.cell_types = cell_types  # no gradient
@@ -94,10 +103,11 @@ class MGPCG:
         self.p[I] = 0
         self.x[I] = 0
 
-        # TODO IMPROVEMENT: r = b - Ax
+        # * Warm start
         # self.Ap[I] = self.num_fluid_neighbors(self.x, I, 0) * self.x[I] - self.neighbor_sum(self.x, I, 0)
         # self.r[0][I] = r_I - self.Ap[I]
         # self.z[0][I] = 0
+        # self.p[I] = 0
 
     @ti.kernel
     def init(self, r: ti.template(), k: ti.template()):
@@ -213,10 +223,39 @@ class MGPCG:
 
     @ti.kernel
     def reduce(self, p: ti.template(), q: ti.template()):
+        # Parallel summation
+        # self.sum[None] = 0
+        # for I in ti.grouped(p):
+        #     if self.cell_types[0][I] == level_set_utils.FLUID:
+        #         self.sum[None] += p[I] * q[I]
+
+        # clear temp field
         self.sum[None] = 0
-        for I in ti.grouped(p):
-            if self.cell_types[0][I] == level_set_utils.FLUID:
-                self.sum[None] += p[I] * q[I]
+        for d in ti.static(range(self.sum_depth)):
+            self.sum_tmp[d].fill(0)
+
+        # Serial summation
+        for I in ti.grouped(self.sum_tmp[0]):
+            self.sum_tmp[0][I] = 0
+            for offset in ti.static(ti.grouped(ti.ndrange(*[[0, 4] for _ in range(self.dim)]))):
+                child = I * 4 + offset
+                if self.cell_types[0][child] == level_set_utils.FLUID:
+                    self.sum_tmp[0][I] += p[child] * q[child]
+
+        for d in ti.static(range(1, self.sum_depth)):
+            for I in ti.grouped(self.sum_tmp[d]):
+                self.sum_tmp[d][I] = 0
+                for offset in ti.static(ti.grouped(ti.ndrange(*[[0, 4] for _ in range(self.dim)]))):
+                    self.sum_tmp[d][I] += self.sum_tmp[d - 1][I * 4 + offset]
+
+        ti.loop_config(serialize=True)
+        tmp_shape = self.sum_tmp[self.sum_depth - 1].shape
+        if ti.static(self.dim == 2):
+            for i, j in ti.ndrange(tmp_shape[0], tmp_shape[1]):
+                self.sum[None] += self.sum_tmp[self.sum_depth - 1][i, j]
+        elif ti.static(self.dim == 3):
+            for i, j, k in ti.ndrange(tmp_shape[0], tmp_shape[1], tmp_shape[2]):
+                self.sum[None] += self.sum_tmp[self.sum_depth - 1][i, j, k]
 
     @ti.kernel
     def update_x(self):
@@ -238,11 +277,21 @@ class MGPCG:
 
     @ti.kernel
     def restrict(self, l: ti.template()):
-        for I in ti.grouped(self.r[l]):
-            if self.cell_types[l][I] == level_set_utils.FLUID:
-                multiplier = self.num_fluid_neighbors(self.z[l], I, l)
-                res = self.r[l][I] - (multiplier * self.z[l][I] - self.neighbor_sum(self.z[l], I, l))
-                self.r[l + 1][I // 2] += res * 1.0 / (self.dim - 1.0)
+        # has randomity
+        # for I in ti.grouped(self.r[l]):
+        #     if self.cell_types[l][I] == level_set_utils.FLUID:
+        #         multiplier = self.num_fluid_neighbors(self.z[l], I, l)
+        #         res = self.r[l][I] - (multiplier * self.z[l][I] - self.neighbor_sum(self.z[l], I, l))
+        #         self.r[l + 1][I // 2] += res * 1.0 / (self.dim - 1.0)
+
+        # no randomity
+        for I in ti.grouped(self.r[l + 1]):
+            for offset in ti.static(ti.grouped(ti.ndrange(*[[0, 2] for _ in range(self.dim)]))):
+                parent = I * 2 + offset
+                if self.cell_types[l][parent] == level_set_utils.FLUID:
+                    multiplier = self.num_fluid_neighbors(self.z[l], parent, l)
+                    res = self.r[l][parent] - (multiplier * self.z[l][parent] - self.neighbor_sum(self.z[l], parent, l))
+                    self.r[l + 1][I] += res * 1.0 / (self.dim - 1.0)
 
     @ti.kernel
     def prolongate(self, l: ti.template()):
@@ -268,7 +317,7 @@ class MGPCG:
             if self.cell_types[0][I] == level_set_utils.FLUID:
                 r[I] -= self.r_mean[None]
 
-    def apply_preconditioner(self):
+    def apply_preconditioner(self, iter, use_fast_recover=False):
         self.z[0].fill(0)
         for l in range(self.n_mg_levels - 1):
             for _ in range(self.pre_and_post_smoothing):
@@ -278,12 +327,27 @@ class MGPCG:
             self.r[l + 1].fill(0)
             self.restrict(l)
 
-        for _ in range(self.bottom_smoothing // 2):
-            self.smooth(self.n_mg_levels - 1, 0)
-            self.smooth(self.n_mg_levels - 1, 1)
-        for _ in range(self.bottom_smoothing // 2):
-            self.smooth(self.n_mg_levels - 1, 1)
-            self.smooth(self.n_mg_levels - 1, 0)
+        # * Fast recover for the coarsest level
+        if use_fast_recover and iter < self.recover_num:
+            # fast recover coarsest z
+            if self.dim == 2:
+                copy2D_with_src_time(self.coarsest_z, self.z[self.n_mg_levels - 1], iter)
+            elif self.dim == 3:
+                copy3D_with_src_time(self.coarsest_z, self.z[self.n_mg_levels - 1], iter)
+        else:
+            # normal bottom smoothing
+            for _ in range(self.bottom_smoothing // 2):
+                self.smooth(self.n_mg_levels - 1, 0)
+                self.smooth(self.n_mg_levels - 1, 1)
+            for _ in range(self.bottom_smoothing // 2):
+                self.smooth(self.n_mg_levels - 1, 1)
+                self.smooth(self.n_mg_levels - 1, 0)
+
+            # save the coarsest z for fast recover
+            if self.dim == 2 and iter < self.recover_num:
+                copy2D_with_dst_time(self.z[self.n_mg_levels - 1], self.coarsest_z, iter)
+            elif self.dim == 3 and iter < self.recover_num:
+                copy3D_with_dst_time(self.z[self.n_mg_levels - 1], self.coarsest_z, iter)
 
         for l in reversed(range(self.n_mg_levels - 1)):
             self.prolongate(l)
@@ -291,7 +355,7 @@ class MGPCG:
                 self.smooth(l, 1)
                 self.smooth(l, 0)
 
-    def solve(self, max_iters=-1, eps=1e-12, tol=1e-12, verbose=False):
+    def solve(self, max_iters=-1, eps=1e-12, tol=1e-12, use_fast_recover=False, verbose=False):
         """
         Solve a Poisson problem.
 
@@ -308,7 +372,7 @@ class MGPCG:
         if all_neumann:
             self.recenter(self.r[0])
         if self.use_multigrid:
-            self.apply_preconditioner()
+            self.apply_preconditioner(iter=0, use_fast_recover=use_fast_recover)
         else:
             self.z[0].copy_from(self.r[0])
 
@@ -357,7 +421,7 @@ class MGPCG:
                 self.recenter(self.r[0])
             # self.z = M^-1 self.r
             if self.use_multigrid:
-                self.apply_preconditioner()
+                self.apply_preconditioner(iter=it + 1, use_fast_recover=use_fast_recover)
             else:
                 self.z[0].copy_from(self.r[0])
 
@@ -610,16 +674,17 @@ class MGPCG_2(MGPCG):
             if self.mac_types[0].data[1][i, j] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[1].grad[i, j] += (u_y[t, i, j] - self.mac_usolid.data[1][i, j] - (pt - pb)) * (yt - yb)
 
-    def solve_pressure_MGPCG(self, verbose):
+    def solve_pressure_MGPCG(self, use_fast_recover=False, verbose=False):
         self.init(self.u_div, -1)
         self.solve(
             max_iters=400,
+            tol=1e-12,
+            use_fast_recover=use_fast_recover,
             verbose=verbose,
-            tol=1.0e-12,
         )
         self.get_result(self.p)
 
-    def Poisson(self, mac_u, pressure, t, verbose=False):
+    def Poisson(self, mac_u, pressure, t, z_ckpt=None, use_fast_recover=False, verbose=False):
         """
         u_alpha:
         - data[0]: (res_x + 1, res_y).
@@ -632,8 +697,21 @@ class MGPCG_2(MGPCG):
         """
         self.apply_bc(*mac_u.data, t)
         self.divergence(*mac_u.data, t)
-        self.solve_pressure_MGPCG(verbose=verbose)
+
+        # recover coarsest z
+        if z_ckpt is not None and use_fast_recover:
+            copy3D_with_src_time(z_ckpt, self.coarsest_z, t)  # 2D + 1D
+
+        self.solve_pressure_MGPCG(
+            use_fast_recover=use_fast_recover,
+            verbose=verbose,
+        )
+
+        # checkpoint grid p and coarsest z
         copy2D_with_dst_time(self.p, pressure, t)
+        if z_ckpt is not None:
+            copy3D_with_dst_time(self.coarsest_z, z_ckpt, t)  # 2D + 1D
+
         self.subtract_grad_p(*mac_u.data, t)
         self.apply_bc(*mac_u.data, t)
 
@@ -941,16 +1019,17 @@ class MGPCG_3(MGPCG):
             if self.mac_types[0].data[2][i, j, k] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[2].grad[i, j, k] += (u_z[t, i, j, k] - self.mac_usolid.data[2][i, j, k] - (pf - pn)) * (yf - yn)
 
-    def solve_pressure_MGPCG(self, verbose):
+    def solve_pressure_MGPCG(self, use_fast_recover=False, verbose=False):
         self.init(self.u_div, -1)
         self.solve(
             max_iters=400,
-            verbose=verbose,
             tol=1.0e-12,
+            use_fast_recover=use_fast_recover,
+            verbose=verbose,
         )
         self.get_result(self.p)
 
-    def Poisson(self, mac_u, pressure, t, verbose=False):
+    def Poisson(self, mac_u, pressure, t, z_ckpt=None, use_fast_recover=False, verbose=False):
         """
         u_alpha:
         - data[0]: (res_x + 1, res_y, res_z).
@@ -965,8 +1044,21 @@ class MGPCG_3(MGPCG):
         """
         self.apply_bc(*mac_u.data, t)
         self.divergence(*mac_u.data, t)
-        self.solve_pressure_MGPCG(verbose=verbose)
+
+        # recover coarsest z
+        if z_ckpt is not None and use_fast_recover:
+            copy4D_with_src_time(z_ckpt, self.coarsest_z, t)  # 3D + 1D
+
+        self.solve_pressure_MGPCG(
+            use_fast_recover=use_fast_recover,
+            verbose=verbose,
+        )
+
+        # checkpoint grid p and coarsest z
         copy3D_with_dst_time(self.p, pressure, t)
+        if z_ckpt is not None:
+            copy4D_with_dst_time(self.coarsest_z, z_ckpt, t)  # 3D + 1D
+
         self.subtract_grad_p(*mac_u.data, t)
         self.apply_bc(*mac_u.data, t)
 

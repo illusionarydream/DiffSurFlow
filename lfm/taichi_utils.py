@@ -337,6 +337,49 @@ def copy3D_with_dst_time(source: ti.template(), dest: ti.template(), dst_step: i
         dest[dst_step, i, j, k] = source[i, j, k]
 
 
+@ti.kernel
+def copy4D_with_dst_time(source: ti.template(), dest: ti.template(), dst_step: int):
+    for i, j, k, l in ti.ndrange(source.shape[0], source.shape[1], source.shape[2], source.shape[3]):
+        dest[dst_step, i, j, k, l] = source[i, j, k, l]
+
+
+@ti.kernel
+def copy5D_with_dst_time(source: ti.template(), dest: ti.template(), dst_step: int):
+    for i, j, k, l, m in ti.ndrange(source.shape[0], source.shape[1], source.shape[2], source.shape[3], source.shape[4]):
+        dest[dst_step, i, j, k, l, m] = source[i, j, k, l, m]
+
+
+# Copy with src time
+@ti.kernel
+def copy1D_with_src_time(source: ti.template(), dest: ti.template(), src_step: int):
+    for i in ti.ndrange(source.shape[1]):
+        dest[i] = source[src_step, i]
+
+
+@ti.kernel
+def copy2D_with_src_time(source: ti.template(), dest: ti.template(), src_step: int):
+    for i, j in ti.ndrange(source.shape[1], source.shape[2]):
+        dest[i, j] = source[src_step, i, j]
+
+
+@ti.kernel
+def copy3D_with_src_time(source: ti.template(), dest: ti.template(), src_step: int):
+    for i, j, k in ti.ndrange(source.shape[1], source.shape[2], source.shape[3]):
+        dest[i, j, k] = source[src_step, i, j, k]
+
+
+@ti.kernel
+def copy4D_with_src_time(source: ti.template(), dest: ti.template(), src_step: int):
+    for i, j, k, l in ti.ndrange(source.shape[1], source.shape[2], source.shape[3], source.shape[4]):
+        dest[i, j, k, l] = source[src_step, i, j, k, l]
+
+
+@ti.kernel
+def copy5D_with_src_time(source: ti.template(), dest: ti.template(), src_step: int):
+    for i, j, k, l, m in ti.ndrange(source.shape[1], source.shape[2], source.shape[3], source.shape[4], source.shape[5]):
+        dest[i, j, k, l, m] = source[src_step, i, j, k, l, m]
+
+
 # Copy grad with time
 @ti.kernel
 def copy1D_grad_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):

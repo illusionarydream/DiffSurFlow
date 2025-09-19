@@ -120,6 +120,7 @@ class Simulator:
             pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
         )
+        self.pfm_dyn.extrap_velocity(self.pfm_dyn.pfm_grid.mac_uprime, 0, num_iters=10)
 
         # Save to the checkpoint: mac_uprime 0(0) -> mac_uprime_ckpt 0(0)
         self.pfm_dyn.save_checkpoint(tU=0, tC=0)
@@ -151,6 +152,7 @@ class Simulator:
             pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
         )
+        self.pfm_dyn.extrap_velocity(self.pfm_dyn.pfm_grid.mac_uprime, 0, num_iters=10)
 
         # * Backpropagation of the initial state
         # mac_uprime_ckpt.grad 0(0) -> mac_uprime 0(0)
@@ -199,11 +201,16 @@ class Simulator:
 
         # compute the energy of the frame
         u_np = self.pfm_dyn.pfm_grid.mac_uprime.to_numpy(inner_idx)
-        energy = (
-            np.sum(u_np[0] ** 2) / ((self.pfm_dyn.res[0] + 1) * self.pfm_dyn.res[1] * self.pfm_dyn.res[2])
-            + np.sum(u_np[1] ** 2) / (self.pfm_dyn.res[0] * (self.pfm_dyn.res[1] + 1) * self.pfm_dyn.res[2])
-            + np.sum(u_np[2] ** 2) / (self.pfm_dyn.res[0] * self.pfm_dyn.res[1] * (self.pfm_dyn.res[2] + 1))
-        )
+        if self.dim == 2:
+            energy = np.sum(u_np[0] ** 2) / ((self.pfm_dyn.res[0] + 1) * self.pfm_dyn.res[1]) + np.sum(u_np[1] ** 2) / (
+                self.pfm_dyn.res[0] * (self.pfm_dyn.res[1] + 1)
+            )
+        else:
+            energy = (
+                np.sum(u_np[0] ** 2) / ((self.pfm_dyn.res[0] + 1) * self.pfm_dyn.res[1] * self.pfm_dyn.res[2])
+                + np.sum(u_np[1] ** 2) / (self.pfm_dyn.res[0] * (self.pfm_dyn.res[1] + 1) * self.pfm_dyn.res[2])
+                + np.sum(u_np[2] ** 2) / (self.pfm_dyn.res[0] * self.pfm_dyn.res[1] * (self.pfm_dyn.res[2] + 1))
+            )
         self.frame_energy[frame_idx] = energy
         np.save(f"{self.energydir}/energy.npy", self.frame_energy)
         print(f"energy of frame {frame_idx} is {energy}")
@@ -381,6 +388,9 @@ class Simulator:
             # compute intermediate loss
             if self.use_gradient_descent and self.use_intermediate_loss:
                 self.compute_intermediate_loss(episode_idx, True)
+        else:
+            # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
+            self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
     @ti.ad.grad_for(one_episode)
     def one_episode_grad(self, episode_idx: int, frame_idx: list):
@@ -391,18 +401,21 @@ class Simulator:
             if self.use_visualize_grad and total_idx % self.visualize_every == 0:
                 self.visualize_gradient(i=total_idx, inner_idx=inner_idx)
 
+        # * other settings
+        use_fast_recover = True
+
         # * Recover intermediate state
         start_time = time.time()
-        self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx)
+        self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx, use_fast_recover=use_fast_recover)
         dt = self.pfm_dyn.curr_dt[episode_idx]
         inner_steps = self.reinit_every
         if not self.use_total_time:  # use total steps
             inner_steps = min(inner_steps, self.total_steps - episode_idx * self.reinit_every + 1)
         for inner_idx in range(0, inner_steps):
-            self.pfm_dyn.advection(dt=dt, tU=inner_idx)
+            self.pfm_dyn.advection(dt=dt, tU=inner_idx, use_fast_recover=use_fast_recover)
         if inner_steps == self.reinit_every:
             self.pfm_dyn.march_flowmap(dt=dt, N=self.reinit_every)
-            self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every)
+            self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every, use_fast_recover=use_fast_recover)
         end_time = time.time()
         print(f"[Backprop] Recover episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
 

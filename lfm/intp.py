@@ -92,7 +92,7 @@ class GridInterpolator:
         return result
 
     @ti.func
-    def interp_macu_2_grad2D(self, vf, alpha, p, time_step, BL_x=0.5, BL_y=0.5):
+    def interp_macu_2_grad2D(self, vf, p, time_step, BL_x=0.5, BL_y=0.5):
         """
         vf: velocity field, (time_step, u_dim, v_dim)
         p: particle position, (x, y)
@@ -155,7 +155,7 @@ class GridInterpolator:
         # ! autodiff should use ti.static to avoid dynamic allocation
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
-                value = sample2D_with_time(vf, iu + i, iv + j, time_step) * sample2D(alpha, iu + i, iv + j)
+                value = sample2D_with_time(vf, iu + i, iv + j, time_step)
                 partial_x += inv_dx * value * dw_x[i] * w_y[j]
                 partial_y += inv_dx * value * w_x[i] * dw_y[j]
                 interped += value * w_x[i] * w_y[j]
@@ -163,9 +163,7 @@ class GridInterpolator:
         return interped, ti.Vector([partial_x, partial_y])
 
     @ti.func
-    def interp_macu_2_grad2D_adjoint(
-        self, interped_adj, partial_adj, vf, alpha, p, time_step, BL_x=0.5, BL_y=0.5, use_update_vf=True, use_update_alpha=True
-    ):
+    def interp_macu_2_grad2D_adjoint(self, interped_adj, partial_adj, vf, p, time_step, BL_x=0.5, BL_y=0.5, use_update_vf=True):
         """
         Input: interped.adj, [partial_x.adj, partial_y.adj], original input and output
         Output: vf.adj(accumulated), alpha.adj(acumulated), p.adj(return)
@@ -246,23 +244,19 @@ class GridInterpolator:
                 ii, jj = int(iu + i), int(iv + j)
                 if 1 <= ii < u_dim - 1 and 1 <= jj < v_dim - 1:  # ! boundary stablility trick, which may cause inaccuraccy gradient in boundary
                     # auxiliary variables
-                    value = alpha[ii, jj] * vf[time_step, ii, jj]
+                    value = vf[time_step, ii, jj]
                     w_xy, w_dxdy = w_x[i] * w_y[j], dw_x[i] * dw_y[j]
                     w_dxy, w_xdy = dw_x[i] * w_y[j], w_x[i] * dw_y[j]
                     w_d2xy, w_xd2y = d2w_x[i] * w_y[j], w_x[i] * d2w_y[j]
 
                     # interped.adj -> vf.adj, alpha.adj, p.adj
                     if use_update_vf:
-                        vf.grad[time_step, ii, jj] += interped_adj * alpha[ii, jj] * w_xy
-                    if use_update_alpha:
-                        alpha.grad[ii, jj] += interped_adj * vf[time_step, ii, jj] * w_xy
+                        vf.grad[time_step, ii, jj] += interped_adj * w_xy
                     p_adj += interped_adj * value * ti.Vector([w_dxy, w_xdy])
 
                     # partial_x.adj, partial_y.adj -> vf.adj, alpha.adj, p.adj
                     if use_update_vf:
-                        vf.grad[time_step, ii, jj] += (partial_adj[0] * w_dxy + partial_adj[1] * w_xdy) * alpha[ii, jj] * inv_dx
-                    if use_update_alpha:
-                        alpha.grad[ii, jj] += (partial_adj[0] * w_dxy + partial_adj[1] * w_xdy) * vf[time_step, ii, jj] * inv_dx
+                        vf.grad[time_step, ii, jj] += (partial_adj[0] * w_dxy + partial_adj[1] * w_xdy) * inv_dx
                     p_adj += (partial_adj[0] * ti.Vector([w_d2xy, w_dxdy]) + partial_adj[1] * ti.Vector([w_dxdy, w_xd2y])) * value * inv_dx
 
         # p_adj still [ds.adj, dt.adj] -> p.adj
@@ -273,7 +267,7 @@ class GridInterpolator:
         return p_adj
 
     @ti.func
-    def interp_macu_3_grad3D(self, vf, alpha, p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5):
+    def interp_macu_3_grad3D(self, vf, p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5):
         """
         vf: velocity field, (time_step, u_dim, v_dim, w_dim)
         p: particle position, (x, y, z)
@@ -350,45 +344,23 @@ class GridInterpolator:
         partial_y = 0.0
         partial_z = 0.0
         interped = 0.0
-        weight_sum = 0.0
 
-        # the s, t, r shouldn't be in the solid region
-        if self.cell_type[int(s + BL_x), int(t + BL_y), int(r + BL_z)] != level_set_utils.SOLID:
-            # loop over 16 indices
-            for i in range(self.shape_min, self.shape_max):
-                for j in range(self.shape_min, self.shape_max):
-                    for k in range(self.shape_min, self.shape_max):
-                        alpha_value = sample3D(alpha, iu + i, iv + j, iw + k)
-                        value = sample3D_with_time(vf, iu + i, iv + j, iw + k, time_step) * alpha_value
+        # loop over 16 indices
+        for i in range(self.shape_min, self.shape_max):
+            for j in range(self.shape_min, self.shape_max):
+                for k in range(self.shape_min, self.shape_max):
+                    value = sample3D_with_time(vf, iu + i, iv + j, iw + k, time_step)
 
-                        partial_x += inv_dx * value * dw_x[i] * w_y[j] * w_z[k]
-                        partial_y += inv_dx * value * w_x[i] * dw_y[j] * w_z[k]
-                        partial_z += inv_dx * value * w_x[i] * w_y[j] * dw_z[k]
+                    partial_x += inv_dx * value * dw_x[i] * w_y[j] * w_z[k]
+                    partial_y += inv_dx * value * w_x[i] * dw_y[j] * w_z[k]
+                    partial_z += inv_dx * value * w_x[i] * w_y[j] * dw_z[k]
 
-                        interped += value * w_x[i] * w_y[j] * w_z[k]
-                        weight_sum += alpha_value * w_x[i] * w_y[j] * w_z[k]
+                    interped += value * w_x[i] * w_y[j] * w_z[k]
 
-            interped /= ti.max(weight_sum, eps)
-
-        return interped, ti.Vector([partial_x, partial_y, partial_z]), weight_sum
+        return interped, ti.Vector([partial_x, partial_y, partial_z])
 
     @ti.func
-    def interp_macu_3_grad3D_adjoint(
-        self,
-        interped_adj,
-        partial_adj,
-        interped,
-        weight_sum,
-        vf,
-        alpha,
-        p,
-        time_step,
-        BL_x=0.5,
-        BL_y=0.5,
-        BL_z=0.5,
-        use_update_vf=True,
-        use_update_alpha=True,
-    ):
+    def interp_macu_3_grad3D_adjoint(self, interped_adj, partial_adj, vf, p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5, use_update_vf=True):
         """
         3D MAC grid adjoint for B-spline interpolation.
         Input: interped.adj, [partial_x.adj, partial_y.adj, partial_z.adj], original input/output
@@ -470,75 +442,54 @@ class GridInterpolator:
 
         p_adj = ti.Vector([0.0, 0.0, 0.0])
 
-        # the s, t, r shouldn't be in the solid region
-        if self.cell_type[int(s + BL_x), int(t + BL_y), int(r + BL_z)] != level_set_utils.SOLID:
-            # NOTE: the normalization gradient is ignored
-            weight_sum_adj = interped_adj * (-interped) / ti.max(weight_sum, eps) if weight_sum > eps else 0.0
-            # interped_adj /= ti.max(weight_sum, eps)  # will cause unstability when weight_sum is small
+        # Loop over 4x4x4 neighboring nodes
+        for i in range(self.shape_min, self.shape_max):
+            for j in range(self.shape_min, self.shape_max):
+                for k in range(self.shape_min, self.shape_max):
+                    # ii = ti.max(0, ti.min(int(iu + i), u_dim - 1))
+                    # jj = ti.max(0, ti.min(int(iv + j), v_dim - 1))
+                    # kk = ti.max(0, ti.min(int(iw + k), w_dim - 1))
 
-            # Loop over 4x4x4 neighboring nodes
-            for i in range(self.shape_min, self.shape_max):
-                for j in range(self.shape_min, self.shape_max):
-                    for k in range(self.shape_min, self.shape_max):
-                        # ii = ti.max(0, ti.min(int(iu + i), u_dim - 1))
-                        # jj = ti.max(0, ti.min(int(iv + j), v_dim - 1))
-                        # kk = ti.max(0, ti.min(int(iw + k), w_dim - 1))
+                    ii, jj, kk = int(iu + i), int(iv + j), int(iw + k)
+                    if 0 <= ii < u_dim and 0 <= jj < v_dim and 0 <= kk < w_dim:
+                        value = vf[time_step, ii, jj, kk]
+                        w_xyz = w_x[i] * w_y[j] * w_z[k]
+                        w_dxyz, w_xdyz, w_xydz = (
+                            dw_x[i] * w_y[j] * w_z[k],
+                            w_x[i] * dw_y[j] * w_z[k],
+                            w_x[i] * w_y[j] * dw_z[k],
+                        )
+                        w_xdydz, w_dxydz, w_dxdyz = (
+                            w_x[i] * dw_y[j] * dw_z[k],
+                            dw_x[i] * w_y[j] * dw_z[k],
+                            dw_x[i] * dw_y[j] * w_z[k],
+                        )
+                        w_d2xyz, w_xd2yz, w_xyd2z = (
+                            d2w_x[i] * w_y[j] * w_z[k],
+                            w_x[i] * d2w_y[j] * w_z[k],
+                            w_x[i] * w_y[j] * d2w_z[k],
+                        )
 
-                        ii, jj, kk = int(iu + i), int(iv + j), int(iw + k)
-                        if 0 <= ii < u_dim and 0 <= jj < v_dim and 0 <= kk < w_dim:
-                            alpha_value = alpha[ii, jj, kk]
-                            value = alpha_value * vf[time_step, ii, jj, kk]
-                            w_xyz = w_x[i] * w_y[j] * w_z[k]
-                            w_dxyz, w_xdyz, w_xydz = (
-                                dw_x[i] * w_y[j] * w_z[k],
-                                w_x[i] * dw_y[j] * w_z[k],
-                                w_x[i] * w_y[j] * dw_z[k],
+                        # vf and alpha gradients
+                        if use_update_vf:
+                            vf.grad[time_step, ii, jj, kk] += interped_adj * w_xyz
+                        # position gradient
+                        p_adj += interped_adj * value * ti.Vector([w_dxyz, w_xdyz, w_xydz])
+
+                        # partial adj gradients
+                        if use_update_vf:
+                            vf.grad[time_step, ii, jj, kk] += (partial_adj[0] * w_dxyz + partial_adj[1] * w_xdyz + partial_adj[2] * w_xydz) * inv_dx
+
+                        # position gradient from partial
+                        p_adj += (
+                            (
+                                partial_adj[0] * ti.Vector([w_d2xyz, w_dxdyz, w_dxydz])
+                                + partial_adj[1] * ti.Vector([w_dxdyz, w_xd2yz, w_xdydz])
+                                + partial_adj[2] * ti.Vector([w_dxydz, w_xdydz, w_xyd2z])
                             )
-                            w_xdydz, w_dxydz, w_dxdyz = (
-                                w_x[i] * dw_y[j] * dw_z[k],
-                                dw_x[i] * w_y[j] * dw_z[k],
-                                dw_x[i] * dw_y[j] * w_z[k],
-                            )
-                            w_d2xyz, w_xd2yz, w_xyd2z = (
-                                d2w_x[i] * w_y[j] * w_z[k],
-                                w_x[i] * d2w_y[j] * w_z[k],
-                                w_x[i] * w_y[j] * d2w_z[k],
-                            )
-
-                            # vf and alpha gradients
-                            if use_update_vf:
-                                vf.grad[time_step, ii, jj, kk] += interped_adj * alpha_value * w_xyz
-                            if use_update_alpha:
-                                alpha.grad[ii, jj, kk] += interped_adj * vf[time_step, ii, jj, kk] * w_xyz
-                            # position gradient
-                            p_adj += interped_adj * value * ti.Vector([w_dxyz, w_xdyz, w_xydz])
-
-                            # NOTE: the normalization gradient is ignored
-                            # weight_sum adj
-                            if use_update_alpha:
-                                alpha.grad[ii, jj, kk] += weight_sum_adj * w_xyz
-                            # position gradient from weight_sum
-                            p_adj += weight_sum_adj * alpha_value * ti.Vector([w_dxyz, w_xdyz, w_xydz])
-
-                            # partial adj gradients
-                            if use_update_vf:
-                                vf.grad[time_step, ii, jj, kk] += (
-                                    (partial_adj[0] * w_dxyz + partial_adj[1] * w_xdyz + partial_adj[2] * w_xydz) * alpha_value * inv_dx
-                                )
-                            if use_update_alpha:
-                                alpha.grad[ii, jj, kk] += (
-                                    (partial_adj[0] * w_dxyz + partial_adj[1] * w_xdyz + partial_adj[2] * w_xydz) * vf[time_step, ii, jj, kk] * inv_dx
-                                )
-                            # position gradient from partial
-                            p_adj += (
-                                (
-                                    partial_adj[0] * ti.Vector([w_d2xyz, w_dxdyz, w_dxydz])
-                                    + partial_adj[1] * ti.Vector([w_dxdyz, w_xd2yz, w_xdydz])
-                                    + partial_adj[2] * ti.Vector([w_dxydz, w_xdydz, w_xyd2z])
-                                )
-                                * value
-                                * inv_dx
-                            )
+                            * value
+                            * inv_dx
+                        )
 
             # clamp p_adj at boundaries
             p_adj[0] = p_adj[0] if eps < u < u_upper else 0
@@ -675,7 +626,7 @@ class GridInterpolator:
         return p_adj, m_adj, grad_m_adj
 
     @ti.func
-    def interp_ctr2D(self, ctr_X, p, output_i, output_j, time_step, BL_x=0.5, BL_y=0.5):
+    def interp_ctr2D(self, ctr_X, p, time_step, BL_x=0.5, BL_y=0.5):
         u_dim, v_dim = ctr_X.shape[1], ctr_X.shape[2]
 
         inv_dx = 1.0 / self.dx
@@ -719,7 +670,7 @@ class GridInterpolator:
         return interp_res / (weight + eps)
 
     @ti.func
-    def interp_ctr3D(self, ctr_X, p, output_i, output_j, output_k, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5):
+    def interp_ctr3D(self, ctr_X, p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5):
         u_dim, v_dim, w_dim = ctr_X.shape[1], ctr_X.shape[2], ctr_X.shape[3]
 
         inv_dx = 1.0 / self.dx
@@ -773,8 +724,8 @@ class GridInterpolator:
 
     @ti.func
     def interp_u_MAC_grad2D(self, u_x, u_y, p, time_step):
-        u_x_p, grad_u_x_p = self.interp_macu_2_grad2D(u_x, self.mac_alpha[0].data[0], p, time_step, BL_x=0.0, BL_y=0.5)
-        u_y_p, grad_u_y_p = self.interp_macu_2_grad2D(u_y, self.mac_alpha[0].data[1], p, time_step, BL_x=0.5, BL_y=0.0)
+        u_x_p, grad_u_x_p = self.interp_macu_2_grad2D(u_x, p, time_step, BL_x=0.0, BL_y=0.5)
+        u_y_p, grad_u_y_p = self.interp_macu_2_grad2D(u_y, p, time_step, BL_x=0.5, BL_y=0.0)
         return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p])
 
     @ti.func
@@ -784,33 +735,27 @@ class GridInterpolator:
         Output: u_x.adj(accumulated), u_y.adj(acumulated), p.adj(return)
         """
         p_adj = ti.Vector([0.0, 0.0])
-        p_adj += self.interp_macu_2_grad2D_adjoint(u_p_adj[0], grad_u_p_adj[0, :], u_x, self.mac_alpha[0].data[0], p, time_step, BL_x=0.0, BL_y=0.5)
-        p_adj += self.interp_macu_2_grad2D_adjoint(u_p_adj[1], grad_u_p_adj[1, :], u_y, self.mac_alpha[0].data[1], p, time_step, BL_x=0.5, BL_y=0.0)
+        p_adj += self.interp_macu_2_grad2D_adjoint(u_p_adj[0], grad_u_p_adj[0, :], u_x, p, time_step, BL_x=0.0, BL_y=0.5)
+        p_adj += self.interp_macu_2_grad2D_adjoint(u_p_adj[1], grad_u_p_adj[1, :], u_y, p, time_step, BL_x=0.5, BL_y=0.0)
         return p_adj
 
     @ti.func
     def interp_u_MAC_grad3D(self, u_x, u_y, u_z, p, time_step):
-        u_x_p, grad_u_x_p, w_x_p = self.interp_macu_3_grad3D(u_x, self.mac_alpha[0].data[0], p, time_step, BL_x=0.0, BL_y=0.5, BL_z=0.5)
-        u_y_p, grad_u_y_p, w_y_p = self.interp_macu_3_grad3D(u_y, self.mac_alpha[0].data[1], p, time_step, BL_x=0.5, BL_y=0.0, BL_z=0.5)
-        u_z_p, grad_u_z_p, w_z_p = self.interp_macu_3_grad3D(u_z, self.mac_alpha[0].data[2], p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0)
-        return ti.Vector([u_x_p, u_y_p, u_z_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p, grad_u_z_p]), ti.Vector([w_x_p, w_y_p, w_z_p])
+        u_x_p, grad_u_x_p = self.interp_macu_3_grad3D(u_x, p, time_step, BL_x=0.0, BL_y=0.5, BL_z=0.5)
+        u_y_p, grad_u_y_p = self.interp_macu_3_grad3D(u_y, p, time_step, BL_x=0.5, BL_y=0.0, BL_z=0.5)
+        u_z_p, grad_u_z_p = self.interp_macu_3_grad3D(u_z, p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0)
+        return ti.Vector([u_x_p, u_y_p, u_z_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p, grad_u_z_p])
 
     @ti.func
-    def interp_u_MAC_grad3D_adjoint(self, u_p_adj, grad_u_p_adj, u_p, weight_p, u_x, u_y, u_z, p, time_step):
+    def interp_u_MAC_grad3D_adjoint(self, u_p_adj, grad_u_p_adj, u_x, u_y, u_z, p, time_step):
         """
         Input: u_x_p.adj, u_y_p.adj, u_z_p.adj, [grad_u_x_p.adj, grad_u_y_p.adj, grad_u_z_p.adj], original input and output
         Output: u_x.adj(accumulated), u_y.adj(acumulated), u_z.adj(accumulated), p.adj(return)
         """
         p_adj = ti.Vector([0.0, 0.0, 0.0])
-        p_adj += self.interp_macu_3_grad3D_adjoint(
-            u_p_adj[0], grad_u_p_adj[0, :], u_p[0], weight_p[0], u_x, self.mac_alpha[0].data[0], p, time_step, BL_x=0.0, BL_y=0.5, BL_z=0.5
-        )
-        p_adj += self.interp_macu_3_grad3D_adjoint(
-            u_p_adj[1], grad_u_p_adj[1, :], u_p[1], weight_p[1], u_y, self.mac_alpha[0].data[1], p, time_step, BL_x=0.5, BL_y=0.0, BL_z=0.5
-        )
-        p_adj += self.interp_macu_3_grad3D_adjoint(
-            u_p_adj[2], grad_u_p_adj[2, :], u_p[2], weight_p[2], u_z, self.mac_alpha[0].data[2], p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0
-        )
+        p_adj += self.interp_macu_3_grad3D_adjoint(u_p_adj[0], grad_u_p_adj[0, :], u_x, p, time_step, BL_x=0.0, BL_y=0.5, BL_z=0.5)
+        p_adj += self.interp_macu_3_grad3D_adjoint(u_p_adj[1], grad_u_p_adj[1, :], u_y, p, time_step, BL_x=0.5, BL_y=0.0, BL_z=0.5)
+        p_adj += self.interp_macu_3_grad3D_adjoint(u_p_adj[2], grad_u_p_adj[2, :], u_z, p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0)
         return p_adj
 
     def __init__(self, dim, dx, mac_alpha, cell_type):
