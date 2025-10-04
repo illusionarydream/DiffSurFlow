@@ -531,8 +531,13 @@ class NeuralLevelSet3D:
         self.radius = ti.field(dtype=self.real, shape=(1), needs_grad=self.needs_grad)
 
         # Section controller
-        self.controller_num = 1
-        self.section_controllers = [Section_Controller3D(needs_grad=needs_grad) for _ in range(self.controller_num)]
+        self.controller_num = 3
+        # self.section_controllers = [Section_Controller3D(needs_grad=needs_grad) for _ in range(self.controller_num)]
+        self.section_controllers = [
+            Section_Controller3D(DOFs_section=16, use_mode=1, needs_grad=needs_grad),  # plane body
+            Section_Controller3D(DOFs_section=2, use_mode=2, needs_grad=needs_grad),  # left wing
+            Section_Controller3D(DOFs_section=2, use_mode=2, needs_grad=needs_grad),  # right wing
+        ]
 
         # Orientation parameters
         self.theta = ti.field(dtype=self.real, shape=(1), needs_grad=self.needs_grad)
@@ -566,23 +571,6 @@ class NeuralLevelSet3D:
             self.mac_types.append(MacField(self.dim, res, None, ti.i32, ti.i32))
 
     # * Initialization
-    @ti.kernel
-    def init_constant_phi(self, value: ti.template()):
-        for I in ti.grouped(self.phi):
-            self.phi[I] = value
-
-    @ti.kernel
-    def init_sphere_phi(self, center: ti.template(), radius: ti.template()):
-        for I in ti.grouped(self.phi):
-            dr = ti.Vector(
-                [
-                    I[0] * self.dx - center[0],
-                    I[1] * self.dx - center[1],
-                    I[2] * self.dx - center[2],
-                ]
-            )
-            self.phi[I] = ti.min(self.phi[I], dr.norm() - radius[0])
-
     @ti.kernel
     def init_phi_from_phi3D(
         self,
@@ -620,11 +608,41 @@ class NeuralLevelSet3D:
     def init_phi(self):
         for I in ti.grouped(self.phi):
             x, y, z = I[0] * self.dx, I[1] * self.dx, I[2] * self.dx
-            for i in ti.static(range(self.controller_num)):
-                self.phi[I] = ti.min(
-                    self.phi[I],
-                    self.section_controllers[i].get_phi(ti.Vector([x, y, z])),
-                )
+
+            min_sdf = 1e12
+            # for i in ti.static(range(self.controller_num)):
+            #     min_sdf = ti.min(
+            #         min_sdf,
+            #         self.section_controllers[i].get_phi(ti.Vector([x, y, z])),
+            #     )
+
+            # ! special airplane case
+            min_sdf = ti.min(
+                min_sdf,
+                self.section_controllers[0].get_phi(ti.Vector([y, x, z])),
+            )  # plane body
+
+            min_sdf = ti.min(
+                min_sdf,
+                self.section_controllers[1].get_phi(ti.Vector([x, y, z])),
+            )  # left wing
+
+            min_sdf = ti.min(
+                min_sdf,
+                self.section_controllers[2].get_phi(ti.Vector([1.0 - x, y, z])),
+            )  # right wing
+
+            # cylinder sdf
+            # min_sdf = ti.sqrt((y - 0.5) * (y - 0.5) + (z - 0.5) * (z - 0.5)) - self.radius[0]
+
+            # sphere sdf
+            # x0, y0, z0 = self.center[0], self.center[1], self.center[2]
+            # min_sdf = ti.Vector([x - x0, y - y0, z - z0]).norm() - self.radius[0]
+
+            # if 0.79 < y and min_sdf < 0:
+            #     print(x, y, z, I, min_sdf)
+
+            self.phi[I] = min_sdf
 
     @ti.kernel
     def init_mac_type(self):
@@ -666,6 +684,7 @@ class NeuralLevelSet3D:
                 self.mac_types[0].data[1][I] = level_set_utils.FLUID
             else:
                 self.mac_types[0].data[1][I] = level_set_utils.SOLID
+
             # boundary condition
             if I[1] < 1:
                 self.mac_types[0].data[1][I] = self.boundary_types[1, 0]
@@ -789,6 +808,7 @@ class NeuralLevelSet3D:
                     or self.mac_alpha[l].data[2][i, j, k + 1] > 0
                 ):
                     self.cell_type[l][i, j, k] = level_set_utils.FLUID
+
                 else:
                     self.cell_type[l][i, j, k] = level_set_utils.SOLID
 
@@ -900,12 +920,16 @@ class NeuralLevelSet3D:
 
     def init_control_params(self):
         # sphere parameters
-        self.radius.from_numpy(np.array([0.2]).astype(np.float32))
+        self.radius.from_numpy(np.array([self.dx * 1.414]).astype(np.float32))
         self.center.from_numpy(np.array([0.5, 0.5, 0.5]).astype(np.float32))
 
         # section controller
-        for i in range(self.controller_num):
-            self.section_controllers[i].init_weights()
+        # for i in range(self.controller_num):
+        #     self.section_controllers[i].init_weights()
+
+        self.section_controllers[0].init_weights(0.1, 1.00)
+        self.section_controllers[1].init_weights(0.5, 0.95)
+        self.section_controllers[2].init_weights(0.5, 0.95)
 
         # orientation parameters
         # self.load_levelset(self.phi0, "dataset/cctv.npy")
@@ -914,7 +938,7 @@ class NeuralLevelSet3D:
     # * Main function
     def init_levelset(self):
         # phi init
-        self.init_constant_phi(1e12)
+        # NOTE: phi cannot be overlayed due to the autograd limitation
         # self.init_phi_from_phi3D(
         #     ti.Vector([0.5, 0.5, 0.5]),
         #     ti.Vector([0.6, 0.6, 0.6]),
@@ -924,7 +948,6 @@ class NeuralLevelSet3D:
             self.section_controllers[i].clamp_weights()
             self.section_controllers[i].calculate_volume(self.section_controllers[i].volume)
         self.init_phi()
-        # self.init_sphere_phi(center=self.center, radius=self.radius)
 
         # mac type init: phi -> mac_type
         self.init_mac_type()
@@ -942,7 +965,7 @@ class NeuralLevelSet3D:
         # mac_alpha.grad -> phi.grad
         self.init_mac_alpha.grad()
 
-        # phi.grad -> radius.grad
+        # phi.grad -> controller.grad
         # self.init_phi_from_phi3D.grad(
         #     ti.Vector([0.5, 0.5, 0.5]),
         #     ti.Vector([0.6, 0.6, 0.6]),
@@ -951,7 +974,6 @@ class NeuralLevelSet3D:
         self.init_phi.grad()
         for i in ti.static(range(self.controller_num)):
             self.section_controllers[i].calculate_volume.grad(self.section_controllers[i].volume)
-        # self.init_sphere_phi.grad(center=self.center, radius=self.radius)
 
     # * Gradient
     def clear_grad(self):

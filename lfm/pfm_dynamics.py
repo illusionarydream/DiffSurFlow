@@ -49,6 +49,9 @@ class PfmDynamics:
             self.BFECC_forward = self.BFECC2D
             self.BFECC_adjoint = self.BFECC2D_adjoint
             self.BFECC_stablize = self.BFECC_stablize2D
+            self.mark_valid = self.mark_valid2D
+            self.diffuse_velocity = self.diffuse_velocity2D
+            self.diffuse_velocity_adjoint = self.diffuse_velocity2D_adjoint
             self.copy_with_time = copy2D_with_time
 
         elif self.dim == 3:
@@ -66,6 +69,9 @@ class PfmDynamics:
             self.BFECC_forward = self.BFECC3D
             self.BFECC_adjoint = self.BFECC3D_adjoint
             self.BFECC_stablize = self.BFECC_stablize3D
+            self.mark_valid = self.mark_valid3D
+            self.diffuse_velocity = self.diffuse_velocity3D
+            self.diffuse_velocity_adjoint = self.diffuse_velocity3D_adjoint
             self.copy_with_time = copy3D_with_time
 
         # * Initialize level set
@@ -711,7 +717,6 @@ class PfmDynamics:
                 psi_x_out,
                 tU_in,  # Leapfrog origin velocity at tU-1
             )
-            u_x1[tU_out, i, j] = T_x_out.dot(u_x_out)
 
             # * Backpropagate the adjoint.
             # u_x1.adj -> u_x_out.adj, T_x_out.adj -> psi_x_out.adj, T_x_out.adj
@@ -956,7 +961,6 @@ class PfmDynamics:
                 psi_x_out,
                 tU_in,  # Leapfrog origin velocity at tU-1
             )
-            u_x1[tU_out, i, j, k] = T_x_out.dot(u_x_out)
 
             # * Backpropagate the adjoint.
             # u_x1.adj -> u_x_out.adj, T_x_out.adj -> psi_x_out.adj, T_x_out.adj
@@ -984,6 +988,7 @@ class PfmDynamics:
             T_x3_adj = grad_u_at_psi4.transpose() @ dT_x_dt4_adj
             grad_u_at_psi4_adj = dT_x_dt4_adj.outer_product(T_x3)
             psi_x3_adj = self.grid_intp.interp_u_MAC_grad_adjoint(u4_adj, grad_u_at_psi4_adj, u_x0, u_y0, u_z0, psi_x3, tU_mid)
+
             # prepare fourth adjoint
             u3_adj += neg_dt * psi_x3_adj
             dT_x_dt3_adj += neg_dt * T_x3_adj
@@ -991,6 +996,7 @@ class PfmDynamics:
             T_x2_adj = grad_u_at_psi3.transpose() @ dT_x_dt3_adj
             grad_u_at_psi3_adj = dT_x_dt3_adj.outer_product(T_x2)
             psi_x2_adj = self.grid_intp.interp_u_MAC_grad_adjoint(u3_adj, grad_u_at_psi3_adj, u_x0, u_y0, u_z0, psi_x2, tU_mid)
+
             # prepare third adjoint
             u2_adj += 0.5 * neg_dt * psi_x2_adj
             dT_x_dt2_adj += 0.5 * neg_dt * T_x2_adj
@@ -998,6 +1004,7 @@ class PfmDynamics:
             T_x1_adj = grad_u_at_psi2.transpose() @ dT_x_dt2_adj
             grad_u_at_psi2_adj = dT_x_dt2_adj.outer_product(T_x1)
             psi_x1_adj = self.grid_intp.interp_u_MAC_grad_adjoint(u2_adj, grad_u_at_psi2_adj, u_x0, u_y0, u_z0, psi_x1, tU_mid)
+
             # prepare second adjoint
             u1_adj += 0.5 * neg_dt * psi_x1_adj
             dT_x_dt1_adj += 0.5 * neg_dt * T_x1_adj
@@ -1094,7 +1101,6 @@ class PfmDynamics:
 
             # advect velocity
             u_x_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x_out, tU_in)
-            u_x1[tU_out, i, j] = T_x_out.dot(u_x_out)
 
             # * Backpropagate the adjoint.
             T_x_out_adj = u_x1.grad[tU_out, i, j] * u_x_out
@@ -1628,65 +1634,210 @@ class PfmDynamics:
 
     # Velocity extraplation
     @ti.kernel
+    def mark_valid2D(
+        self,
+        is_valid: ti.template(),
+        mac_alpha: ti.template(),
+    ):
+        for i, j in ti.ndrange(mac_alpha.shape[0], mac_alpha.shape[1]):
+            if mac_alpha[i, j] > 0.5:  # valid grid should be covered at least 50% by fluid
+                is_valid[i, j] = level_set_utils.FLUID
+            else:
+                is_valid[i, j] = level_set_utils.SOLID
+
+    @ti.kernel
+    def mark_valid3D(
+        self,
+        is_valid: ti.template(),
+        mac_alpha: ti.template(),
+    ):
+        for i, j, k in ti.ndrange(mac_alpha.shape[0], mac_alpha.shape[1], mac_alpha.shape[2]):
+            if mac_alpha[i, j, k] > 1.0 - eps:  # valid grid should be covered at least 50% by fluid
+                is_valid[i, j, k] = level_set_utils.FLUID
+            else:
+                is_valid[i, j, k] = level_set_utils.SOLID
+
+            # is_valid[i, j, k] = level_set_utils.FLUID
+
+    @ti.func
+    def diffuse_weight(self, alpha: float):
+        """
+        input: alpha in [0, 1]
+        output: w(alpha), w(0)=1, w(1)=0
+        """
+        # return (1.0 - alpha) ** 4
+        return 1.0 - alpha
+
+    @ti.kernel
     def diffuse_velocity2D(
         self,
         is_valid: ti.template(),
-        is_valid_tmp: ti.template(),
         u_x: ti.template(),
+        alpha_x: ti.template(),
+        level: int,
         tU: int,
+        use_update_velocity: int,
     ):
+        """
+        Coloring method to extrapolate velocity in 2D
+        use -1, -2, ..., -L to mark extrapolated invalid region in different levels
+        the larger alpha is, the earlier it gets extraplated
+        """
         for i, j in ti.ndrange(u_x.shape[1], u_x.shape[2]):
-            if is_valid[i, j] != level_set_utils.FLUID:  # not fluid
+            if is_valid[i, j] != level_set_utils.FLUID and is_valid[i, j] >= 0:  # not fluid and not extraplated
                 count = 0
                 sum_u = 0.0
-                for di, dj in ti.ndrange((-1, 2), (-1, 2)):
-                    ni, nj = i + di, j + dj
-                    if 0 <= ni < u_x.shape[1] and 0 <= nj < u_x.shape[2]:
-                        if is_valid[ni, nj] == level_set_utils.FLUID:
-                            count += 1
-                            sum_u += u_x[tU, ni, nj]
+                # level=-1: extraplate semi-fluid mac grid
+                if level == -1 and alpha_x[i, j] > eps:
+                    for di, dj in ti.ndrange((-1, 2), (-1, 2)):
+                        ni, nj = i + di, j + dj
+                        if 0 <= ni < u_x.shape[1] and 0 <= nj < u_x.shape[2]:
+                            if is_valid[ni, nj] == level_set_utils.FLUID:  # neighbor is fluid
+                                count += 1
+                                sum_u += u_x[tU, ni, nj]
+
+                # level < -1: extraplate fully-solid mac grid
+                if level < -1:
+                    for di, dj in ti.ndrange((-1, 2), (-1, 2)):
+                        ni, nj = i + di, j + dj
+                        if 0 <= ni < u_x.shape[1] and 0 <= nj < u_x.shape[2]:
+                            # neighbor is fluid or already extrapolated in a previous level
+                            if is_valid[ni, nj] == level_set_utils.FLUID or level < is_valid[ni, nj] < 0:
+                                count += 1
+                                sum_u += u_x[tU, ni, nj]
+
                 if count > 0:
-                    u_x[tU, i, j] = sum_u / count
-                    is_valid_tmp[i, j] = level_set_utils.FLUID
+                    if use_update_velocity == 1:
+                        w_extrap = self.diffuse_weight(alpha_x[i, j])
+                        u_x[tU, i, j] = w_extrap * sum_u / count + (1 - w_extrap) * u_x[tU, i, j]  # blend with original value
+                    is_valid[i, j] = level
 
     @ti.kernel
     def diffuse_velocity3D(
         self,
         is_valid: ti.template(),
-        is_valid_tmp: ti.template(),
         u_x: ti.template(),
+        alpha_x: ti.template(),
+        level: int,
+        tU: int,
+        use_update_velocity: int,
+    ):
+        """
+        Coloring method to extrapolate velocity in 3D
+        use -1, -2, ..., -L to mark extraplated invalid region in different levels
+        the larger alpha is, the earlier it gets extraplated
+        """
+        for i, j, k in ti.ndrange(u_x.shape[1], u_x.shape[2], u_x.shape[3]):
+            if is_valid[i, j, k] != level_set_utils.FLUID and is_valid[i, j, k] >= 0:  # not fluid and not extraplated
+                count = 0
+                sum_u = 0.0
+                # level=-1: extraplate semi-fluid mac grid
+                if level == -1 and alpha_x[i, j, k] > eps:
+                    for di, dj, dk in ti.ndrange((-1, 2), (-1, 2), (-1, 2)):
+                        ni, nj, nk = i + di, j + dj, k + dk
+                        if 0 <= ni < u_x.shape[1] and 0 <= nj < u_x.shape[2] and 0 <= nk < u_x.shape[3]:
+                            if is_valid[ni, nj, nk] == level_set_utils.FLUID:  # neighbor is fluid
+                                count += 1
+                                sum_u += u_x[tU, ni, nj, nk]
+                # level < -1: extraplate fully-solid mac grid
+                if level < -1:
+                    for di, dj, dk in ti.ndrange((-1, 2), (-1, 2), (-1, 2)):
+                        ni, nj, nk = i + di, j + dj, k + dk
+                        if 0 <= ni < u_x.shape[1] and 0 <= nj < u_x.shape[2] and 0 <= nk < u_x.shape[3]:
+                            if is_valid[ni, nj, nk] == level_set_utils.FLUID or level < is_valid[ni, nj, nk] < 0:  # fluid or extraplated
+                                count += 1
+                                sum_u += u_x[tU, ni, nj, nk]
+
+                if count > 0:
+                    # ? debug
+                    # if i == 10 and 0 < j < 95 and 0 < k < 95 and u_x.shape[2] == 97:
+                    #     print("diffuse_velocity3D", level, i, j, k, count, sum_u / count, alpha_x[i, j, k])
+
+                    if use_update_velocity == 1:
+                        w_extrap = self.diffuse_weight(alpha_x[i, j, k])
+                        u_x[tU, i, j, k] = w_extrap * sum_u / count + (1 - w_extrap) * u_x[tU, i, j, k]  # blend with original value
+                    is_valid[i, j, k] = level
+
+    @ti.kernel
+    def diffuse_velocity3D_adjoint(
+        self,
+        is_valid: ti.template(),
+        u_x: ti.template(),
+        alpha_x: ti.template(),
+        level: int,
         tU: int,
     ):
+        """
+        Coloring method has better differentiability.
+        extraplated velocity backpropagate level by level.
+        """
         for i, j, k in ti.ndrange(u_x.shape[1], u_x.shape[2], u_x.shape[3]):
-            if is_valid[i, j, k] != level_set_utils.FLUID:  # not fluid
+            if is_valid[i, j, k] == level:  # extraplated at this level
+                # recover
                 count = 0
                 sum_u = 0.0
                 for di, dj, dk in ti.ndrange((-1, 2), (-1, 2), (-1, 2)):
                     ni, nj, nk = i + di, j + dj, k + dk
                     if 0 <= ni < u_x.shape[1] and 0 <= nj < u_x.shape[2] and 0 <= nk < u_x.shape[3]:
-                        if is_valid[ni, nj, nk] == level_set_utils.FLUID:
+                        if is_valid[ni, nj, nk] == level_set_utils.FLUID or level < is_valid[ni, nj, nk] < 0:  # fluid or extraplated
                             count += 1
                             sum_u += u_x[tU, ni, nj, nk]
-                if count > 0:
-                    u_x[tU, i, j, k] = sum_u / count
-                    is_valid_tmp[i, j, k] = level_set_utils.FLUID
+                u_x[tU, i, j, k] = (u_x[tU, i, j, k] - (1 - alpha_x[i, j, k]) * sum_u / count) / (alpha_x[i, j, k] + eps)
 
-    def extrap_velocity(self, mac_u_extrap: MacField, tU: int, num_iters: int = 10):
+                # backpropagate
+                sum_u_adj = u_x.grad[tU, i, j, k] * (1 - alpha_x[i, j, k]) / count
+                alpha_x.grad[i, j, k] += u_x.grad[tU, i, j, k] * (u_x[tU, i, j, k] - sum_u / count)
+                u_x.grad[tU, i, j, k] *= alpha_x[i, j, k]
+
+                for di, dj, dk in ti.ndrange((-1, 2), (-1, 2), (-1, 2)):
+                    ni, nj, nk = i + di, j + dj, k + dk
+                    if 0 <= ni < u_x.shape[1] and 0 <= nj < u_x.shape[2] and 0 <= nk < u_x.shape[3]:
+                        if is_valid[ni, nj, nk] == level_set_utils.FLUID or level < is_valid[ni, nj, nk] < 0:  # fluid or extraplated
+                            u_x.grad[tU, ni, nj, nk] += sum_u_adj
+
+    def extrap_velocity(self, mac_u_extrap: MacField, tU: int, num_iters: int = 5):
         """
         extrapolate velocity from valid to invalid region
         mac_u_extrap: MacField
         """
         for d in range(self.dim):
             # mark invalid and valid region
-            copy(self.level_set.mac_types[0].data[d], self.pfm_grid.is_valid_tmp.data[d])
+            self.mark_valid(self.pfm_grid.is_valid.data[d], self.level_set.mac_alpha[0].data[d])
 
             # extraplation loop
-            for _ in range(num_iters):
-                copy(self.pfm_grid.is_valid_tmp.data[d], self.pfm_grid.is_valid.data[d])
-                self.diffuse_velocity3D(
+            for level in range(num_iters):
+                self.diffuse_velocity(
                     self.pfm_grid.is_valid.data[d],
-                    self.pfm_grid.is_valid_tmp.data[d],
                     mac_u_extrap.data[d],
+                    self.level_set.mac_alpha[0].data[d],
+                    -level - 1,
+                    tU,
+                    use_update_velocity=1,
+                )
+
+    def extrap_velocity_adjoint(self, mac_u_extrap: MacField, tU: int, num_iters: int = 5):
+        for d in range(self.dim):
+            # mark invalid and valid region
+            self.mark_valid(self.pfm_grid.is_valid.data[d], self.level_set.mac_alpha[0].data[d])
+
+            # extraplation loop
+            for level in range(num_iters):
+                self.diffuse_velocity(
+                    self.pfm_grid.is_valid.data[d],
+                    mac_u_extrap.data[d],
+                    self.level_set.mac_alpha[0].data[d],
+                    -level - 1,
+                    tU,
+                    use_update_velocity=0,  # only recover is_valid
+                )
+
+            # backpropagate
+            for level in reversed(range(num_iters)):
+                self.diffuse_velocity_adjoint(
+                    self.pfm_grid.is_valid.data[d],
+                    mac_u_extrap.data[d],
+                    self.level_set.mac_alpha[0].data[d],
+                    -level - 1,
                     tU,
                 )
 
@@ -1966,7 +2117,7 @@ class PfmDynamics:
             z_ckpt=self.pfm_grid.coarsest_z,
             use_fast_recover=use_fast_recover,
         )
-        self.extrap_velocity(self.pfm_grid.mac_uprime, tU + 1, num_iters=10)
+        self.extrap_velocity(self.pfm_grid.mac_uprime, tU + 1)
 
     # * MAIN FUNCTION: March Flowmap
     def march_flowmap(self, dt: float, N: int):
@@ -2032,7 +2183,7 @@ class PfmDynamics:
             z_ckpt=self.pfm_grid.coarsest_z,
             use_fast_recover=use_fast_recover,
         )
-        self.extrap_velocity(self.pfm_grid.mac_uprime, N + 1, num_iters=10)
+        self.extrap_velocity(self.pfm_grid.mac_uprime, N + 1)
 
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint(self, tU: int, tC: int):
@@ -2076,6 +2227,7 @@ class PfmDynamics:
     def advection_grad(self, dt: float, tU: int):
         # Poisson solve to get mac_u.grad t+0.5(t+1)
         # start_time = time.time()
+        self.extrap_velocity_adjoint(self.pfm_grid.mac_uprime, tU + 1)  # NOTE: ignore
         self.solver.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
@@ -2132,6 +2284,7 @@ class PfmDynamics:
     # * MAIN FUNCTION: BFECC error correction
     def BFECC_grad(self, dt: float, N: int):
         # mac_uprime.grad N+1 -> mac_u.grad N+1
+        self.extrap_velocity_adjoint(self.pfm_grid.mac_uprime, N + 1)  # NOTE: ignore
         self.solver.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
@@ -2207,6 +2360,7 @@ class PfmDynamics:
         for idx in idx_list_mac_u:
             # Poisson solve gradient/ Copy mac_uprime
             if idx[3]:
+                self.extrap_velocity_adjoint(self.pfm_grid.mac_uprime, idx[1])  # NOTE: ignore
                 self.solver.Poisson_adjoint(
                     self.pfm_grid.mac_uprime,
                     self.pfm_grid.mac_u,

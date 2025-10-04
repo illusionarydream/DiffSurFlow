@@ -473,6 +473,7 @@ class GridInterpolator:
                         # vf and alpha gradients
                         if use_update_vf:
                             vf.grad[time_step, ii, jj, kk] += interped_adj * w_xyz
+
                         # position gradient
                         p_adj += interped_adj * value * ti.Vector([w_dxyz, w_xdyz, w_xydz])
 
@@ -491,11 +492,11 @@ class GridInterpolator:
                             * inv_dx
                         )
 
-            # clamp p_adj at boundaries
-            p_adj[0] = p_adj[0] if eps < u < u_upper else 0
-            p_adj[1] = p_adj[1] if eps < v < v_upper else 0
-            p_adj[2] = p_adj[2] if eps < w < w_upper else 0
-            p_adj *= inv_dx
+        # clamp p_adj at boundaries
+        p_adj[0] = p_adj[0] if eps < u < u_upper else 0
+        p_adj[1] = p_adj[1] if eps < v < v_upper else 0
+        p_adj[2] = p_adj[2] if eps < w < w_upper else 0
+        p_adj *= inv_dx
 
         return p_adj
 

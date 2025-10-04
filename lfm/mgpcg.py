@@ -74,8 +74,7 @@ class MGPCG:
 
         # ! for serialization summation
         # Tree reduction summation
-        self.sum_depth = int(math.log2(min(self.N)) // 2)  # for 2D and 3D
-        self.sum_tmp = [ti.field(dtype=self.real, shape=[n // (4**d) for n in self.N]) for d in range(1, self.sum_depth + 1)]
+        self.sum_tmp = [ti.field(dtype=self.real, shape=[n // 2 ** (l + 1) for n in self.N]) for l in range(self.n_mg_levels - 1)]
 
         # ! for coarsest fast recover
         self.recover_num = 10
@@ -118,6 +117,9 @@ class MGPCG:
         """
         for I in ti.grouped(ti.ndrange(*self.N)):
             self.init_r(I, r[I] * k)
+
+        self.alpha.fill(0)
+        self.beta.fill(0)
 
     @ti.kernel
     def get_result(self, x: ti.template()):
@@ -231,31 +233,31 @@ class MGPCG:
 
         # clear temp field
         self.sum[None] = 0
-        for d in ti.static(range(self.sum_depth)):
+        for d in ti.static(range(self.n_mg_levels - 1)):
             self.sum_tmp[d].fill(0)
 
         # Serial summation
         for I in ti.grouped(self.sum_tmp[0]):
             self.sum_tmp[0][I] = 0
-            for offset in ti.static(ti.grouped(ti.ndrange(*[[0, 4] for _ in range(self.dim)]))):
-                child = I * 4 + offset
+            for offset in ti.static(ti.grouped(ti.ndrange(*[[0, 2] for _ in range(self.dim)]))):
+                child = I * 2 + offset
                 if self.cell_types[0][child] == level_set_utils.FLUID:
                     self.sum_tmp[0][I] += p[child] * q[child]
 
-        for d in ti.static(range(1, self.sum_depth)):
+        for d in ti.static(range(1, self.n_mg_levels - 1)):
             for I in ti.grouped(self.sum_tmp[d]):
                 self.sum_tmp[d][I] = 0
-                for offset in ti.static(ti.grouped(ti.ndrange(*[[0, 4] for _ in range(self.dim)]))):
-                    self.sum_tmp[d][I] += self.sum_tmp[d - 1][I * 4 + offset]
+                for offset in ti.static(ti.grouped(ti.ndrange(*[[0, 2] for _ in range(self.dim)]))):
+                    self.sum_tmp[d][I] += self.sum_tmp[d - 1][I * 2 + offset]
 
         ti.loop_config(serialize=True)
-        tmp_shape = self.sum_tmp[self.sum_depth - 1].shape
+        tmp_shape = self.sum_tmp[self.n_mg_levels - 2].shape
         if ti.static(self.dim == 2):
             for i, j in ti.ndrange(tmp_shape[0], tmp_shape[1]):
-                self.sum[None] += self.sum_tmp[self.sum_depth - 1][i, j]
+                self.sum[None] += self.sum_tmp[self.n_mg_levels - 2][i, j]
         elif ti.static(self.dim == 3):
             for i, j, k in ti.ndrange(tmp_shape[0], tmp_shape[1], tmp_shape[2]):
-                self.sum[None] += self.sum_tmp[self.sum_depth - 1][i, j, k]
+                self.sum[None] += self.sum_tmp[self.n_mg_levels - 2][i, j, k]
 
     @ti.kernel
     def update_x(self):
@@ -528,8 +530,8 @@ class MGPCG_2(MGPCG):
         t: int,
     ):
         """
-        real_u = u_fluid * alpha + u_solid * (1 - alpha)
-        Neumann BC: alpha = 0, real_u = u_solid
+        u_div = div (alpha * u + (1 - alpha) * u_solid)
+        laplace p = u_div
         """
         for i, j in self.u_div:
             if self.cell_types[0][i, j] == level_set_utils.FLUID:
@@ -564,7 +566,8 @@ class MGPCG_2(MGPCG):
         t: int,
     ):
         """
-        p.grad = - div u*.grad
+        p.grad = div u*.grad
+        laplace y = -p.grad
         assume u_solid.grad = 0.0
         """
         for i, j in self.u_div:
@@ -573,7 +576,7 @@ class MGPCG_2(MGPCG):
                 vr = u_horizontal.grad[t, i + 1, j]
                 vb = u_vertical.grad[t, i, j]
                 vt = u_vertical.grad[t, i, j + 1]
-                self.u_div[i, j] = -(vr - vl + vt - vb) + pressure.grad[t, i, j]
+                self.u_div[i, j] = -(vr - vl + vt - vb) - pressure.grad[t, i, j]
 
     @ti.kernel
     def subtract_grad_p(
@@ -585,9 +588,9 @@ class MGPCG_2(MGPCG):
         """
         sample: if the index is out of bounds, return the most adjacent value.
         Different Interface:
-        1. fluid-fluid: u = u - grad(p)
+        1. fluid-fluid: u = u - grad p
         2. fluid-solid: u = solid_velocity
-        3. fluid-air: u = u - grad(p), but p_boundary = 0.
+        3. fluid-air: u = u - grad p, but p_boundary = 0.
         """
 
         u_dim, v_dim = self.p.shape
@@ -631,11 +634,9 @@ class MGPCG_2(MGPCG):
         use_update_alpha: bool,
     ):
         """
-        some gradient will be transferred to u_solid in apply_bc step.
         u.grad = u*.grad + grad y * alpha
-        u_solid.grad = - grad y * (1 - alpha)
+        u_solid.grad = - grad y * alpha
         alpha.grad = grad y * (u - u_solid - grad p)
-        ! u_solid gradient has no strict proof.
         """
         u_dim, v_dim = self.p.shape
         for i, j in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2]):
@@ -651,7 +652,7 @@ class MGPCG_2(MGPCG):
                 yr, pr = 0, 0
 
             u_x.grad[t, i, j] += u_horizontal.grad[t, i, j] + (yr - yl) * self.mac_alpha[0].data[0][i, j]
-            self.mac_usolid.data[0].grad[i, j] -= (yr - yl) * (1 - self.mac_alpha[0].data[0][i, j])
+            self.mac_usolid.data[0].grad[i, j] -= (yr - yl) * self.mac_alpha[0].data[0][i, j]
             # if Fluid-Fluid/Empty: ux_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[0][i, j] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[0].grad[i, j] += (u_x[t, i, j] - self.mac_usolid.data[0][i, j] - (pr - pl)) * (yr - yl)
@@ -669,7 +670,7 @@ class MGPCG_2(MGPCG):
                 yt, pt = 0, 0
 
             u_y.grad[t, i, j] += u_vertical.grad[t, i, j] + (yt - yb) * self.mac_alpha[0].data[1][i, j]
-            self.mac_usolid.data[1].grad[i, j] -= (yt - yb) * (1 - self.mac_alpha[0].data[1][i, j])
+            self.mac_usolid.data[1].grad[i, j] -= (yt - yb) * self.mac_alpha[0].data[1][i, j]
             # if Fluid-Fluid/Empty: uy_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[1][i, j] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[1].grad[i, j] += (u_y[t, i, j] - self.mac_usolid.data[1][i, j] - (pt - pb)) * (yt - yb)
@@ -825,8 +826,8 @@ class MGPCG_3(MGPCG):
         t: int,
     ):
         """
-        real_u = u_fluid * alpha + u_solid * (1 - alpha)
-        Neumann BC: alpha = 0, real_u = u_solid
+        u_div = div (alpha * u + (1 - alpha) * u_solid)
+        laplace p = u_div
         """
         for i, j, k in self.u_div:
             if self.cell_types[0][i, j, k] == level_set_utils.FLUID:
@@ -872,8 +873,8 @@ class MGPCG_3(MGPCG):
         t: int,
     ):
         """
-        p.grad = - div u*.grad
-        assume u_solid.grad = 0.0
+        p.grad = div u*.grad
+        laplace y = -p.grad
         """
         for i, j, k in self.u_div:
             if self.cell_types[0][i, j, k] == level_set_utils.FLUID:
@@ -883,7 +884,7 @@ class MGPCG_3(MGPCG):
                 vt = u_vertical.grad[t, i, j + 1, k]
                 vn = u_depth.grad[t, i, j, k]
                 vf = u_depth.grad[t, i, j, k + 1]
-                self.u_div[i, j, k] = -(vr - vl + vt - vb + vf - vn) + pressure.grad[t, i, j, k]
+                self.u_div[i, j, k] = -(vr - vl + vt - vb + vf - vn) - pressure.grad[t, i, j, k]
 
     @ti.kernel
     def subtract_grad_p(
@@ -896,9 +897,9 @@ class MGPCG_3(MGPCG):
         """
         sample: if the index is out of bounds, return the most adjacent value.
         Different Interface:
-        1. fluid-fluid: u = u - grad(p)
+        1. fluid-fluid: u = u - grad p
         2. fluid-solid: u = solid_velocity
-        3. fluid-air: u = u - grad(p), but p_boundary = 0.
+        3. fluid-air: u = u - grad p, but p_boundary = 0.
         """
 
         u_dim, v_dim, w_dim = self.p.shape
@@ -960,9 +961,8 @@ class MGPCG_3(MGPCG):
         """
         some gradient will be transferred to u_solid in apply_bc step.
         u.grad = u*.grad + grad y * alpha
-        u_solid.grad = - grad y * (1 - alpha)
+        u_solid.grad = - grad y * alpha
         alpha.grad = grad y * (u - u_solid - grad p)
-        ! u_solid gradient has no strict proof.
         """
         u_dim, v_dim, w_dim = self.p.shape
         for i, j, k in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2], u_horizontal.shape[3]):
@@ -978,7 +978,7 @@ class MGPCG_3(MGPCG):
                 yr, pr = 0, 0
 
             u_x.grad[t, i, j, k] += u_horizontal.grad[t, i, j, k] + (yr - yl) * self.mac_alpha[0].data[0][i, j, k]
-            self.mac_usolid.data[0].grad[i, j, k] -= (yr - yl) * (1 - self.mac_alpha[0].data[0][i, j, k])
+            self.mac_usolid.data[0].grad[i, j, k] -= (yr - yl) * self.mac_alpha[0].data[0][i, j, k]
             # if Fluid-Fluid/Empty: ux_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[0][i, j, k] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[0].grad[i, j, k] += (u_x[t, i, j, k] - self.mac_usolid.data[0][i, j, k] - (pr - pl)) * (yr - yl)
@@ -996,7 +996,7 @@ class MGPCG_3(MGPCG):
                 yt, pt = 0, 0
 
             u_y.grad[t, i, j, k] += u_vertical.grad[t, i, j, k] + (yt - yb) * self.mac_alpha[0].data[1][i, j, k]
-            self.mac_usolid.data[1].grad[i, j, k] -= (yt - yb) * (1 - self.mac_alpha[0].data[1][i, j, k])
+            self.mac_usolid.data[1].grad[i, j, k] -= (yt - yb) * self.mac_alpha[0].data[1][i, j, k]
             # if Fluid-Fluid/Empty: uy_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[1][i, j, k] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[1].grad[i, j, k] += (u_y[t, i, j, k] - self.mac_usolid.data[1][i, j, k] - (pt - pb)) * (yt - yb)
@@ -1014,7 +1014,7 @@ class MGPCG_3(MGPCG):
                 yf, pf = 0, 0
 
             u_z.grad[t, i, j, k] += u_depth.grad[t, i, j, k] + (yf - yn) * self.mac_alpha[0].data[2][i, j, k]
-            self.mac_usolid.data[2].grad[i, j, k] -= (yf - yn) * (1 - self.mac_alpha[0].data[2][i, j, k])
+            self.mac_usolid.data[2].grad[i, j, k] -= (yf - yn) * self.mac_alpha[0].data[2][i, j, k]
             # if Fluid-Fluid/Empty: uz_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[2][i, j, k] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[2].grad[i, j, k] += (u_z[t, i, j, k] - self.mac_usolid.data[2][i, j, k] - (pf - pn)) * (yf - yn)
@@ -1068,6 +1068,7 @@ class MGPCG_3(MGPCG):
         u_prime.grad -> u_alpha.grad
         u_alpha.grad -> u_solid.grad
         """
+
         # u*.grad -> u_solid.grad
         self.apply_bc_adjoint(*mac_uprime.data, t)
         # div_p = div alpha * u*.grad

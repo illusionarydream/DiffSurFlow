@@ -1,5 +1,6 @@
 import taichi as ti
 import numpy as np
+import math
 
 from taichi_utils import *
 from mac_field import MacField
@@ -49,11 +50,11 @@ class PfmGrid:
 
         # velocity extrapolation
         self.is_valid = MacField(dim, res, None, ti.i32, ti.i32)
-        self.is_valid_tmp = MacField(dim, res, None, ti.i32, ti.i32)
 
         # coarsest z for mgpcg
         # TODO: the shape should be the same as mgpcg coarsest_z
-        self.coarsest_z = ti.field(float, shape=(steps_shape[0], 10, *[16, 16, 8]))
+        l = int(math.log2(min(self.res))) - 3  # TODO: base level is 3
+        self.coarsest_z = ti.field(float, shape=(steps_shape[0], 10, *[r // 2**l for r in res]))
         self.coarsest_z_ckpt = ti.field(float, shape=(steps_shape[1], *self.coarsest_z.shape))
 
         # auxiliary fields

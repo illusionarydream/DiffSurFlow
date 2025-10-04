@@ -478,13 +478,19 @@ class Polar_Controller:
 
 @ti.data_oriented
 class Section_Controller3D:
-    def __init__(self, needs_grad=True):
+    def __init__(self, DOFs_section=4, use_mode=2, needs_grad=True):
+        """
+        x-axis as spindle direction
+        use_mode:
+        1: for polar controller;
+        2: for airfoil controller;
+        """
         self.needs_grad = needs_grad
-        self.DOFs_section = 2
+        self.DOFs_section = DOFs_section
         self.sigmoid_coeff = 10.0
 
-        # Z direction parameters
-        self.z_params = ti.field(float, shape=(2), needs_grad=self.needs_grad)
+        # X direction parameters
+        self.x_params = ti.field(float, shape=(2), needs_grad=self.needs_grad)
         self.center_params0 = ti.field(float, shape=(2 * self.DOFs_section))
         self.center_params = ti.field(float, shape=(2 * self.DOFs_section), needs_grad=self.needs_grad)
 
@@ -493,9 +499,9 @@ class Section_Controller3D:
         self.volume_tgt = ti.field(float, shape=())
 
         # * geometry hyperparameters
-        self.use_mode = 2
+        self.use_mode = use_mode
         # ! MODE1: polar controller
-        self.DOFs_polar = 12
+        self.DOFs_polar = 1
         self.sub_theta = 2 * np.pi / self.DOFs_polar
         self.polar_params = ti.field(float, shape=(self.DOFs_section * self.DOFs_polar), needs_grad=self.needs_grad)
 
@@ -505,56 +511,51 @@ class Section_Controller3D:
         self.airfoil_params0 = ti.field(float, shape=(self.DOFs_section * 4))
 
     # * initialize weight
-    def init_weights(self):
+    def init_weights(self, x_start=0.0, x_end=1.0):
         # set section position
-        self.z_params.from_numpy(np.array([0.0, 2.0], dtype=np.float32))
-
-        # set center paramas
-        # fmt: off
-        np_params = np.array(
-            [
-                1.0, 0.5,
-                1.0, 0.5,
-                # 1.0, 0.5,
-                # 1.0, 0.5,
-            ],
-            dtype=np.float32,
-        )
-        # fmt: on
-        self.center_params.from_numpy(np_params)
-        self.center_params0.from_numpy(np_params)
+        self.x_params.from_numpy(np.array([x_start, x_end], dtype=np.float32))
 
         if self.use_mode == 1:
             # ! MODE1: set polar params
+            # set center paramas
+            # fmt: off
+            np_params = np.array(
+                [0.5, 0.5] * self.DOFs_section,
+                dtype=np.float32,
+            )
+            # fmt: on
+            self.center_params.from_numpy(np_params)
+            self.center_params0.from_numpy(np_params)
+
             Ns, Np = self.DOFs_section, self.DOFs_polar
             np_params = np.zeros((Ns * Np), dtype=np.float32)
+            radius_list = [1e-6, 0.6, 0.9, 1.0, 1.0, 1.0, 1.0, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.3, 0.1, 1e-6]
             for i in range(self.DOFs_section):
                 # np_params[i * Np : (i + 1) * Np] = self.sigmoid_inv(0.02 * i + 0.02, self.sigmoid_coeff)  # 10
                 # np_params[i * Np : (i + 1) * Np] = self.sigmoid_inv(0.2 * i + 0.02, self.sigmoid_coeff)  # 2
-                # np_params[i * Np : (i + 1) * Np] = self.sigmoid_inv(0.15, self.sigmoid_coeff)  # target radius
-                root_radius, tip_radius = 0.2, 0.05
-                base_r = root_radius + (tip_radius - root_radius) * (i / (Ns - 1))
-
-                def r_flat(theta):
-                    numerator = 1.0
-                    denominator = np.sqrt((2 * np.sin(theta)) ** 2 + (np.cos(theta)) ** 2)
-                    return numerator / denominator
-
-                for j in range(Np):
-                    theta = self.sub_theta * j
-                    r = base_r * r_flat(theta)
-                    np_params[i * Np + j] = self.sigmoid_inv(r, self.sigmoid_coeff)
+                np_params[i * Np : (i + 1) * Np] = self.sigmoid_inv(
+                    radius_list[i] * 0.07,
+                    self.sigmoid_coeff,
+                )  # target radius
             self.polar_params.from_numpy(np_params)
 
         elif self.use_mode == 2:
             # ! MODE2: set airfoil params
+            # set center paramas
+            # fmt: off
+            np_params = np.array(
+                [0.4, 0.5] * self.DOFs_section,
+                dtype=np.float32,
+            )
+            # fmt: on
+            self.center_params.from_numpy(np_params)
+            self.center_params0.from_numpy(np_params)
+
             # fmt: off
             np_params = np.array(
                 [
-                    0.15, 1.0, 0.00, 0.5,
-                    0.15, 1.0, 0.00, 0.5,
-                    # 0.15, 1.0, 0.04, 0.5,
-                    # 0.15, 1.0, 0.04, 0.5,
+                    0.15, 0.3, 0.0, 0.5,
+                    0.15, 0.1, 0.0, 0.5,
                 ],
                 dtype=np.float32,
             )
@@ -574,7 +575,7 @@ class Section_Controller3D:
         elif self.use_mode == 2:
             # ! MODE2: clamp airfoil params
             for i in range(self.DOFs_section):
-                self.airfoil_params[4 * i + 0] = self.clamp(self.airfoil_params[4 * i + 0], 0.08, 0.18)  # thickness
+                self.airfoil_params[4 * i + 0] = self.clamp(self.airfoil_params[4 * i + 0], 0.05, 0.20)  # thickness
                 self.airfoil_params[4 * i + 1] = self.clamp(self.airfoil_params[4 * i + 1], 0.2, 0.7)  # chord length
                 self.airfoil_params[4 * i + 2] = self.clamp(self.airfoil_params[4 * i + 2], -0.06, 0.06)  # max camber
                 self.airfoil_params[4 * i + 3] = self.clamp(self.airfoil_params[4 * i + 3], 0.3, 0.7)  # camber position
@@ -666,18 +667,22 @@ class Section_Controller3D:
 
             weight_sum = 0.0
             radius_sum = 0.0
-            for i in ti.static(range(self.DOFs_polar)):
-                # get the angle: - pi ~ pi
-                angle = i * self.sub_theta - np.pi
-                # get the weight
-                dist = ti.abs(theta - angle) / self.sub_theta
-                if dist > self.DOFs_polar / 2:
-                    dist = self.DOFs_polar - dist
-                w = self.B_spline(dist)
-                weight_sum += w
-                # get the value
-                polar_id = section_id * self.DOFs_polar + i
-                radius_sum += w * self.sigmoid(self.polar_params[polar_id], self.sigmoid_coeff) * ratio
+            if section_id == 0 or section_id == self.DOFs_section - 1:  # the first and last section should be zero radius
+                radius_sum = -0.05  # ! a bit hacky here
+                weight_sum = 1.0
+            else:
+                for i in ti.static(range(self.DOFs_polar)):
+                    # get the angle: - pi ~ pi
+                    angle = i * self.sub_theta - np.pi
+                    # get the weight
+                    dist = ti.abs(theta - angle) / self.sub_theta
+                    if dist > self.DOFs_polar / 2:
+                        dist = self.DOFs_polar - dist
+                    w = self.B_spline(dist)
+                    weight_sum += w
+                    # get the value
+                    polar_id = section_id * self.DOFs_polar + i
+                    radius_sum += w * self.sigmoid(self.polar_params[polar_id], self.sigmoid_coeff) * ratio
 
             phi = radius - radius_sum / weight_sum
 
@@ -691,14 +696,17 @@ class Section_Controller3D:
             c = self.airfoil_params0[section_id * 4 + 1]  # NOTE: constant chord length
             m = self.airfoil_params[section_id * 4 + 2]
             p = self.airfoil_params[section_id * 4 + 3]
+            # NOTE the same m, p for all sections
+            # m = self.airfoil_params[2]
+            # p = self.airfoil_params[3]
             # normalized position
-            x_ = (yy + c / 2) / c
-            if x_ < 0 or x_ > 1:
+            y_ = (yy + c / 2) / c
+            if y_ < 0 or y_ > 1:
                 phi = ti.max(ti.min(ti.abs(yy + c / 2), ti.abs(yy - c / 2)), ti.abs(zz))
             else:
                 # get the camber line and thickness
-                yc = self.mean_camber_line(x_, m, p) * c
-                yt = self.thickness_distribution(x_, t) * c
+                yc = self.mean_camber_line(y_, m, p) * c
+                yt = self.thickness_distribution(y_, t) * c
                 # approximate the normal direction is always vertical
                 yu = yc + yt
                 yl = yc - yt
@@ -712,10 +720,10 @@ class Section_Controller3D:
         """Compute phi value at given position using cubic B-spline interpolation"""
         phi_val = 1.0  # default value if out of range
 
-        if pos[0] >= self.z_params[0] and pos[0] <= self.z_params[1]:
-            # normalized distance along z-axis
-            sub_z = (self.z_params[1] - self.z_params[0]) / (self.DOFs_section - 1)
-            dist = (pos[0] - self.z_params[0]) / sub_z
+        if pos[0] >= self.x_params[0] and pos[0] <= self.x_params[1]:
+            # normalized distance along x-axis spindle
+            sub_x = (self.x_params[1] - self.x_params[0]) / (self.DOFs_section - 1)
+            dist = (pos[0] - self.x_params[0]) / sub_x
             base_id = ti.floor(dist)
             t = dist - base_id
 
@@ -728,8 +736,9 @@ class Section_Controller3D:
                     phi_sum += w * self.get_section_phi(pos[1], pos[2], section_id)
                     w_sum += w
             phi_val = phi_sum / w_sum
+
         else:
-            phi_val = ti.max(pos[0] - self.z_params[1], self.z_params[0] - pos[0])
+            phi_val = ti.max(pos[0] - self.x_params[1], self.x_params[0] - pos[0])
 
         return phi_val
 
@@ -765,7 +774,7 @@ class Section_Controller3D:
 
     # * gradient descent
     def clear_grad(self):
-        self.z_params.grad.fill(0.0)
+        self.x_params.grad.fill(0.0)
         self.center_params.grad.fill(0.0)
 
         # ! MODE1: polar controller

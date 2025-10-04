@@ -54,10 +54,10 @@ class Simulator:
         self.intermediate_loss_list = []
 
         self.optimizer = TorchAdamOptimizer(
-            params_list=self.pfm_dyn.level_set.get_parameter(),
+            params_list=self.pfm_dyn.level_set.get_parameter(),  # TODO: Need to be set each time
             # params_list=self.pfm_dyn.pfm_wind.get_parameter(),
             lr=self.learning_rate,
-            betas=(0.0, 0.999),
+            betas=(0.9, 0.999),
             warmup_steps=self.N_iters * 0.1,
             smoothing_K=0,
             sigma=0.001,
@@ -65,7 +65,7 @@ class Simulator:
         self.monitor = None
         if self.use_wandb:
             self.monitor = wandb.init(
-                project="DiffLFM",  # TODO: Need to be set each time
+                project="DiffLFM",
                 name=self.exp_name,
                 config=config,
             )
@@ -120,7 +120,7 @@ class Simulator:
             pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
         )
-        self.pfm_dyn.extrap_velocity(self.pfm_dyn.pfm_grid.mac_uprime, 0, num_iters=10)
+        self.pfm_dyn.extrap_velocity(self.pfm_dyn.pfm_grid.mac_uprime, 0)
 
         # Save to the checkpoint: mac_uprime 0(0) -> mac_uprime_ckpt 0(0)
         self.pfm_dyn.save_checkpoint(tU=0, tC=0)
@@ -152,13 +152,14 @@ class Simulator:
             pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
         )
-        self.pfm_dyn.extrap_velocity(self.pfm_dyn.pfm_grid.mac_uprime, 0, num_iters=10)
+        self.pfm_dyn.extrap_velocity(self.pfm_dyn.pfm_grid.mac_uprime, 0)
 
         # * Backpropagation of the initial state
         # mac_uprime_ckpt.grad 0(0) -> mac_uprime 0(0)
         self.pfm_dyn.save_checkpoint_grad(tU=0, tC=0)
 
         # mac_uprime.grad 0(0) -> mac_u 0(0)
+        self.pfm_dyn.extrap_velocity_adjoint(self.pfm_dyn.pfm_grid.mac_uprime, 0)  # NOTE: ignore
         self.pfm_dyn.solver.Poisson_adjoint(
             mac_uprime=self.pfm_dyn.pfm_grid.mac_uprime,
             mac_u=self.pfm_dyn.pfm_grid.mac_u,
@@ -193,9 +194,10 @@ class Simulator:
 
     def visualize_forward(self, frame_idx: int, inner_idx: int):
         # * output the energy of the frame
-        get_central_vector3D_with_time(
+        get_central_vector3D_with_time_and_alpha(
             *self.pfm_dyn.pfm_grid.mac_uprime.data,
             self.pfm_dyn.pfm_grid.grid_u,
+            *self.pfm_dyn.level_set.mac_alpha[0].data,
             t=inner_idx,
         )
 
@@ -250,6 +252,7 @@ class Simulator:
         if self.use_save_ckpt:
 
             if self.use_gradient_descent:
+                # TODO: Need to be set each time
                 # save control parameters
                 # self.pfm_dyn.pfm_wind.save_ckpts(
                 #     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
@@ -401,21 +404,18 @@ class Simulator:
             if self.use_visualize_grad and total_idx % self.visualize_every == 0:
                 self.visualize_gradient(i=total_idx, inner_idx=inner_idx)
 
-        # * other settings
-        use_fast_recover = True
-
         # * Recover intermediate state
         start_time = time.time()
-        self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx, use_fast_recover=use_fast_recover)
+        self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx, use_fast_recover=self.use_fast_recover)
         dt = self.pfm_dyn.curr_dt[episode_idx]
         inner_steps = self.reinit_every
         if not self.use_total_time:  # use total steps
             inner_steps = min(inner_steps, self.total_steps - episode_idx * self.reinit_every + 1)
         for inner_idx in range(0, inner_steps):
-            self.pfm_dyn.advection(dt=dt, tU=inner_idx, use_fast_recover=use_fast_recover)
+            self.pfm_dyn.advection(dt=dt, tU=inner_idx, use_fast_recover=self.use_fast_recover)
         if inner_steps == self.reinit_every:
             self.pfm_dyn.march_flowmap(dt=dt, N=self.reinit_every)
-            self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every, use_fast_recover=use_fast_recover)
+            self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every, use_fast_recover=self.use_fast_recover)
         end_time = time.time()
         print(f"[Backprop] Recover episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
 
@@ -585,6 +585,14 @@ class Simulator:
         #     *self.pfm_dyn.level_set.mac_alpha[0].data,
         #     time_step=episode_idx,
         # )
+        # self.loss_func.compute_pressure3D(
+        #     self.pfm_dyn.pfm_grid.grid_p,
+        #     *self.pfm_dyn.level_set.mac_alpha[0].data,
+        #     *self.pfm_dyn.level_set.mac_types[0].data,
+        #     delta_t=self.fixed_dt,
+        #     P_step=0,
+        #     loss_idx=0,
+        # )
         self.loss_func.compute_pressure_final3D(
             N=len(self.intermediate_loss_list),
         )
@@ -593,8 +601,8 @@ class Simulator:
 
         # compute the final loss
         self.loss_func.compute_loss(
-            # param_list=self.pfm_dyn.pfm_wind.get_parameter(),
             param_list=self.pfm_dyn.level_set.get_parameter(),
+            # param_list=self.pfm_dyn.pfm_wind.get_parameter(),
             verbose=verbose,
             save_path=self.lossdir,
         )  # TODO: Need to be set each time

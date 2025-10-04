@@ -16,6 +16,7 @@ class PfmWind:
 
         # * controller
         self.vorticity_control = ti.field(float, shape=(16,), needs_grad=self.needs_grad)
+        self.constant_velocity_control = ti.field(float, shape=(dim,), needs_grad=self.needs_grad)
 
     # * reset
     def reset(self):
@@ -49,6 +50,8 @@ class PfmWind:
         #     )
         # )
         # fmt: on
+
+        self.constant_velocity_control.from_numpy(np.array([0.0, 0.2, 0.0], dtype=np.float32))
 
     # * Main functions:
     def init_initial_velocity(self, ctr_X0):
@@ -91,7 +94,7 @@ class PfmWind:
         # )
 
         # constant velocity initialization
-        init_func.constant_vel_func(self.grid_init_u, ti.Vector([0.0, 0.2, 0.0]))
+        init_func.constant_vel_func(self.grid_init_u, self.constant_velocity_control)
 
         pass
 
@@ -103,6 +106,10 @@ class PfmWind:
         #     control=self.vorticity_control,
         #     control_num=self.vorticity_control.shape[0] // 4,
         # )
+
+        # constant velocity initialization with gradient
+        # init_func.constant_vel_func.grad(self.grid_init_u, self.constant_velocity_control)
+
         pass
 
     # * gradient
@@ -112,12 +119,15 @@ class PfmWind:
 
         # controller
         self.vorticity_control.grad.fill(0.0)
+        self.constant_velocity_control.grad.fill(0.0)
 
     def get_shape(self):
+        # return [self.constant_velocity_control.shape]
         return [self.grid_init_u.shape]
         # return [self.vorticity_control.shape]
 
     def get_parameter(self):
+        # return [self.constant_velocity_control]
         return [self.grid_init_u]
         # return [self.vorticity_control]
 
@@ -126,6 +136,7 @@ class PfmWind:
         ckpt = np.load(ckpt_path)
         # self.vorticity_control.from_numpy(ckpt["vorticity_control"])
         self.grid_init_u.from_numpy(ckpt["grid_init_u"])
+        # self.constant_velocity_control.from_numpy(ckpt["constant_velocity_control"])
         print("PfmWind control parameters loaded from", ckpt_path)
 
     def load_ckpts_low_res(self, ckpt_path):
@@ -142,6 +153,7 @@ class PfmWind:
         ckpt = {
             # "vorticity_control": self.vorticity_control.to_numpy(),
             "grid_init_u": self.grid_init_u.to_numpy(),
+            # "constant_velocity_control": self.constant_velocity_control.to_numpy(),
         }
         np.savez(ckpt_path, **ckpt)
         print("PfmWind control parameters saved to", ckpt_path)

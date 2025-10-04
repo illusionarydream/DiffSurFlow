@@ -299,6 +299,38 @@ def get_central_vector3D_with_time(horizontal: ti.template(), vertical: ti.templ
         central[i, j, k].z = 0.5 * (depth[t, i, j, k + 1] + depth[t, i, j, k])
 
 
+# Get central vector from mac grid with time and mask with mac_alpha
+@ti.kernel
+def get_central_vector2D_with_time_and_alpha(
+    horizontal: ti.template(),
+    vertical: ti.template(),
+    central: ti.template(),
+    ux_alpha: ti.template(),
+    uy_alpha: ti.template(),
+    t: int,
+):
+    for i, j in central:
+        central[i, j].x = 0.5 * (horizontal[t, i + 1, j] * ux_alpha[i + 1, j] + horizontal[t, i, j] * ux_alpha[i, j])
+        central[i, j].y = 0.5 * (vertical[t, i, j + 1] * uy_alpha[i, j + 1] + vertical[t, i, j] * uy_alpha[i, j])
+
+
+@ti.kernel
+def get_central_vector3D_with_time_and_alpha(
+    horizontal: ti.template(),
+    vertical: ti.template(),
+    depth: ti.template(),
+    central: ti.template(),
+    ux_alpha: ti.template(),
+    uy_alpha: ti.template(),
+    uz_alpha: ti.template(),
+    t: int,
+):
+    for i, j, k in central:
+        central[i, j, k].x = 0.5 * (horizontal[t, i + 1, j, k] * ux_alpha[i + 1, j, k] + horizontal[t, i, j, k] * ux_alpha[i, j, k])
+        central[i, j, k].y = 0.5 * (vertical[t, i, j + 1, k] * uy_alpha[i, j + 1, k] + vertical[t, i, j, k] * uy_alpha[i, j, k])
+        central[i, j, k].z = 0.5 * (depth[t, i, j, k + 1] * uz_alpha[i, j, k + 1] + depth[t, i, j, k] * uz_alpha[i, j, k])
+
+
 # Copy field with time
 @ti.kernel
 def copy1D_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):

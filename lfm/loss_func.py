@@ -19,7 +19,7 @@ class LossFunc:
 
         # some weights
         self.k_vort = 1e-5
-        self.k_vel = 1e-5
+        self.k_vel = 1e-3
         self.k_param = 1e3
 
     def reset(self):
@@ -174,6 +174,7 @@ class LossFunc:
         #             #     self.P_sum[loss_idx] -= pb
         #             self.P_sum[loss_idx] -= sample3D_with_time(p, i, j, k - 1, P_step)
 
+        # upper and lower pressure
         # for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
         #     if 5 < k < p.shape[3] - 5 and uz_alpha[i, j, k] > uz_alpha[i, j, k + 1]:
         #         self.P_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uz_alpha[i, j, k] - uz_alpha[i, j, k + 1])
@@ -193,11 +194,9 @@ class LossFunc:
     @ti.kernel
     def compute_pressure_final3D(self, N: int):
         for idx in range(N):
-            # self.U_sum[None] += self.P_sum[idx] ** 2 * self.k_vel / N
-            # self.U_sum[None] += self.P_sum[idx] * self.k_vel / N
-            # self.U_sum[None] += 20.0 * self.D_sum[idx] * self.k_vel / N  # lift-to-drag ratio
-            self.U_sum[None] += (200.0 * self.D_sum[idx] - self.P_sum[idx]) * self.k_vel / N  # lift-to-drag ratio
-            # self.U_sum[None] -= (self.D_sum[idx] + self.P_sum[idx]) * self.k_vel / N  # lift-to-drag ratio
+            # self.U_sum[None] -= self.P_sum[idx] * self.k_vel / N
+            # self.U_sum[None] += (self.D_sum[idx]) * self.k_vel / N
+            self.U_sum[None] += (20.0 * self.D_sum[idx] - self.P_sum[idx]) * self.k_vel / N  # lift-to-drag ratio
             print(idx, self.P_sum[idx], self.D_sum[idx])
 
     @ti.kernel

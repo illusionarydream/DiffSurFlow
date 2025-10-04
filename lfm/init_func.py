@@ -116,8 +116,11 @@ def resample_field(field_low: np.ndarray, target_shape: tuple) -> np.ndarray:
 
 @ti.kernel
 def constant_vel_func(vf: ti.template(), value: ti.template()):
+    # for I in ti.grouped(vf):
+    #     vf[I] = value
+
     for I in ti.grouped(vf):
-        vf[I] = value
+        vf[I] = ti.Vector([value[0], value[1], value[2]])
 
 
 @ti.kernel
