@@ -311,8 +311,8 @@ def sample_trilinear(field, pos):
 
 if __name__ == "__main__":
     ti.init(arch=ti.gpu)
-    res = (65, 65, 65)
-    dx = 1.0 / 64
+    res = (129, 129, 129)
+    dx = 1.0 / 128
     phi = ti.field(float, shape=res)
-    load_levelset_from_obj(phi, dx, "dataset/cctv_simplified.obj", "dataset/cctv.npy")
+    load_levelset_from_obj(phi, dx, "dataset/cctv.obj", "dataset/cctv.npy")
     # load_levelset_from_obj(phi, dx, "dataset/cube.obj", "dataset/cube.npy")

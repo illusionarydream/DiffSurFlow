@@ -86,7 +86,8 @@ class Simulator:
         self.pfm_dyn.pfm_wind.init_control_params()
 
         # * set initial level set controller
-        self.pfm_dyn.level_set.init_control_params()
+        # self.pfm_dyn.level_set.init_control_params()
+        self.pfm_dyn.level_set.init_control_params(theta=self.diy1)  # diy is assigned as theta.
 
         # * set goal smoke color
 

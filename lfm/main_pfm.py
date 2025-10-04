@@ -36,6 +36,10 @@ def parse_args():
     parser.add_argument("--use_trick", action="store_true", help="Use trick for the simulation.")
     parser.add_argument("--use_fast_recover", action="store_true", help="Use fast recovery for the simulation.")
     parser.add_argument("--file_path", type=str, default=None, help="Path to the file to load the simulation state from.")
+    # DIY parameters
+    parser.add_argument("--diy1", type=float, default=0.0, help="Custom parameter diy1.")
+    parser.add_argument("--diy2", type=float, default=0.0, help="Custom parameter diy2.")
+    parser.add_argument("--diy3", type=float, default=0.0, help="Custom parameter diy3.")
     args = parser.parse_args()
     return args
 
@@ -51,6 +55,9 @@ def main():
     config["use_trick"] = args.use_trick
     config["use_fast_recover"] = args.use_fast_recover
     config["file_path"] = args.file_path
+    config["diy1"] = args.diy1
+    config["diy2"] = args.diy2
+    config["diy3"] = args.diy3
 
     build_directory(config)
 

@@ -541,11 +541,12 @@ class NeuralLevelSet3D:
 
         # Orientation parameters
         self.theta = ti.field(dtype=self.real, shape=(1), needs_grad=self.needs_grad)
+        self.scale = ti.field(dtype=self.real, shape=(3), needs_grad=self.needs_grad)
 
     # * Reset
     def reset(self):
         # Geometry related fields
-        self.phi0 = ti.field(dtype=self.real, shape=(65, 65, 65))
+        self.phi0 = ti.field(dtype=self.real, shape=(129, 129, 129))
         # (res_x + 1, res_y + 1, res_z + 1)
         self.phi = ti.field(dtype=self.real, shape=tuple(_ + 1 for _ in self.res), needs_grad=self.needs_grad)
         # (res_x + 1, res_y, res_z), (res_x, res_y + 1, res_z), (res_x, res_y, res_z + 1)
@@ -572,75 +573,61 @@ class NeuralLevelSet3D:
 
     # * Initialization
     @ti.kernel
-    def init_phi_from_phi3D(
-        self,
-        center: ti.template(),
-        scale: ti.template(),
-        rotation: ti.template(),
-    ):
-        """
-        scale: scaling factor in (x,y,z), (3,)
-        rotation: z-axis rotation in radian, (1,)
-        """
-        for I in ti.grouped(self.phi):  # loop over phi1 grid
-            # map to physical space
-            x1_2_c = ti.Vector([I[0], I[1], I[2]]) * self.dx - center
-
-            # rotation around z
-            c = ti.cos(-rotation[0])
-            s_ = ti.sin(-rotation[0])
-            x = x1_2_c[0] * c - x1_2_c[1] * s_
-            y = x1_2_c[0] * s_ + x1_2_c[1] * c
-            z = x1_2_c[2]
-
-            # scale
-            x0_2_c = ti.Vector([x / scale[0], y / scale[1], z / scale[2]])
-
-            # map back to phi0 grid index
-            J = x0_2_c / self.dx + 0.5 * ti.Vector(self.phi0.shape)  # grid index in phi0
-
-            # interpolation (trilinear)
-            shape0 = self.phi0.shape
-            if 0 <= J[0] < shape0[0] and 0 <= J[1] < shape0[1] and 0 <= J[2] < shape0[2]:
-                self.phi[I] = ti.min(self.phi[I], level_set_utils.sample_trilinear(self.phi0, J))
-
-    @ti.kernel
     def init_phi(self):
         for I in ti.grouped(self.phi):
             x, y, z = I[0] * self.dx, I[1] * self.dx, I[2] * self.dx
 
             min_sdf = 1e12
+
+            # * section controller case: airplane or airfoil
             # for i in ti.static(range(self.controller_num)):
             #     min_sdf = ti.min(
             #         min_sdf,
             #         self.section_controllers[i].get_phi(ti.Vector([x, y, z])),
             #     )
 
-            # ! special airplane case
-            min_sdf = ti.min(
-                min_sdf,
-                self.section_controllers[0].get_phi(ti.Vector([y, x, z])),
-            )  # plane body
+            # * airplane case
+            # min_sdf = ti.min(
+            #     min_sdf,
+            #     self.section_controllers[0].get_phi(ti.Vector([y, x, z])),
+            # )  # plane body
 
-            min_sdf = ti.min(
-                min_sdf,
-                self.section_controllers[1].get_phi(ti.Vector([x, y, z])),
-            )  # left wing
+            # min_sdf = ti.min(
+            #     min_sdf,
+            #     self.section_controllers[1].get_phi(ti.Vector([x, y, z])),
+            # )  # left wing
 
-            min_sdf = ti.min(
-                min_sdf,
-                self.section_controllers[2].get_phi(ti.Vector([1.0 - x, y, z])),
-            )  # right wing
+            # min_sdf = ti.min(
+            #     min_sdf,
+            #     self.section_controllers[2].get_phi(ti.Vector([1.0 - x, y, z])),
+            # )  # right wing
 
-            # cylinder sdf
+            # * cylinder sdf
             # min_sdf = ti.sqrt((y - 0.5) * (y - 0.5) + (z - 0.5) * (z - 0.5)) - self.radius[0]
 
-            # sphere sdf
+            # * sphere sdf
             # x0, y0, z0 = self.center[0], self.center[1], self.center[2]
             # min_sdf = ti.Vector([x - x0, y - y0, z - z0]).norm() - self.radius[0]
 
-            # if 0.79 < y and min_sdf < 0:
-            #     print(x, y, z, I, min_sdf)
+            # * init phi from phi
+            # map to physical space
+            x1_2_c = ti.Vector([x - self.center[0], y - self.center[1], z - self.center[2]])
+            # rotation around z
+            c_, s_ = ti.cos(-self.theta[0]), ti.sin(-self.theta[0])
+            xx = x1_2_c[0] * c_ - x1_2_c[1] * s_
+            yy = x1_2_c[0] * s_ + x1_2_c[1] * c_
+            zz = x1_2_c[2]
+
+            # scale
+            x0_2_c = ti.Vector([xx / self.scale[0], yy / self.scale[1], zz / self.scale[2]])
+
+            # map back to phi0 grid index
+            shape0 = self.phi0.shape
+            J = ti.Vector([x0_2_c[0] + 0.5, x0_2_c[1] + 0.5, x0_2_c[2] + 0.5]) * (shape0[2] - 1)  # grid index in phi0
+
+            # interpolation (trilinear)
+            if 0 <= J[0] < shape0[0] - 1 and 0 <= J[1] < shape0[1] - 1 and 0 <= J[2] < shape0[2] - 1:
+                min_sdf = ti.min(min_sdf, level_set_utils.sample_trilinear(self.phi0, J))
 
             self.phi[I] = min_sdf
 
@@ -918,10 +905,10 @@ class NeuralLevelSet3D:
     ############################
     ############################
 
-    def init_control_params(self):
+    def init_control_params(self, theta):
         # sphere parameters
         self.radius.from_numpy(np.array([self.dx * 1.414]).astype(np.float32))
-        self.center.from_numpy(np.array([0.5, 0.5, 0.5]).astype(np.float32))
+        self.center.from_numpy(np.array([0.5, 0.5, 0.4]).astype(np.float32))
 
         # section controller
         # for i in range(self.controller_num):
@@ -932,21 +919,17 @@ class NeuralLevelSet3D:
         self.section_controllers[2].init_weights(0.5, 0.95)
 
         # orientation parameters
-        # self.load_levelset(self.phi0, "dataset/cctv.npy")
-        self.theta.from_numpy(np.array([0.0]).astype(np.float32))
+        self.load_levelset(self.phi0, "dataset/cctv.npy")
+        self.theta.from_numpy(np.array([theta]).astype(np.float32))
+        self.scale.from_numpy(np.array([0.8, 0.8, 0.8]).astype(np.float32))
 
     # * Main function
     def init_levelset(self):
         # phi init
         # NOTE: phi cannot be overlayed due to the autograd limitation
-        # self.init_phi_from_phi3D(
-        #     ti.Vector([0.5, 0.5, 0.5]),
-        #     ti.Vector([0.6, 0.6, 0.6]),
-        #     self.theta,
-        # )
-        for i in ti.static(range(self.controller_num)):
-            self.section_controllers[i].clamp_weights()
-            self.section_controllers[i].calculate_volume(self.section_controllers[i].volume)
+        # for i in ti.static(range(self.controller_num)):
+        #     self.section_controllers[i].clamp_weights()
+        #     self.section_controllers[i].calculate_volume(self.section_controllers[i].volume)
         self.init_phi()
 
         # mac type init: phi -> mac_type
@@ -966,14 +949,9 @@ class NeuralLevelSet3D:
         self.init_mac_alpha.grad()
 
         # phi.grad -> controller.grad
-        # self.init_phi_from_phi3D.grad(
-        #     ti.Vector([0.5, 0.5, 0.5]),
-        #     ti.Vector([0.6, 0.6, 0.6]),
-        #     self.theta,
-        # )
         self.init_phi.grad()
-        for i in ti.static(range(self.controller_num)):
-            self.section_controllers[i].calculate_volume.grad(self.section_controllers[i].volume)
+        # for i in ti.static(range(self.controller_num)):
+        #     self.section_controllers[i].calculate_volume.grad(self.section_controllers[i].volume)
 
     # * Gradient
     def clear_grad(self):
@@ -991,16 +969,17 @@ class NeuralLevelSet3D:
 
         # Orientation parameters
         self.theta.grad.fill(0)
+        self.scale.grad.fill(0)
 
     def get_shape(self):
         # return [self.radius.shape]
-        return sum([self.section_controllers[i].get_shape() for i in range(self.controller_num)], [])
-        # return [self.theta.shape]
+        # return sum([self.section_controllers[i].get_shape() for i in range(self.controller_num)], [])
+        return [self.theta.shape]
 
     def get_parameter(self):
         # return [self.radius]
-        return sum([self.section_controllers[i].get_parameter() for i in range(self.controller_num)], [])
-        # return [self.theta]
+        # return sum([self.section_controllers[i].get_parameter() for i in range(self.controller_num)], [])
+        return [self.theta]
 
     # * load and save control parameters
     def load_levelset(self, phi, levelset_path):
@@ -1009,24 +988,24 @@ class NeuralLevelSet3D:
         print("Level set loaded from ", levelset_path)
 
     def load_ckpts(self, ckpt_path):
-        # ckpt = np.load(ckpt_path)
-        # self.radius.from_numpy(ckpt["radius"])
-        # self.center.from_numpy(ckpt["center"])
-        # self.theta.from_numpy(ckpt["theta"])
-        # print("Neural level set loaded from ", ckpt_path)
-        for i in range(self.controller_num):
-            self.section_controllers[i].load_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
+        ckpt = np.load(ckpt_path)
+        self.radius.from_numpy(ckpt["radius"])
+        self.center.from_numpy(ckpt["center"])
+        self.theta.from_numpy(ckpt["theta"])
+        print("Neural level set loaded from ", ckpt_path)
+        # for i in range(self.controller_num):
+        #     self.section_controllers[i].load_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
 
     def save_ckpts(self, ckpt_path):
-        # ckpt = {
-        #     "radius": self.radius.to_numpy(),
-        #     "center": self.center.to_numpy(),
-        #     "theta": self.theta.to_numpy(),
-        # }
-        # np.savez(ckpt_path, **ckpt)
-        # print("Neural level set saved to ", ckpt_path)
-        for i in range(self.controller_num):
-            self.section_controllers[i].save_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
+        ckpt = {
+            "radius": self.radius.to_numpy(),
+            "center": self.center.to_numpy(),
+            "theta": self.theta.to_numpy(),
+        }
+        np.savez(ckpt_path, **ckpt)
+        print("Neural level set saved to ", ckpt_path)
+        # for i in range(self.controller_num):
+        #     self.section_controllers[i].save_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
 
     def save_levelset(self, base_dir, idx=0):
         # write phi
