@@ -278,8 +278,14 @@ def load_levelset_from_obj(phi, dx, file_path, save_path=None):
     points = np.vstack((X.ravel(), Y.ravel(), Z.ravel())).T
 
     # Compute the signed distance from each point in the grid to the mesh surface
-    sdf = mesh_to_sdf.mesh_to_sdf(mesh, points, surface_point_method="sample").reshape(phi.shape)
-    sdf = scipy.ndimage.median_filter(sdf, size=5)
+    sdf = mesh_to_sdf.mesh_to_sdf(
+        mesh,
+        points,
+        surface_point_method="sample",
+        normal_sample_count=20,
+        sample_point_count=20000000,
+    ).reshape(phi.shape)
+    sdf = scipy.ndimage.median_filter(sdf, size=sdf.shape[0] // 16)
 
     # Reshape the SDF values back into a 3D grid
     phi.from_numpy(sdf)
@@ -291,7 +297,7 @@ def load_levelset_from_obj(phi, dx, file_path, save_path=None):
             sdf.shape,
             dx,
             {"phi": phi},
-            "dataset/cctv",
+            save_path.replace(".npy", ""),
         )
 
 
@@ -309,10 +315,43 @@ def sample_trilinear(field, pos):
     return res
 
 
+@ti.func
+def bspline_cubic_weight(x):
+    """Cubic B-spline weights for x in [0, 1)."""
+    x2 = x * x
+    x3 = x2 * x
+    w0 = (1 - x) ** 3 / 6.0
+    w1 = (3 * x3 - 6 * x2 + 4) / 6.0
+    w2 = (-3 * x3 + 3 * x2 + 3 * x + 1) / 6.0
+    w3 = x3 / 6.0
+    return ti.Vector([w0, w1, w2, w3])
+
+
+@ti.func
+def sample_bspline(field, pos):
+    base = ti.floor(pos).cast(int)
+    f = pos - base.cast(float)
+
+    wx = bspline_cubic_weight(f[0])
+    wy = bspline_cubic_weight(f[1])
+    wz = bspline_cubic_weight(f[2])
+
+    res = 0.0
+    for i in ti.static(range(4)):
+        for j in ti.static(range(4)):
+            for k in ti.static(range(4)):
+                idx = base + ti.Vector([i - 1, j - 1, k - 1])
+                w = wx[i] * wy[j] * wz[k]
+                if 0 <= idx[0] < field.shape[0] and 0 <= idx[1] < field.shape[1] and 0 <= idx[2] < field.shape[2]:
+                    res += w * field[idx]
+    return res
+
+
 if __name__ == "__main__":
     ti.init(arch=ti.gpu)
     res = (129, 129, 129)
     dx = 1.0 / 128
     phi = ti.field(float, shape=res)
-    load_levelset_from_obj(phi, dx, "dataset/cctv.obj", "dataset/cctv.npy")
+    # load_levelset_from_obj(phi, dx, "dataset/sydney.obj", "dataset/sydney.npy")
+    load_levelset_from_obj(phi, dx, "dataset/cctv_bevel.obj", "dataset/cctv.npy")
     # load_levelset_from_obj(phi, dx, "dataset/cube.obj", "dataset/cube.npy")

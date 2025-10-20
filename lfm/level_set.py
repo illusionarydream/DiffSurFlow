@@ -546,10 +546,13 @@ class NeuralLevelSet3D:
     # * Reset
     def reset(self):
         # Geometry related fields
-        self.phi0 = ti.field(dtype=self.real, shape=(129, 129, 129))
+        self.phi0 = ti.field(dtype=self.real, shape=(257, 257, 257))
         # (res_x + 1, res_y + 1, res_z + 1)
         self.phi = ti.field(dtype=self.real, shape=tuple(_ + 1 for _ in self.res), needs_grad=self.needs_grad)
+        # (res_x + 1, res_y + 1, res_z + 1)
+        self.grad_phi = ti.Vector.field(self.dim, dtype=self.real, shape=tuple(_ + 1 for _ in self.res), needs_grad=self.needs_grad)
         # (res_x + 1, res_y, res_z), (res_x, res_y + 1, res_z), (res_x, res_y, res_z + 1)
+        self.mac_grad_phi = MacField(self.dim, self.res, None, ti.math.vec3, self.real, needs_grad=self.needs_grad)
         self.mac_usolid = MacField(self.dim, self.res, None, self.real, self.real, needs_grad=self.needs_grad)
 
         # multi-layer grid support
@@ -606,8 +609,11 @@ class NeuralLevelSet3D:
             # min_sdf = ti.sqrt((y - 0.5) * (y - 0.5) + (z - 0.5) * (z - 0.5)) - self.radius[0]
 
             # * sphere sdf
-            # x0, y0, z0 = self.center[0], self.center[1], self.center[2]
-            # min_sdf = ti.Vector([x - x0, y - y0, z - z0]).norm() - self.radius[0]
+            x0, y0, z0 = self.center[0], self.center[1], self.center[2]
+            min_sdf = ti.Vector([x - x0, y - y0, z - z0]).norm() - self.radius[0]
+
+            if I[1] == 32:  # shere face
+                min_sdf = ti.sqrt((x - 0.5) * (x - 0.5) + (z - 0.5) * (z - 0.5)) - self.radius[0]
 
             # * init phi from phi
             # map to physical space
@@ -618,18 +624,49 @@ class NeuralLevelSet3D:
             yy = x1_2_c[0] * s_ + x1_2_c[1] * c_
             zz = x1_2_c[2]
 
+            # ? debug: rotated ellipse sdf
+            # min_sdf = ti.sqrt(xx ** 2 + yy ** 2 + zz ** 2 + 1e-6) - 0.5
+
+            # ? debug: rotated cube sdf
+            # min_sdf = ti.max(ti.abs(xx) - 0.3, ti.abs(yy) - 0.1, ti.abs(zz) - 0.6)
+
+            # ? debug: round box sdf
+            half_size = ti.Vector([0.15, 0.05, 0.2])
+            r = 0.05
+            q = ti.Vector([ti.abs(xx), ti.abs(yy), ti.abs(zz)]) - half_size
+            q_clamped = ti.max(q, 0)
+            min_sdf = q_clamped.norm() - r
+
             # scale
             x0_2_c = ti.Vector([xx / self.scale[0], yy / self.scale[1], zz / self.scale[2]])
 
-            # map back to phi0 grid index
-            shape0 = self.phi0.shape
-            J = ti.Vector([x0_2_c[0] + 0.5, x0_2_c[1] + 0.5, x0_2_c[2] + 0.5]) * (shape0[2] - 1)  # grid index in phi0
+            # # map back to phi0 grid index
+            # shape0 = self.phi0.shape
+            # # ! x0_2_c index is changed to [z, x, y] to match the input format of phi0
+            # J = ti.Vector([x0_2_c[0] + 0.5, x0_2_c[2] + 0.5, x0_2_c[1] + 0.5]) * (shape0[2] - 1)  # grid index in phi0
 
-            # interpolation (trilinear)
-            if 0 <= J[0] < shape0[0] - 1 and 0 <= J[1] < shape0[1] - 1 and 0 <= J[2] < shape0[2] - 1:
-                min_sdf = ti.min(min_sdf, level_set_utils.sample_trilinear(self.phi0, J))
+            # # interpolation (trilinear)
+            # if 0 <= J[0] < shape0[0] and 0 <= J[1] < shape0[1] and 0 <= J[2] < shape0[2]:
+            #     min_sdf = ti.min(min_sdf, level_set_utils.sample_bspline(self.phi0, J))
 
             self.phi[I] = min_sdf
+
+        for I in ti.grouped(self.grad_phi):
+            tmp_grad = ti.Vector(
+                [
+                    taichi_utils.sample3D(self.phi, I[0] + 1, I[1], I[2]) - taichi_utils.sample3D(self.phi, I[0] - 1, I[1], I[2]),
+                    taichi_utils.sample3D(self.phi, I[0], I[1] + 1, I[2]) - taichi_utils.sample3D(self.phi, I[0], I[1] - 1, I[2]),
+                    taichi_utils.sample3D(self.phi, I[0], I[1], I[2] + 1) - taichi_utils.sample3D(self.phi, I[0], I[1], I[2] - 1),
+                ]
+            )
+            norm_val = tmp_grad.norm() + 1e-8
+            self.grad_phi[I] = tmp_grad / norm_val
+
+        for d in ti.static(range(self.dim)):
+            for I in ti.grouped(self.mac_grad_phi.data[d]):
+                # no need to normalize again
+                tmp_grad = (self.grad_phi[I] + self.grad_phi[I + ti.Vector.unit(self.dim, d)]) * 0.5
+                self.mac_grad_phi.data[d][I] = tmp_grad
 
     @ti.kernel
     def init_mac_type(self):
@@ -907,8 +944,8 @@ class NeuralLevelSet3D:
 
     def init_control_params(self, theta):
         # sphere parameters
-        self.radius.from_numpy(np.array([self.dx * 1.414]).astype(np.float32))
-        self.center.from_numpy(np.array([0.5, 0.5, 0.4]).astype(np.float32))
+        self.radius.from_numpy(np.array([self.dx * 10]).astype(np.float32))
+        self.center.from_numpy(np.array([0.5, 0.5, 0.5]).astype(np.float32))
 
         # section controller
         # for i in range(self.controller_num):
@@ -919,9 +956,11 @@ class NeuralLevelSet3D:
         self.section_controllers[2].init_weights(0.5, 0.95)
 
         # orientation parameters
-        self.load_levelset(self.phi0, "dataset/cctv.npy")
+        # self.load_levelset(self.phi0, "dataset/cctv.npy")
+        # self.load_levelset(self.phi0, "dataset/sydney.npy")
+        self.load_levelset(self.phi0, "dataset/house.npy")
         self.theta.from_numpy(np.array([theta]).astype(np.float32))
-        self.scale.from_numpy(np.array([0.8, 0.8, 0.8]).astype(np.float32))
+        self.scale.from_numpy(np.array([0.6, 0.6, 0.6]).astype(np.float32))
 
     # * Main function
     def init_levelset(self):

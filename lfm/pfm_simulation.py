@@ -44,6 +44,7 @@ class Simulator:
                 "N": self.reinit_every,
                 "steps_shape": self.steps_shape,
                 "use_gradient_descent": self.use_gradient_descent,
+                "use_extrapolation": self.use_extrapolation,
             }
         )
 
@@ -73,9 +74,6 @@ class Simulator:
         # visualization
         self.frame_energy = np.zeros(self.total_steps + 1)
 
-        # * Initialize the scene
-        self.load_initial_state()
-
     ############################
     ### Initialization Phase ###
     ############################
@@ -88,6 +86,7 @@ class Simulator:
         # * set initial level set controller
         # self.pfm_dyn.level_set.init_control_params()
         self.pfm_dyn.level_set.init_control_params(theta=self.diy1)  # diy is assigned as theta.
+        # self.pfm_dyn.level_set.load_ckpts("logs/difflfm_test3D_theta4.7123889804/checkpoints/ckpt_29.npz")
 
         # * set goal smoke color
 
@@ -127,9 +126,9 @@ class Simulator:
         self.pfm_dyn.save_checkpoint(tU=0, tC=0)
 
         # * Output the initial state
-        if self.use_visualization and not self.use_gradient_descent:
-            print("[INIT] Output the initial state")
-            self.visualize_forward(frame_idx=-1, inner_idx=0)
+        # if self.use_visualization and not self.use_gradient_descent:
+        # print("[INIT] Output the initial state")
+        self.visualize_forward(frame_idx=-1, inner_idx=0)
         print("[INIT] Done\n")
 
     @ti.ad.grad_for(init_scene)
@@ -236,18 +235,18 @@ class Simulator:
             )
 
             # mac velocity
-            # write_mac_grid_vtk(
-            #     self.pfm_dyn.pfm_grid.res,
-            #     self.pfm_dyn.pfm_grid.dx,
-            #     [
-            #         {
-            #             "mac_u": self.pfm_dyn.pfm_grid.mac_u.data[d].to_numpy()[inner_idx],
-            #             "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].to_numpy()[inner_idx],
-            #         }
-            #         for d in range(self.dim)
-            #     ],
-            #     [self.griddir + f"/mac{d}_" + str(frame_idx) for d in range(self.dim)],
-            # )
+            write_mac_grid_vtk(
+                self.pfm_dyn.pfm_grid.res,
+                self.pfm_dyn.pfm_grid.dx,
+                [
+                    {
+                        "mac_u": self.pfm_dyn.pfm_grid.mac_u.data[d].to_numpy()[inner_idx],
+                        "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].to_numpy()[inner_idx],
+                    }
+                    for d in range(self.dim)
+                ],
+                [self.griddir + f"/mac{d}_" + str(frame_idx) for d in range(self.dim)],
+            )
 
         # * output the checkpoint: mac velocity
         if self.use_save_ckpt:
@@ -617,6 +616,9 @@ class Simulator:
     ############################
 
     def run(self):
+        # * Initialize the scene
+        self.load_initial_state()
+
         # * FORWARD SIMULATION
         if not self.use_gradient_descent:
             print("[START SIMULATION WITHOUT GRADIENT DESCENT]\n")
@@ -655,4 +657,24 @@ class Simulator:
         # print("P2G:", self.pfm_dyn.time_list["P2G"])
 
     def grid_search(self):
-        pass
+        """
+        Grid search different initial state.
+        """
+        param_list = np.linspace(8, 12, 100)
+        # param_list = np.linspace(0.0, 1.57, 50)
+        # param_list = [10.1]
+        print("Grid search parameters:", param_list)
+
+        for param in param_list:
+            print(f"[Search] Start parameter {param}\n")
+
+            # ? debug
+            self.diy1 = param
+
+            self.load_initial_state()
+
+            self.loss_func.reset()
+
+            self.forward()
+
+        print("Grid search parameters:", param_list)
