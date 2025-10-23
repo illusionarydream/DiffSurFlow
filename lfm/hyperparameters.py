@@ -9,7 +9,7 @@ def define_config(exp_name="diffpfm"):
         #
         # Simulation Hyperparameters
         "dim": 3,
-        "res": [64, 64, 64],
+        "res": [128, 128, 64],
         "total_steps": 101,
         "reinit_every": 10,
         "use_extrapolation": False,
@@ -35,8 +35,8 @@ def define_config(exp_name="diffpfm"):
         #
         # Backpropagation and Optimization Settings
         "use_gradient_descent": True,
-        "N_iters": 1,
-        "learning_rate": 1e-2,
+        "N_iters": 100,
+        "learning_rate": 5e-2,
         "use_intermediate_loss": True,
         "intermediate_loss_start": 5,
         "intermediate_loss_every": 1,

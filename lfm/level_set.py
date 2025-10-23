@@ -519,6 +519,9 @@ class NeuralLevelSet3D:
         self.boundary_types = boundary_types
         self.needs_grad = needs_grad
 
+        # super sample phi
+        self.super_sample_rate = 1  # NOTE: At least 1
+
         # Multi-layer Grid support
         self.n_mg_levels = int(math.log2(min(res))) - base_level + 1
         print("LevelSet: ", self.dim, self.res, self.boundary_types, self.n_mg_levels)
@@ -540,19 +543,18 @@ class NeuralLevelSet3D:
         ]
 
         # Orientation parameters
-        self.theta = ti.field(dtype=self.real, shape=(1), needs_grad=self.needs_grad)
-        self.scale = ti.field(dtype=self.real, shape=(3), needs_grad=self.needs_grad)
+        self.object_num = 8
+        self.obj_centers = ti.field(dtype=self.real, shape=(3 * self.object_num), needs_grad=self.needs_grad)
+        self.obj_scales = ti.field(dtype=self.real, shape=(3 * self.object_num), needs_grad=self.needs_grad)
+        self.obj_thetas = ti.field(dtype=self.real, shape=(self.object_num), needs_grad=self.needs_grad)
 
     # * Reset
     def reset(self):
         # Geometry related fields
         self.phi0 = ti.field(dtype=self.real, shape=(257, 257, 257))
         # (res_x + 1, res_y + 1, res_z + 1)
-        self.phi = ti.field(dtype=self.real, shape=tuple(_ + 1 for _ in self.res), needs_grad=self.needs_grad)
-        # (res_x + 1, res_y + 1, res_z + 1)
-        self.grad_phi = ti.Vector.field(self.dim, dtype=self.real, shape=tuple(_ + 1 for _ in self.res), needs_grad=self.needs_grad)
+        self.phi = ti.field(dtype=self.real, shape=tuple(self.super_sample_rate * _ + 1 for _ in self.res), needs_grad=self.needs_grad)
         # (res_x + 1, res_y, res_z), (res_x, res_y + 1, res_z), (res_x, res_y, res_z + 1)
-        self.mac_grad_phi = MacField(self.dim, self.res, None, ti.math.vec3, self.real, needs_grad=self.needs_grad)
         self.mac_usolid = MacField(self.dim, self.res, None, self.real, self.real, needs_grad=self.needs_grad)
 
         # multi-layer grid support
@@ -575,98 +577,118 @@ class NeuralLevelSet3D:
             self.mac_types.append(MacField(self.dim, res, None, ti.i32, ti.i32))
 
     # * Initialization
+    @ti.func
+    def query_phi(self, pos: ti.template(), id: int):
+        """
+        Query level set value at position pos (physical coordinate)
+        """
+        x, y, z = pos[0], pos[1], pos[2]
+        min_sdf = 1e12
+
+        # * section controller case: airplane or airfoil
+        # for i in ti.static(range(self.controller_num)):
+        #     min_sdf = ti.min(
+        #         min_sdf,
+        #         self.section_controllers[i].get_phi(ti.Vector([x, y, z])),
+        #     )
+
+        # * airplane case
+        # min_sdf = ti.min(
+        #     min_sdf,
+        #     self.section_controllers[0].get_phi(ti.Vector([y, x, z])),
+        # )  # plane body
+
+        # min_sdf = ti.min(
+        #     min_sdf,
+        #     self.section_controllers[1].get_phi(ti.Vector([x, y, z])),
+        # )  # left wing
+
+        # min_sdf = ti.min(
+        #     min_sdf,
+        #     self.section_controllers[2].get_phi(ti.Vector([1.0 - x, y, z])),
+        # )  # right wing
+
+        # * cylinder sdf
+        # min_sdf = ti.sqrt((y - 0.5) * (y - 0.5) + (z - 0.5) * (z - 0.5)) - self.radius[0]
+
+        # * sphere sdf
+        # x0, y0, z0 = self.center[0], self.center[1], self.center[2]
+        # min_sdf = ti.Vector([x - x0, y - y0, z - z0]).norm() - self.radius[0]
+
+        # * init phi from phi
+        # map to physical space
+        x1_2_c = ti.Vector(
+            [
+                x - self.obj_centers[3 * id],
+                y - self.obj_centers[3 * id + 1],
+                z - self.obj_centers[3 * id + 2],
+            ]
+        )
+        # rotation around z
+        c_, s_ = ti.cos(-self.obj_thetas[id]), ti.sin(-self.obj_thetas[id])
+        xx = x1_2_c[0] * c_ - x1_2_c[1] * s_
+        yy = x1_2_c[0] * s_ + x1_2_c[1] * c_
+        zz = x1_2_c[2]
+
+        # scale
+        x0_2_c = ti.Vector(
+            [
+                xx / self.obj_scales[3 * id],
+                yy / self.obj_scales[3 * id + 1],
+                zz / self.obj_scales[3 * id + 2],
+            ]
+        )
+
+        # map back to phi0 grid index
+        shape0 = self.phi0.shape
+        # ! x0_2_c index is changed to [z, x, y] to match the input format of phi0
+        J = ti.Vector([x0_2_c[0] + 0.5, x0_2_c[2] + 0.5, x0_2_c[1] + 0.5]) * (shape0[2] - 1)
+
+        # interpolation (trilinear)
+        if 0 <= J[0] < shape0[0] and 0 <= J[1] < shape0[1] and 0 <= J[2] < shape0[2]:
+            min_sdf = ti.min(
+                min_sdf,
+                # level_set_utils.sample_bspline(self.phi0, J),
+                level_set_utils.sample_trilinear(self.phi0, J),
+            )
+
+        return min_sdf
+
     @ti.kernel
     def init_phi(self):
         for I in ti.grouped(self.phi):
             x, y, z = I[0] * self.dx, I[1] * self.dx, I[2] * self.dx
 
+            # super sample
+            x = x / self.super_sample_rate
+            y = y / self.super_sample_rate
+            z = z / self.super_sample_rate
+
             min_sdf = 1e12
-
-            # * section controller case: airplane or airfoil
-            # for i in ti.static(range(self.controller_num)):
-            #     min_sdf = ti.min(
-            #         min_sdf,
-            #         self.section_controllers[i].get_phi(ti.Vector([x, y, z])),
-            #     )
-
-            # * airplane case
-            # min_sdf = ti.min(
-            #     min_sdf,
-            #     self.section_controllers[0].get_phi(ti.Vector([y, x, z])),
-            # )  # plane body
-
-            # min_sdf = ti.min(
-            #     min_sdf,
-            #     self.section_controllers[1].get_phi(ti.Vector([x, y, z])),
-            # )  # left wing
-
-            # min_sdf = ti.min(
-            #     min_sdf,
-            #     self.section_controllers[2].get_phi(ti.Vector([1.0 - x, y, z])),
-            # )  # right wing
-
-            # * cylinder sdf
-            # min_sdf = ti.sqrt((y - 0.5) * (y - 0.5) + (z - 0.5) * (z - 0.5)) - self.radius[0]
-
-            # * sphere sdf
-            x0, y0, z0 = self.center[0], self.center[1], self.center[2]
-            min_sdf = ti.Vector([x - x0, y - y0, z - z0]).norm() - self.radius[0]
-
-            if I[1] == 32:  # shere face
-                min_sdf = ti.sqrt((x - 0.5) * (x - 0.5) + (z - 0.5) * (z - 0.5)) - self.radius[0]
-
-            # * init phi from phi
-            # map to physical space
-            x1_2_c = ti.Vector([x - self.center[0], y - self.center[1], z - self.center[2]])
-            # rotation around z
-            c_, s_ = ti.cos(-self.theta[0]), ti.sin(-self.theta[0])
-            xx = x1_2_c[0] * c_ - x1_2_c[1] * s_
-            yy = x1_2_c[0] * s_ + x1_2_c[1] * c_
-            zz = x1_2_c[2]
-
-            # ? debug: rotated ellipse sdf
-            # min_sdf = ti.sqrt(xx ** 2 + yy ** 2 + zz ** 2 + 1e-6) - 0.5
-
-            # ? debug: rotated cube sdf
-            # min_sdf = ti.max(ti.abs(xx) - 0.3, ti.abs(yy) - 0.1, ti.abs(zz) - 0.6)
-
-            # ? debug: round box sdf
-            half_size = ti.Vector([0.15, 0.05, 0.2])
-            r = 0.05
-            q = ti.Vector([ti.abs(xx), ti.abs(yy), ti.abs(zz)]) - half_size
-            q_clamped = ti.max(q, 0)
-            min_sdf = q_clamped.norm() - r
-
-            # scale
-            x0_2_c = ti.Vector([xx / self.scale[0], yy / self.scale[1], zz / self.scale[2]])
-
-            # # map back to phi0 grid index
-            # shape0 = self.phi0.shape
-            # # ! x0_2_c index is changed to [z, x, y] to match the input format of phi0
-            # J = ti.Vector([x0_2_c[0] + 0.5, x0_2_c[2] + 0.5, x0_2_c[1] + 0.5]) * (shape0[2] - 1)  # grid index in phi0
-
-            # # interpolation (trilinear)
-            # if 0 <= J[0] < shape0[0] and 0 <= J[1] < shape0[1] and 0 <= J[2] < shape0[2]:
-            #     min_sdf = ti.min(min_sdf, level_set_utils.sample_bspline(self.phi0, J))
+            for id in ti.static(range(self.object_num)):
+                min_sdf = ti.min(
+                    min_sdf,
+                    self.query_phi(ti.Vector([x, y, z]), id),
+                )
 
             self.phi[I] = min_sdf
 
-        for I in ti.grouped(self.grad_phi):
-            tmp_grad = ti.Vector(
-                [
-                    taichi_utils.sample3D(self.phi, I[0] + 1, I[1], I[2]) - taichi_utils.sample3D(self.phi, I[0] - 1, I[1], I[2]),
-                    taichi_utils.sample3D(self.phi, I[0], I[1] + 1, I[2]) - taichi_utils.sample3D(self.phi, I[0], I[1] - 1, I[2]),
-                    taichi_utils.sample3D(self.phi, I[0], I[1], I[2] + 1) - taichi_utils.sample3D(self.phi, I[0], I[1], I[2] - 1),
-                ]
-            )
-            norm_val = tmp_grad.norm() + 1e-8
-            self.grad_phi[I] = tmp_grad / norm_val
+        # for I in ti.grouped(self.grad_phi):
+        #     tmp_grad = ti.Vector(
+        #         [
+        #             taichi_utils.sample3D(self.phi, I[0] + 1, I[1], I[2]) - taichi_utils.sample3D(self.phi, I[0] - 1, I[1], I[2]),
+        #             taichi_utils.sample3D(self.phi, I[0], I[1] + 1, I[2]) - taichi_utils.sample3D(self.phi, I[0], I[1] - 1, I[2]),
+        #             taichi_utils.sample3D(self.phi, I[0], I[1], I[2] + 1) - taichi_utils.sample3D(self.phi, I[0], I[1], I[2] - 1),
+        #         ]
+        #     )
+        #     norm_val = tmp_grad.norm() + 1e-8
+        #     self.grad_phi[I] = tmp_grad / norm_val
 
-        for d in ti.static(range(self.dim)):
-            for I in ti.grouped(self.mac_grad_phi.data[d]):
-                # no need to normalize again
-                tmp_grad = (self.grad_phi[I] + self.grad_phi[I + ti.Vector.unit(self.dim, d)]) * 0.5
-                self.mac_grad_phi.data[d][I] = tmp_grad
+        # for d in ti.static(range(self.dim)):
+        #     for I in ti.grouped(self.mac_grad_phi.data[d]):
+        #         # no need to normalize again
+        #         tmp_grad = (self.grad_phi[I] + self.grad_phi[I + ti.Vector.unit(self.dim, d)]) * 0.5
+        #         self.mac_grad_phi.data[d][I] = tmp_grad
 
     @ti.kernel
     def init_mac_type(self):
@@ -679,13 +701,12 @@ class NeuralLevelSet3D:
 
         # horizontal face
         for I in ti.grouped(self.mac_types[0].data[0]):
-            phi00, phi01, phi10, phi11 = (
-                self.phi[I[0], I[1], I[2]],
-                self.phi[I[0], I[1], I[2] + 1],
-                self.phi[I[0], I[1] + 1, I[2]],
-                self.phi[I[0], I[1] + 1, I[2] + 1],
-            )
-            if phi00 > 0 or phi01 > 0 or phi10 > 0 or phi11 > 0:  # any of point is in fluid
+            flag = False
+            I0 = I * self.super_sample_rate
+            for j, k in ti.ndrange(self.super_sample_rate + 1, self.super_sample_rate + 1):
+                if self.phi[I0[0], I0[1] + j, I0[2] + k] > 0:
+                    flag = True
+            if flag:
                 self.mac_types[0].data[0][I] = level_set_utils.FLUID
             else:
                 self.mac_types[0].data[0][I] = level_set_utils.SOLID
@@ -698,13 +719,12 @@ class NeuralLevelSet3D:
 
         # vertical face
         for I in ti.grouped(self.mac_types[0].data[1]):
-            phi00, phi01, phi10, phi11 = (
-                self.phi[I[0], I[1], I[2]],
-                self.phi[I[0] + 1, I[1], I[2]],
-                self.phi[I[0], I[1], I[2] + 1],
-                self.phi[I[0] + 1, I[1], I[2] + 1],
-            )
-            if phi00 > 0 or phi01 > 0 or phi10 > 0 or phi11 > 0:
+            flag = False
+            I0 = I * self.super_sample_rate
+            for i, k in ti.ndrange(self.super_sample_rate + 1, self.super_sample_rate + 1):
+                if self.phi[I0[0] + i, I0[1], I0[2] + k] > 0:
+                    flag = True
+            if flag:
                 self.mac_types[0].data[1][I] = level_set_utils.FLUID
             else:
                 self.mac_types[0].data[1][I] = level_set_utils.SOLID
@@ -717,13 +737,12 @@ class NeuralLevelSet3D:
 
         # depth face
         for I in ti.grouped(self.mac_types[0].data[2]):
-            phi00, phi01, phi10, phi11 = (
-                self.phi[I[0], I[1], I[2]],
-                self.phi[I[0] + 1, I[1], I[2]],
-                self.phi[I[0], I[1] + 1, I[2]],
-                self.phi[I[0] + 1, I[1] + 1, I[2]],
-            )
-            if phi00 > 0 or phi01 > 0 or phi10 > 0 or phi11 > 0:
+            flag = False
+            I0 = I * self.super_sample_rate
+            for i, j in ti.ndrange(self.super_sample_rate + 1, self.super_sample_rate + 1):
+                if self.phi[I0[0] + i, I0[1] + j, I0[2]] > 0:
+                    flag = True
+            if flag:
                 self.mac_types[0].data[2][I] = level_set_utils.FLUID
             else:
                 self.mac_types[0].data[2][I] = level_set_utils.SOLID
@@ -807,79 +826,58 @@ class NeuralLevelSet3D:
                     self.mac_types[l].data[2][I] = level_set_utils.AIR
 
     @ti.kernel
-    def init_cell_type(self):
-        """
-        cell_type denotes the type of the cell.
-        1. FLUID: 6 mac faces has one fluid
-        2. SOLID: 6 mac faces has one solid
-        3. AIR: no air cell now
-        """
-        for l in ti.static(range(0, self.n_mg_levels)):
-            for i, j, k in self.cell_type[l]:
-                if (
-                    self.mac_types[l].data[0][i, j, k] == level_set_utils.FLUID
-                    or self.mac_types[l].data[0][i + 1, j, k] == level_set_utils.FLUID
-                    or self.mac_types[l].data[1][i, j, k] == level_set_utils.FLUID
-                    or self.mac_types[l].data[1][i, j + 1, k] == level_set_utils.FLUID
-                    or self.mac_types[l].data[2][i, j, k] == level_set_utils.FLUID
-                    or self.mac_types[l].data[2][i, j, k + 1] == level_set_utils.FLUID
-                ) and (
-                    self.mac_alpha[l].data[0][i, j, k] > 0
-                    or self.mac_alpha[l].data[0][i + 1, j, k] > 0
-                    or self.mac_alpha[l].data[1][i, j, k] > 0
-                    or self.mac_alpha[l].data[1][i, j + 1, k] > 0
-                    or self.mac_alpha[l].data[2][i, j, k] > 0
-                    or self.mac_alpha[l].data[2][i, j, k + 1] > 0
-                ):
-                    self.cell_type[l][i, j, k] = level_set_utils.FLUID
-
-                else:
-                    self.cell_type[l][i, j, k] = level_set_utils.SOLID
-
-    @ti.kernel
     def init_mac_alpha(self):
         """
         mac_alpha denotes the fluid permeability of the edge.
         mac_alpha = 1 - solid coverage
         """
         for I in ti.grouped(self.mac_alpha[0].data[0]):
-            phi00, phi01, phi10, phi11 = (
-                self.phi[I[0], I[1], I[2]],
-                self.phi[I[0], I[1], I[2] + 1],
-                self.phi[I[0], I[1] + 1, I[2]],
-                self.phi[I[0], I[1] + 1, I[2] + 1],
-            )
-
             if self.mac_types[0].data[0][I] == level_set_utils.SOLID:
                 self.mac_alpha[0].data[0][I] = 0
             else:
-                self.mac_alpha[0].data[0][I] = 1.0 - level_set_utils.estimate_cell_coverage(phi00, phi01, phi10, phi11)
+                I0 = I * self.super_sample_rate
+                cell_coverage = 0.0
+                for j, k in ti.static(ti.ndrange(self.super_sample_rate, self.super_sample_rate)):
+                    phi00, phi01, phi10, phi11 = (
+                        self.phi[I0[0], I0[1] + j, I0[2] + k],
+                        self.phi[I0[0], I0[1] + j, I0[2] + k + 1],
+                        self.phi[I0[0], I0[1] + j + 1, I0[2] + k],
+                        self.phi[I0[0], I0[1] + j + 1, I0[2] + k + 1],
+                    )
+                    cell_coverage += level_set_utils.estimate_cell_coverage(phi00, phi01, phi10, phi11)
+                self.mac_alpha[0].data[0][I] = 1.0 - cell_coverage / self.super_sample_rate**2
 
         for I in ti.grouped(self.mac_alpha[0].data[1]):
-            phi00, phi01, phi10, phi11 = (
-                self.phi[I[0], I[1], I[2]],
-                self.phi[I[0] + 1, I[1], I[2]],
-                self.phi[I[0], I[1], I[2] + 1],
-                self.phi[I[0] + 1, I[1], I[2] + 1],
-            )
-
             if self.mac_types[0].data[1][I] == level_set_utils.SOLID:
                 self.mac_alpha[0].data[1][I] = 0
             else:
-                self.mac_alpha[0].data[1][I] = 1.0 - level_set_utils.estimate_cell_coverage(phi00, phi01, phi10, phi11)
+                I0 = I * self.super_sample_rate
+                cell_coverage = 0.0
+                for i, k in ti.static(ti.ndrange(self.super_sample_rate, self.super_sample_rate)):
+                    phi00, phi01, phi10, phi11 = (
+                        self.phi[I0[0] + i, I0[1], I0[2] + k],
+                        self.phi[I0[0] + i + 1, I0[1], I0[2] + k],
+                        self.phi[I0[0] + i, I0[1], I0[2] + k + 1],
+                        self.phi[I0[0] + i + 1, I0[1], I0[2] + k + 1],
+                    )
+                    cell_coverage += level_set_utils.estimate_cell_coverage(phi00, phi01, phi10, phi11)
+                self.mac_alpha[0].data[1][I] = 1.0 - cell_coverage / self.super_sample_rate**2
 
         for I in ti.grouped(self.mac_alpha[0].data[2]):
-            phi00, phi01, phi10, phi11 = (
-                self.phi[I[0], I[1], I[2]],
-                self.phi[I[0] + 1, I[1], I[2]],
-                self.phi[I[0], I[1] + 1, I[2]],
-                self.phi[I[0] + 1, I[1] + 1, I[2]],
-            )
-
             if self.mac_types[0].data[2][I] == level_set_utils.SOLID:
                 self.mac_alpha[0].data[2][I] = 0
             else:
-                self.mac_alpha[0].data[2][I] = 1.0 - level_set_utils.estimate_cell_coverage(phi00, phi01, phi10, phi11)
+                I0 = I * self.super_sample_rate
+                cell_coverage = 0.0
+                for i, j in ti.static(ti.ndrange(self.super_sample_rate, self.super_sample_rate)):
+                    phi00, phi01, phi10, phi11 = (
+                        self.phi[I0[0] + i, I0[1] + j, I0[2]],
+                        self.phi[I0[0] + i, I0[1] + j + 1, I0[2]],
+                        self.phi[I0[0] + i + 1, I0[1] + j, I0[2]],
+                        self.phi[I0[0] + i + 1, I0[1] + j + 1, I0[2]],
+                    )
+                    cell_coverage += level_set_utils.estimate_cell_coverage(phi00, phi01, phi10, phi11)
+                self.mac_alpha[0].data[2][I] = 1.0 - cell_coverage / self.super_sample_rate**2
 
         for l in ti.static(range(1, self.n_mg_levels)):
             for I in ti.grouped(self.mac_alpha[l].data[0]):
@@ -908,6 +906,36 @@ class NeuralLevelSet3D:
                     self.mac_alpha[l - 1].data[2][I[0] * 2 + 1, I[1] * 2 + 1, I[2] * 2],
                 )
                 self.mac_alpha[l].data[2][I] = 0.25 * (alpha00 + alpha01 + alpha10 + alpha11)
+
+    @ti.kernel
+    def init_cell_type(self):
+        """
+        cell_type denotes the type of the cell.
+        1. FLUID: 6 mac faces has one fluid
+        2. SOLID: 6 mac faces has one solid
+        3. AIR: no air cell now
+        """
+        for l in ti.static(range(0, self.n_mg_levels)):
+            for i, j, k in self.cell_type[l]:
+                if (
+                    self.mac_types[l].data[0][i, j, k] == level_set_utils.FLUID
+                    or self.mac_types[l].data[0][i + 1, j, k] == level_set_utils.FLUID
+                    or self.mac_types[l].data[1][i, j, k] == level_set_utils.FLUID
+                    or self.mac_types[l].data[1][i, j + 1, k] == level_set_utils.FLUID
+                    or self.mac_types[l].data[2][i, j, k] == level_set_utils.FLUID
+                    or self.mac_types[l].data[2][i, j, k + 1] == level_set_utils.FLUID
+                ) and (
+                    self.mac_alpha[l].data[0][i, j, k] > 0
+                    or self.mac_alpha[l].data[0][i + 1, j, k] > 0
+                    or self.mac_alpha[l].data[1][i, j, k] > 0
+                    or self.mac_alpha[l].data[1][i, j + 1, k] > 0
+                    or self.mac_alpha[l].data[2][i, j, k] > 0
+                    or self.mac_alpha[l].data[2][i, j, k + 1] > 0
+                ):
+                    self.cell_type[l][i, j, k] = level_set_utils.FLUID
+
+                else:
+                    self.cell_type[l][i, j, k] = level_set_utils.SOLID
 
     @ti.kernel
     def init_mac_usolid(self):
@@ -945,7 +973,7 @@ class NeuralLevelSet3D:
     def init_control_params(self, theta):
         # sphere parameters
         self.radius.from_numpy(np.array([self.dx * 10]).astype(np.float32))
-        self.center.from_numpy(np.array([0.5, 0.5, 0.5]).astype(np.float32))
+        self.center.from_numpy(np.array([1.0, 1.0, 0.4]).astype(np.float32))
 
         # section controller
         # for i in range(self.controller_num):
@@ -956,11 +984,28 @@ class NeuralLevelSet3D:
         self.section_controllers[2].init_weights(0.5, 0.95)
 
         # orientation parameters
-        # self.load_levelset(self.phi0, "dataset/cctv.npy")
+        self.load_levelset(self.phi0, "dataset/building8.npy")
         # self.load_levelset(self.phi0, "dataset/sydney.npy")
-        self.load_levelset(self.phi0, "dataset/house.npy")
-        self.theta.from_numpy(np.array([theta]).astype(np.float32))
-        self.scale.from_numpy(np.array([0.6, 0.6, 0.6]).astype(np.float32))
+        # self.load_levelset(self.phi0, "dataset/house.npy")
+
+        # fmt: off
+        self.obj_centers.from_numpy(
+            np.array(
+                [
+                    0.5, 0.5, 0.4,
+                    1.0, 0.5, 0.4,
+                    1.5, 0.5, 0.4,
+                    0.75, 1.0, 0.4,
+                    1.25, 1.0, 0.4,
+                    0.5, 1.5, 0.4,
+                    1.0, 1.5, 0.4,
+                    1.5, 1.5, 0.4,
+                ]
+            ).astype(np.float32)
+        )  
+        # fmt: on
+        self.obj_scales.fill(0.8)
+        self.obj_thetas.fill(theta)
 
     # * Main function
     def init_levelset(self):
@@ -969,6 +1014,7 @@ class NeuralLevelSet3D:
         # for i in ti.static(range(self.controller_num)):
         #     self.section_controllers[i].clamp_weights()
         #     self.section_controllers[i].calculate_volume(self.section_controllers[i].volume)
+        self.phi.fill(1e12)
         self.init_phi()
 
         # mac type init: phi -> mac_type
@@ -1007,18 +1053,19 @@ class NeuralLevelSet3D:
             self.section_controllers[i].clear_grad()
 
         # Orientation parameters
-        self.theta.grad.fill(0)
-        self.scale.grad.fill(0)
+        self.obj_centers.grad.fill(0)
+        self.obj_scales.grad.fill(0)
+        self.obj_thetas.grad.fill(0)
 
     def get_shape(self):
         # return [self.radius.shape]
         # return sum([self.section_controllers[i].get_shape() for i in range(self.controller_num)], [])
-        return [self.theta.shape]
+        return [self.obj_thetas.shape]
 
     def get_parameter(self):
         # return [self.radius]
         # return sum([self.section_controllers[i].get_parameter() for i in range(self.controller_num)], [])
-        return [self.theta]
+        return [self.obj_thetas]
 
     # * load and save control parameters
     def load_levelset(self, phi, levelset_path):
@@ -1030,7 +1077,7 @@ class NeuralLevelSet3D:
         ckpt = np.load(ckpt_path)
         self.radius.from_numpy(ckpt["radius"])
         self.center.from_numpy(ckpt["center"])
-        self.theta.from_numpy(ckpt["theta"])
+        self.obj_thetas.from_numpy(ckpt["obj_thetas"])
         print("Neural level set loaded from ", ckpt_path)
         # for i in range(self.controller_num):
         #     self.section_controllers[i].load_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
@@ -1039,7 +1086,7 @@ class NeuralLevelSet3D:
         ckpt = {
             "radius": self.radius.to_numpy(),
             "center": self.center.to_numpy(),
-            "theta": self.theta.to_numpy(),
+            "obj_thetas": self.obj_thetas.to_numpy(),
         }
         np.savez(ckpt_path, **ckpt)
         print("Neural level set saved to ", ckpt_path)
@@ -1049,7 +1096,7 @@ class NeuralLevelSet3D:
     def save_levelset(self, base_dir, idx=0):
         # write phi
         write_grid_vtk(
-            [self.res[0] + 1, self.res[1] + 1, self.res[2] + 1],
+            [self.phi.shape[0], self.phi.shape[1], self.phi.shape[2]],
             self.dx,
             {
                 "phi": self.phi,

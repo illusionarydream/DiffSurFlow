@@ -449,7 +449,9 @@ class GridInterpolator:
         return f_interp, grad
 
     @ti.func
-    def interp_macu_3_grad3D_adjoint(self, interped_adj, partial_adj, vf, p, alpha, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5, use_update_vf=True):
+    def interp_macu_3_grad3D_adjoint(
+        self, interped_adj, partial_adj, vf, p, alpha, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5, use_update_vf=True, use_update_alpha=True
+    ):
         """
         3D MAC grid adjoint for B-spline interpolation.
         Input: interped.adj, [partial_x.adj, partial_y.adj, partial_z.adj], original input/output
@@ -563,6 +565,8 @@ class GridInterpolator:
                         # vf and alpha gradients
                         if use_update_vf:
                             vf.grad[time_step, ii, jj, kk] += interped_adj * alpha_value * w_xyz
+                        if use_update_alpha:
+                            alpha.grad[ii, jj, kk] += interped_adj * value * w_xyz
 
                         # position gradient
                         p_adj += interped_adj * value * alpha_value * ti.Vector([w_dxyz, w_xdyz, w_xydz])
@@ -572,8 +576,10 @@ class GridInterpolator:
                             vf.grad[time_step, ii, jj, kk] += (
                                 (partial_adj[0] * w_dxyz + partial_adj[1] * w_xdyz + partial_adj[2] * w_xydz) * alpha_value * inv_dx
                             )
+                        if use_update_alpha:
+                            alpha.grad[ii, jj, kk] += (partial_adj[0] * w_dxyz + partial_adj[1] * w_xdyz + partial_adj[2] * w_xydz) * value * inv_dx
 
-                        # position gradient from partial
+                        # p_adj from partials
                         p_adj += (
                             (
                                 partial_adj[0] * ti.Vector([w_d2xyz, w_dxdyz, w_dxydz])
@@ -851,9 +857,15 @@ class GridInterpolator:
         Output: u_x.adj(accumulated), u_y.adj(acumulated), u_z.adj(accumulated), p.adj(return)
         """
         p_adj = ti.Vector([0.0, 0.0, 0.0])
-        p_adj += self.interp_macu_3_grad3D_adjoint(u_p_adj[0], grad_u_p_adj[0, :], u_x, p, time_step, BL_x=0.0, BL_y=0.5, BL_z=0.5)
-        p_adj += self.interp_macu_3_grad3D_adjoint(u_p_adj[1], grad_u_p_adj[1, :], u_y, p, time_step, BL_x=0.5, BL_y=0.0, BL_z=0.5)
-        p_adj += self.interp_macu_3_grad3D_adjoint(u_p_adj[2], grad_u_p_adj[2, :], u_z, p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0)
+        p_adj += self.interp_macu_3_grad3D_adjoint(
+            u_p_adj[0], grad_u_p_adj[0, :], u_x, p, self.mac_alpha[0].data[0], time_step, BL_x=0.0, BL_y=0.5, BL_z=0.5
+        )
+        p_adj += self.interp_macu_3_grad3D_adjoint(
+            u_p_adj[1], grad_u_p_adj[1, :], u_y, p, self.mac_alpha[0].data[0], time_step, BL_x=0.5, BL_y=0.0, BL_z=0.5
+        )
+        p_adj += self.interp_macu_3_grad3D_adjoint(
+            u_p_adj[2], grad_u_p_adj[2, :], u_z, p, self.mac_alpha[0].data[0], time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0
+        )
         return p_adj
 
     def __init__(self, dim, dx, mac_alpha, cell_type):
