@@ -77,7 +77,7 @@ class MGPCG:
         self.sum_tmp = [ti.field(dtype=self.real, shape=[n // 2 ** (l + 1) for n in self.N]) for l in range(self.n_mg_levels - 1)]
 
         # ! for coarsest fast recover
-        self.recover_num = 10
+        self.recover_num = 20
         self.coarsest_z = ti.field(dtype=self.real, shape=[self.recover_num, *self.z[self.n_mg_levels - 1].shape])
 
         # field will be updated online automatically

@@ -317,7 +317,9 @@ def sample_trilinear(field, pos):
 
 @ti.func
 def bspline_cubic_weight(x):
-    """Cubic B-spline weights for x in [0, 1)."""
+    """
+    Cubic B-spline weights for x in [0, 1).
+    """
     x2 = x * x
     x3 = x2 * x
     w0 = (1 - x) ** 3 / 6.0
@@ -345,6 +347,58 @@ def sample_bspline(field, pos):
                 if 0 <= idx[0] < field.shape[0] and 0 <= idx[1] < field.shape[1] and 0 <= idx[2] < field.shape[2]:
                     res += w * field[idx]
     return res
+
+
+@ti.func
+def bspline_quintic_weight(f):
+    """
+    Quintic B-spline weights for f in [0, 1).
+    Standard 6-point support, sum(w) = 1.
+    """
+    w = ti.Vector.zero(ti.f32, 6)
+    w[0] = (1 - f) ** 5 / 120
+    w[1] = ((2 - f) ** 5 - 6 * (1 - f) ** 5) / 120
+    w[2] = ((3 - f) ** 5 - 6 * (2 - f) ** 5 + 15 * (1 - f) ** 5) / 120
+    w[3] = ((2 + f) ** 5 - 6 * (1 + f) ** 5 + 15 * f**5) / 120
+    w[4] = ((1 + f) ** 5 - 6 * f**5) / 120
+    w[5] = f**5 / 120
+    return w
+
+
+@ti.func
+def sample_bspline_quintic(field, pos):
+    base = ti.floor(pos).cast(int)
+    f = pos - base.cast(float)
+
+    wx = bspline_quintic_weight(f[0])
+    wy = bspline_quintic_weight(f[1])
+    wz = bspline_quintic_weight(f[2])
+
+    res = 0.0
+    for i in ti.static(range(6)):
+        for j in ti.static(range(6)):
+            for k in ti.static(range(6)):
+                idx = base + ti.Vector([i - 2, j - 2, k - 2])
+                w = wx[i] * wy[j] * wz[k]
+                if 0 <= idx[0] < field.shape[0] and 0 <= idx[1] < field.shape[1] and 0 <= idx[2] < field.shape[2]:
+                    res += w * field[idx]
+    return res
+
+
+@ti.pyfunc
+def sigmoid(x, coeff=1.0):
+    """
+    Sigmoid function
+    """
+    return 1.0 / (1.0 + ti.exp(-coeff * x))
+
+
+@ti.pyfunc
+def sigmoid_inv(y, coeff=1.0):
+    """
+    Inverse Sigmoid function
+    """
+    return -ti.log(1.0 / y - 1.0) / coeff
 
 
 if __name__ == "__main__":

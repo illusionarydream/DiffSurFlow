@@ -2355,7 +2355,7 @@ class PfmDynamics:
             self.copy_with_time(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_uprime_ckpt.data[d], tU, tC)
 
         # ? Smoke
-        self.copy_with_time(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
+        # self.copy_with_time(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
 
         # ? coarsest_z
         if self.dim == 2:
@@ -2371,7 +2371,7 @@ class PfmDynamics:
             self.copy_with_time(self.pfm_grid.mac_uprime_ckpt.data[d], self.pfm_grid.mac_uprime.data[d], tC, tU)
 
         # ? Smoke
-        self.copy_with_time(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
+        # self.copy_with_time(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
 
         # ? coarsest_z
         if use_fast_recover:
@@ -2552,14 +2552,14 @@ class PfmDynamics:
             self.copy_with_time.grad(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_uprime_ckpt.data[d], tU, tC)
 
         # ? Smoke
-        self.copy_with_time.grad(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
+        # self.copy_with_time.grad(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
 
     def load_checkpoint_grad(self, tU: int, tC: int):
         for d in range(self.dim):
             self.copy_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[d], self.pfm_grid.mac_uprime.data[d], tC, tU)
 
         # ? Smoke
-        self.copy_with_time.grad(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
+        # self.copy_with_time.grad(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
 
     # * MAIN FUNCTION: clear gradients
     def clear_temporary_grad(self):
@@ -2574,10 +2574,10 @@ class PfmDynamics:
             self.pfm_grid.mac_F.data[d].grad.fill(0.0)
         self.pfm_grid.grid_p.grad.fill(0.0)
         # ? smoke
-        self.pfm_grid.grid_c.grad.fill(0.0)
-        self.pfm_grid.grid_c_forward.grad.fill(0.0)
-        self.pfm_grid.grid_c_backward.grad.fill(0.0)
-        self.pfm_grid.grid_c_correction.grad.fill(0.0)
+        # self.pfm_grid.grid_c.grad.fill(0.0)
+        # self.pfm_grid.grid_c_forward.grad.fill(0.0)
+        # self.pfm_grid.grid_c_backward.grad.fill(0.0)
+        # self.pfm_grid.grid_c_correction.grad.fill(0.0)
 
     def clear_global_grad(self):
         # grid
@@ -2600,11 +2600,11 @@ class PfmDynamics:
         self.pfm_wind.clear_grad()
 
         # ? smoke
-        self.pfm_grid.grid_c.grad.fill(0.0)
-        self.pfm_grid.grid_c_forward.grad.fill(0.0)
-        self.pfm_grid.grid_c_backward.grad.fill(0.0)
-        self.pfm_grid.grid_c_correction.grad.fill(0.0)
-        self.pfm_grid.grid_c_ckpt.grad.fill(0.0)
+        # self.pfm_grid.grid_c.grad.fill(0.0)
+        # self.pfm_grid.grid_c_forward.grad.fill(0.0)
+        # self.pfm_grid.grid_c_backward.grad.fill(0.0)
+        # self.pfm_grid.grid_c_correction.grad.fill(0.0)
+        # self.pfm_grid.grid_c_ckpt.grad.fill(0.0)
 
 
 # * HELP FUNCTIONS

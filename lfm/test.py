@@ -1,73 +1,52 @@
 import numpy as np
 import matplotlib.pyplot as plt
-from scipy.interpolate import UnivariateSpline
-
-# 初始化参数
-N = 5
-u = np.zeros(N)
-a = np.zeros(N)
-
-# 初始化 a
-A = 2.9
-for i in range(N):
-    a[i] = max(0, min(1.0, A - i))
-
-# 初始化 u
-# for i in range(N):
-#     u[i] = i**2
-# u = np.array([0.5, 1.0, 1.1, 2.0, 0.0])
-u = np.array([0.7, 1.2, 1.3, 2.0, 0.0])
-
-x = np.arange(N)
-
-# 只保留权重大于 0 的点
-mask = a > 0
-x_valid = x[mask]
-u_valid = u[mask]
-a_valid = a[mask]
 
 
-# -------------------------------
-# MLS 拟合函数
-# -------------------------------
-def mls_fit(x_query, x_data, u_data, a_data, h=4.0, poly_order=1):
-    x_query = np.atleast_1d(x_query)
-    u_pred = np.zeros_like(x_query, dtype=float)
+# 三次 B-spline，中心在 0，支持 [-2,2]
+def B3(x):
+    abs_x = np.abs(x)
+    y = np.zeros_like(x)
+    mask1 = abs_x < 1.0
+    y[mask1] = 0.5 * abs_x[mask1] ** 3 - abs_x[mask1] ** 2 + 2.0 / 3.0
 
-    # 多项式基 [1, x, x^2, ...]
-    def basis(x, order):
-        return np.array([x**i for i in range(order + 1)]).T  # shape: [n, order+1]
-
-    for idx, xq in enumerate(x_query):
-        # 权重
-        w = a_data**1 * np.exp(-((x_data - xq) ** 2) / (2 * h**2))
-        W = np.diag(w)
-
-        # 局部多项式基
-        P = basis(x_data, poly_order)
-        PtW = P.T @ W
-        try:
-            coeff = np.linalg.solve(PtW @ P, PtW @ u_data)
-        except np.linalg.LinAlgError:
-            coeff = np.linalg.lstsq(PtW @ P, PtW @ u_data, rcond=None)[0]
-        u_pred[idx] = basis(xq, poly_order) @ coeff
-
-    return u_pred
+    mask2 = (abs_x >= 1.0) & (abs_x < 2.0)
+    y[mask2] = 1.0 / 6.0 * (2.0 - abs_x[mask2]) ** 3
+    return y
 
 
-# -------------------------------
-# 拟合与绘图
-# -------------------------------
-x_dense = np.linspace(0, N - 1, 200)
-u_dense = mls_fit(x_dense, x_valid, u_valid, a_valid)
+# 五次 B-spline，中心在 0，支持 [-3,3]
 
-plt.figure(figsize=(7, 4))
-plt.plot(x_dense, u_dense, label="MLS smooth fit", color="blue")
-plt.scatter(x_valid, u_valid, s=60, c=a_valid, cmap="coolwarm", edgecolor="k", label="data (weighted)")
-plt.colorbar(label="a weight")
+
+def B5(x):
+    x = abs(x)
+    y = np.zeros_like(x)
+    mask1 = x < 1
+
+    y[mask1] = (1 / 120.0) * ((3 - x[mask1]) ** 5 - 6 * (2 - x[mask1]) ** 5 + 15 * (1 - x[mask1]) ** 5)
+
+    mask2 = (x >= 1) & (x < 2)
+    y[mask2] = (1 / 120.0) * ((3 - x[mask2]) ** 5 - 6 * (2 - x[mask2]) ** 5)
+
+    mask3 = (x >= 2) & (x < 3)
+    y[mask3] = (1 / 120.0) * (3 - x[mask3]) ** 5
+
+    return y
+
+
+# 横轴
+x3 = np.linspace(-2, 2, 1000)
+y3 = B3(x3)
+
+x5 = np.linspace(-3, 3, 1000)
+y5 = B5(x5)
+
+# 绘图
+plt.figure(figsize=(10, 5))
+plt.plot(x3, y3, label="Cubic B-spline (B3)", linewidth=2)
+plt.plot(x5, y5, label="Quintic B-spline (B5)", linewidth=2)
+plt.title("Center-symmetric B-spline Basis Functions")
 plt.xlabel("x")
-plt.ylabel("u")
+plt.ylabel("B(x)")
+plt.grid(True)
 plt.legend()
-plt.grid(alpha=0.3)
-plt.title("Moving Least Squares (weighted smooth interpolation)")
 plt.show()

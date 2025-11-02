@@ -18,9 +18,9 @@ class LossFunc:
         self.param_sum = ti.field(float, shape=(), needs_grad=True)
 
         # some weights
-        self.k_vort = 1e-5
-        self.k_vel = 1e-3
-        self.k_param = 1e3
+        self.k_vort = 1e-3
+        self.k_vel = 1e-1
+        self.k_param = 1.0
 
     def reset(self):
         self.loss.fill(0.0)
@@ -139,6 +139,7 @@ class LossFunc:
         ux_type: ti.template(),
         uy_type: ti.template(),
         uz_type: ti.template(),
+        cell_index: ti.template(),
         delta_t: ti.f32,
         P_step: ti.i32,
         loss_idx: ti.i32,
@@ -187,16 +188,25 @@ class LossFunc:
         #         self.P_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uz_alpha[i, j, k] - uz_alpha[i, j, k + 1])
 
         # drag force
+        # for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
+        #     if 5 < j < p.shape[2] - 5:
+        #         self.D_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uy_alpha[i, j, k] - uy_alpha[i, j + 1, k])
+
+        # minimize maximum pressure
         for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
-            if 5 < j < p.shape[2] - 5:
-                self.D_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uy_alpha[i, j, k] - uy_alpha[i, j + 1, k])
+            if cell_index[i, j, k] != 0:  # 0 is constant
+                sx = ux_alpha[i, j, k] - ux_alpha[i + 1, j, k]
+                sy = uy_alpha[i, j, k] - uy_alpha[i, j + 1, k]
+                sz = uz_alpha[i, j, k] - uz_alpha[i, j, k + 1]
+                self.D_sum[loss_idx] += p[P_step, i, j, k] ** 2 * ti.sqrt(sz**2 + sy**2 + sx**2 + eps)
 
     @ti.kernel
     def compute_pressure_final3D(self, N: int):
         for idx in range(N):
             # self.U_sum[None] -= self.P_sum[idx] * self.k_vel / N # lift force
-            self.U_sum[None] += self.D_sum[idx] * self.k_vel / N  # drag force
+            # self.U_sum[None] += self.D_sum[idx] * self.k_vel / N  # drag force
             # self.U_sum[None] += (20.0 * self.D_sum[idx] - self.P_sum[idx]) * self.k_vel / N  # lift-to-drag ratio
+            self.U_sum[None] += self.D_sum[idx] * self.k_vel / N  # minimize pressure
             print(idx, self.P_sum[idx], self.D_sum[idx])
 
     @ti.kernel
@@ -214,7 +224,35 @@ class LossFunc:
         # for i in range(param.shape[0] // 4):
         #     # (t, c, m, p)
         #     self.param_sum[None] += (param[4 * i + 0] - 0.12) ** 2 * self.k_param
-        pass
+
+        # the first 7 params should be close.
+        param_error = 0.0
+
+        mean_val = 0.0
+        for i in ti.static(range(7)):
+            mean_val += param[i] / 7.0
+        for i in ti.static(range(7)):
+            param_error += (param[i] - mean_val) ** 2 * self.k_param
+
+        mean_val = 0.0
+        for i in ti.static(range(9)):
+            mean_val += param[10 + i] / 9.0
+        for i in ti.static(range(9)):
+            param_error += (param[10 + i] - mean_val) ** 2 * self.k_param
+
+        mean_val = 0.0
+        for i in ti.static(range(14)):
+            mean_val += param[20 + i] / 14.0
+        for i in ti.static(range(14)):
+            param_error += (param[20 + i] - mean_val) ** 2 * self.k_param
+
+        mean_val = 0.0
+        for i in ti.static(range(9)):
+            mean_val += param[34 + i] / 9.0
+        for i in ti.static(range(9)):
+            param_error += (param[34 + i] - mean_val) ** 2 * self.k_param
+
+        self.param_sum[None] = param_error
 
     @ti.kernel
     def _compute_final_loss(self):
@@ -230,8 +268,11 @@ class LossFunc:
         # U MSE is computed in the forward pass as intermediate loss
 
         # param L2 loss
-        for param in param_list:
-            self.compute_param_L2(param)
+        # for param in param_list:
+        #     self.compute_param_L2(param)
+
+        # ? debug
+        # self.compute_param_L2(param_list[0])
 
         # MSE loss = U MSE + param L2 loss
         self._compute_final_loss()

@@ -9,7 +9,7 @@ def define_config(exp_name="diffpfm"):
         #
         # Simulation Hyperparameters
         "dim": 3,
-        "res": [128, 128, 64],
+        "res": [192, 192, 48],
         "total_steps": 101,
         "reinit_every": 10,
         "use_extrapolation": False,
@@ -26,7 +26,7 @@ def define_config(exp_name="diffpfm"):
         #
         # Visualization Settings
         "use_visualization": True,
-        "visualize_every": 20,
+        "visualize_every": 10,
         "use_save_grid": True,
         "use_save_ckpt": True,
         "use_save_levelset": True,

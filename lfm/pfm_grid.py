@@ -54,8 +54,9 @@ class PfmGrid:
         # coarsest z for mgpcg
         # TODO: the shape should be the same as mgpcg coarsest_z
         l = int(math.log2(min(self.res))) - 3  # TODO: base level is 3
-        self.coarsest_z = ti.field(float, shape=(steps_shape[0], 10, *[r // 2**l for r in res]))
+        self.coarsest_z = ti.field(float, shape=(steps_shape[0], 20, *[r // 2**l for r in res]))
         self.coarsest_z_ckpt = ti.field(float, shape=(steps_shape[1], *self.coarsest_z.shape))
+        print("PfmGrid: coarsest_z shape:", self.coarsest_z.shape)
 
         # auxiliary fields
         self.grid_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=needs_grad)
@@ -66,13 +67,13 @@ class PfmGrid:
         )
 
         # smoke color
-        self.grid_c = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
-        self.grid_c_forward = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
-        self.grid_c_backward = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
-        self.grid_c_correction = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
-        self.grid_c_goal = ti.Vector.field(3, float, (1, *res))
-        self.grid_c_auxiliary = ti.Vector.field(3, float, shape=res)
+        # self.grid_c = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
+        # self.grid_c_forward = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
+        # self.grid_c_backward = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
+        # self.grid_c_correction = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
+        # self.grid_c_goal = ti.Vector.field(3, float, (1, *res))
+        # self.grid_c_auxiliary = ti.Vector.field(3, float, shape=res)
 
         # ckpt fields
         self.mac_uprime_ckpt = MacField(dim, res, steps_shape[1], float, float, needs_grad=needs_grad)
-        self.grid_c_ckpt = ti.Vector.field(3, float, (steps_shape[1], *res), needs_grad=needs_grad)
+        # self.grid_c_ckpt = ti.Vector.field(3, float, (steps_shape[1], *res), needs_grad=needs_grad)

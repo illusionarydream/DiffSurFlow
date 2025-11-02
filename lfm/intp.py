@@ -352,7 +352,6 @@ class GridInterpolator:
             for j in range(self.shape_min, self.shape_max):
                 for k in range(self.shape_min, self.shape_max):
                     ii, jj, kk = iu + i, iv + j, iw + k
-                    # ? debug
                     alpha_value = sample3D(alpha, ii, jj, kk) if 0 < ii < u_dim - 1 and 0 < jj < v_dim - 1 and 0 < kk < w_dim - 1 else 1.0
                     value = sample3D_with_time(vf, ii, jj, kk, time_step) * alpha_value
                     alpha_sum += alpha_value * w_x[i] * w_y[j] * w_z[k]
