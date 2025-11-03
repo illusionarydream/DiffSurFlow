@@ -543,7 +543,7 @@ class NeuralLevelSet3D:
         ]
 
         # Orientation parameters
-        self.object_num = 11
+        self.object_num = 4
         self.obj_centers = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_scales = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_offset = ti.field(dtype=self.real, shape=(2 * self.object_num), needs_grad=self.needs_grad)
@@ -1216,17 +1216,17 @@ class NeuralLevelSet3D:
         self.obj_centers.from_numpy(
             np.array(
                 [
-                    2.0, 2.0, 0.4, # c3
-                    0.61, 0.14, 0.19, # b8
-                    0.50, 0.45, 0.19,
-                    1.00, 2.10, 0.5,
-                    0.98, 2.40, 0.5,
-                    1.98, 2.75, 0.4,
-                    1.37, 1.30, 0.3,
-                    1.82, 1.50, 0.2,
-                    2.11, 1.65, 0.3,
-                    2.33, 1.68, 0.4,
-                    3.19, 1.56, 0.19,
+                    2.0, 2.0, 0.3, # c3
+                    # 0.61, 0.14, 0.09, # b8
+                    # 0.50, 0.45, 0.09,
+                    # 1.00, 2.10, 0.4,
+                    # 0.98, 2.40, 0.4,
+                    # 1.98, 2.85, 0.3,
+                    # 1.37, 1.30, 0.2,
+                    1.82, 1.55, 0.09,
+                    2.11, 1.65, 0.2,
+                    # 2.33, 1.68, 0.3,
+                    3.19, 1.56, 0.09,
                 ]
             ).astype(np.float32)
         )
@@ -1234,16 +1234,16 @@ class NeuralLevelSet3D:
             np.array(
                 [
                     4.0, 4.0, 4.0, # c2
-                    0.4, 0.4, 0.2, # b8
-                    0.4, 0.4, 0.2,
-                    0.4, 0.4, 0.2,
-                    0.4, 0.4, 0.2,
-                    0.4, 0.4, 0.2,
-                    0.4, 0.4, 0.2,
-                    0.4, 0.4, 0.2,
-                    0.4, 0.4, 0.2,
-                    0.4, 0.4, 0.2,
-                    0.4, 0.4, 0.2,
+                    # 0.6, 0.6, 0.2, # b8
+                    # 0.6, 0.6, 0.2,
+                    # 0.6, 0.6, 0.2,
+                    # 0.6, 0.6, 0.2,
+                    # 0.6, 0.6, 0.2,
+                    # 0.6, 0.6, 0.2,
+                    0.6, 0.6, 0.2,
+                    0.6, 0.6, 0.2,
+                    # 0.6, 0.6, 0.2,
+                    0.6, 0.6, 0.2,
                 ]
             ).astype(np.float32)
         )
@@ -1259,7 +1259,7 @@ class NeuralLevelSet3D:
         #     self.section_controllers[i].calculate_volume(self.section_controllers[i].volume)
         self.phi.fill(1e12)
         self.phi_constant.fill(1e12)
-        self.cell_index.fill(-1)
+        self.cell_index.fill(-1)  # empty cell
         # self.init_phi()
 
         # ? debug: city2
@@ -1306,7 +1306,7 @@ class NeuralLevelSet3D:
         self.load_levelset(self.phi0, self.path_list[0])
         self.init_phi(0, self.phi0)
         self.load_levelset(self.phi0, self.path_list[1])
-        for i in range(1, 11):
+        for i in range(1, 2):
             self.init_phi(i, self.phi0)
 
         # mac type init: phi -> mac_type
@@ -1368,7 +1368,7 @@ class NeuralLevelSet3D:
 
         # ? city4
         self.load_levelset(self.phi0, self.path_list[1])
-        for i in reversed(range(1, 11)):
+        for i in reversed(range(1, 2)):
             self.init_phi.grad(i, self.phi0)
 
     # * Gradient

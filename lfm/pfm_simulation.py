@@ -86,7 +86,7 @@ class Simulator:
         # * set initial level set controller
         # self.pfm_dyn.level_set.init_control_params()
         self.pfm_dyn.level_set.init_control_params(theta=self.diy1)  # diy is assigned as theta.
-        # self.pfm_dyn.level_set.load_ckpts("logs/difflfm_test3D_diff0/checkpoints/ckpt_75.npz")
+        self.pfm_dyn.level_set.load_ckpts("logs/difflfm_test3D_diff_error/checkpoints/ckpt_77.npz")
 
         # * set goal smoke color
 

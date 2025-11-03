@@ -571,5 +571,7 @@ def interp_cubic_bezier(P, t):
 # judge wthether the global field has NAN
 def has_nan(field: ti.template()):
     field_np = field.to_numpy()
-    nan_count = np.isnan(field_np).sum()
-    return nan_count
+    nan_indices = np.argwhere(np.isnan(field_np))
+    if nan_indices.size > 0:
+        return True, tuple(nan_indices[0])
+    return False, None

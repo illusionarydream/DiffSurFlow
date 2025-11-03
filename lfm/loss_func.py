@@ -19,7 +19,7 @@ class LossFunc:
 
         # some weights
         self.k_vort = 1e-3
-        self.k_vel = 1e-1
+        self.k_vel = 1e2
         self.k_param = 1.0
 
     def reset(self):
@@ -194,11 +194,15 @@ class LossFunc:
 
         # minimize maximum pressure
         for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
-            if cell_index[i, j, k] != 0:  # 0 is constant
+            if cell_index[i, j, k] > 0:  # 0 is constant
                 sx = ux_alpha[i, j, k] - ux_alpha[i + 1, j, k]
                 sy = uy_alpha[i, j, k] - uy_alpha[i, j + 1, k]
                 sz = uz_alpha[i, j, k] - uz_alpha[i, j, k + 1]
-                self.D_sum[loss_idx] += p[P_step, i, j, k] ** 2 * ti.sqrt(sz**2 + sy**2 + sx**2 + eps)
+                dS_square = sx**2 + sy**2 + sz**2
+
+                if dS_square > eps:
+                    self.D_sum[loss_idx] += p[P_step, i, j, k] ** 2 * ti.sqrt(dS_square + eps)
+                    self.P_sum[loss_idx] += ti.sqrt(dS_square + eps)
 
     @ti.kernel
     def compute_pressure_final3D(self, N: int):
@@ -206,7 +210,7 @@ class LossFunc:
             # self.U_sum[None] -= self.P_sum[idx] * self.k_vel / N # lift force
             # self.U_sum[None] += self.D_sum[idx] * self.k_vel / N  # drag force
             # self.U_sum[None] += (20.0 * self.D_sum[idx] - self.P_sum[idx]) * self.k_vel / N  # lift-to-drag ratio
-            self.U_sum[None] += self.D_sum[idx] * self.k_vel / N  # minimize pressure
+            self.U_sum[None] += self.D_sum[idx] / self.P_sum[idx] * self.k_vel / N  # minimize pressure
             print(idx, self.P_sum[idx], self.D_sum[idx])
 
     @ti.kernel
