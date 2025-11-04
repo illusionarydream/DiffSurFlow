@@ -9,7 +9,7 @@ def define_config(exp_name="diffpfm"):
         #
         # Simulation Hyperparameters
         "dim": 3,
-        "res": [192, 192, 48],
+        "res": [256, 256, 64],
         "total_steps": 101,
         "reinit_every": 10,
         "use_extrapolation": False,
@@ -41,7 +41,7 @@ def define_config(exp_name="diffpfm"):
         "intermediate_loss_start": 5,
         "intermediate_loss_every": 1,
         "use_visualize_loss": True,
-        "use_visualize_grad": True,
+        "use_visualize_grad": False,
         "backward_verbose": False,
         #
         # Directories

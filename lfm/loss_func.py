@@ -200,7 +200,7 @@ class LossFunc:
                 sz = uz_alpha[i, j, k] - uz_alpha[i, j, k + 1]
                 dS_square = sx**2 + sy**2 + sz**2
 
-                if dS_square > eps:
+                if dS_square > eps and ti.abs(p[P_step, i, j, k]) > eps:
                     self.D_sum[loss_idx] += p[P_step, i, j, k] ** 2 * ti.sqrt(dS_square + eps)
                     self.P_sum[loss_idx] += ti.sqrt(dS_square + eps)
 

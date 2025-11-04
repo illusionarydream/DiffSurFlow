@@ -543,7 +543,7 @@ class NeuralLevelSet3D:
         ]
 
         # Orientation parameters
-        self.object_num = 4
+        self.object_num = 5
         self.obj_centers = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_scales = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_offset = ti.field(dtype=self.real, shape=(2 * self.object_num), needs_grad=self.needs_grad)
@@ -1217,16 +1217,10 @@ class NeuralLevelSet3D:
             np.array(
                 [
                     2.0, 2.0, 0.3, # c3
-                    # 0.61, 0.14, 0.09, # b8
-                    # 0.50, 0.45, 0.09,
-                    # 1.00, 2.10, 0.4,
-                    # 0.98, 2.40, 0.4,
-                    # 1.98, 2.85, 0.3,
-                    # 1.37, 1.30, 0.2,
-                    1.82, 1.55, 0.09,
-                    2.11, 1.65, 0.2,
-                    # 2.33, 1.68, 0.3,
-                    3.19, 1.56, 0.09,
+                    1.64, 0.86, 0.09, # b8
+                    1.48, 2.40, 0.09,
+                    1.24, 2.79, 0.15,
+                    2.80, 2.10, 0.29,
                 ]
             ).astype(np.float32)
         )
@@ -1234,21 +1228,15 @@ class NeuralLevelSet3D:
             np.array(
                 [
                     4.0, 4.0, 4.0, # c2
-                    # 0.6, 0.6, 0.2, # b8
-                    # 0.6, 0.6, 0.2,
-                    # 0.6, 0.6, 0.2,
-                    # 0.6, 0.6, 0.2,
-                    # 0.6, 0.6, 0.2,
-                    # 0.6, 0.6, 0.2,
+                    0.6, 0.6, 0.2, # b8
                     0.6, 0.6, 0.2,
                     0.6, 0.6, 0.2,
-                    # 0.6, 0.6, 0.2,
                     0.6, 0.6, 0.2,
                 ]
             ).astype(np.float32)
         )
         # fmt: on
-        self.obj_thetas[0] = -1.57
+        self.obj_thetas[0] = -3.14
 
     # * Main function
     def init_levelset(self):
