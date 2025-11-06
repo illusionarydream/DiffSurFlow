@@ -9,7 +9,7 @@ def define_config(exp_name="diffpfm"):
         #
         # Simulation Hyperparameters
         "dim": 3,
-        "res": [256, 256, 64],
+        "res": [128, 128, 32],
         "total_steps": 101,
         "reinit_every": 10,
         "use_extrapolation": False,

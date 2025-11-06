@@ -194,20 +194,37 @@ class LossFunc:
 
         # minimize maximum pressure
         for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
-            if cell_index[i, j, k] > 0:  # 0 is constant
+            if cell_index[i, j, k] > 0 and k > 0:
                 sx = ux_alpha[i, j, k] - ux_alpha[i + 1, j, k]
                 sy = uy_alpha[i, j, k] - uy_alpha[i, j + 1, k]
                 sz = uz_alpha[i, j, k] - uz_alpha[i, j, k + 1]
                 dS_square = sx**2 + sy**2 + sz**2
 
-                if dS_square > eps and ti.abs(p[P_step, i, j, k]) > eps:
-                    self.D_sum[loss_idx] += p[P_step, i, j, k] ** 2 * ti.sqrt(dS_square + eps)
-                    self.P_sum[loss_idx] += ti.sqrt(dS_square + eps)
+                # ? debug
+                # if i == 54 and j == 27 and k == 1:
+                #     print(
+                #         "debug pressure:",
+                #         p[P_step, i, j, k],
+                #         ux_alpha[i, j, k],
+                #         ux_alpha[i + 1, j, k],
+                #         uy_alpha[i, j, k],
+                #         uy_alpha[i, j + 1, k],
+                #         uz_alpha[i, j, k],
+                #         uz_alpha[i, j, k + 1],
+                #     )
+                #     print("sx, sy, sz, dS_square:", sx, sy, sz)
+
+                if dS_square > 0.0 and ti.abs(p[P_step, i, j, k]) > 0.0:
+                    self.D_sum[loss_idx] += p[P_step, i, j, k] ** 2 * ti.sqrt(dS_square)
+                    self.P_sum[loss_idx] += ti.sqrt(dS_square)
+
+                    # ? debug
+                    # print(i, j, k, p[P_step, i, j, k], ti.sqrt(dS_square))
 
     @ti.kernel
     def compute_pressure_final3D(self, N: int):
         for idx in range(N):
-            # self.U_sum[None] -= self.P_sum[idx] * self.k_vel / N # lift force
+            # self.U_sum[None] -= self.P_sum[idx] * self.k_vel / N  # lift force
             # self.U_sum[None] += self.D_sum[idx] * self.k_vel / N  # drag force
             # self.U_sum[None] += (20.0 * self.D_sum[idx] - self.P_sum[idx]) * self.k_vel / N  # lift-to-drag ratio
             self.U_sum[None] += self.D_sum[idx] / self.P_sum[idx] * self.k_vel / N  # minimize pressure

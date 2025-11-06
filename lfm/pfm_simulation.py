@@ -534,6 +534,10 @@ class Simulator:
                 P_step=self.reinit_every // 2 + 1,
                 loss_idx=self.intermediate_loss_idx,
             )
+
+            # ? debug
+            # assert False, "Check the P_step for intermediate loss!"
+
             self.intermediate_loss_idx += 1
             self.intermediate_loss_list.append(episode_idx)
             if verbose:
@@ -593,9 +597,11 @@ class Simulator:
         #     *self.pfm_dyn.level_set.mac_types[0].data,
         #     self.pfm_dyn.level_set.cell_index,
         #     delta_t=self.fixed_dt,
-        #     P_step=0,
+        #     P_step=5,
         #     loss_idx=0,
         # )
+        # self.intermediate_loss_list.append(episode_idx)
+
         self.loss_func.compute_pressure_final3D(
             N=len(self.intermediate_loss_list),
         )
@@ -664,8 +670,8 @@ class Simulator:
         Grid search different initial state.
         """
         # param_list = np.linspace(8, 12, 100)
-        param_list = np.linspace(-3.14, 3.14, 20)
-        # param_list = [0.0]
+        param_list = np.linspace(2.88, 2.94, 20)
+        # param_list = [2.05955679, 2.06094183]  # 2.05955679 2.06094183
         print("Grid search parameters:", param_list)
 
         for param in param_list:

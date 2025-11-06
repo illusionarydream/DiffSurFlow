@@ -704,7 +704,7 @@ class NeuralLevelSet3D:
             #     min_sdf = ti.min(
             #         min_sdf,
             #         self.query_phi(ti.Vector([x, y, z]), id, self.phi0),
-            #     )
+            #     )self.phi[I]
 
             # min_sdf = ti.min(min_sdf, self.query_phi(ti.Vector([x, y, z]), 7, self.phi1))
             # min_sdf = ti.min(min_sdf, self.query_phi(ti.Vector([x, y, z]), 8, self.phi2))
@@ -712,19 +712,15 @@ class NeuralLevelSet3D:
 
             # ? debug: no overlap
             min_sdf = self.query_phi(ti.Vector([x, y, z]), id, phi0)
-            if min_sdf < 0.1:
+            if min_sdf < 2 * self.dx:
                 self.phi[I] = ti.min(self.phi_constant[I], min_sdf)
 
-                # mark the cell index
-                cell_idx = ti.Vector(
-                    [
-                        I[0] // self.super_sample_rate,
-                        I[1] // self.super_sample_rate,
-                        I[2] // self.super_sample_rate,
-                    ]
-                )
-                if cell_idx[0] < self.res[0] and cell_idx[1] < self.res[1] and cell_idx[2] < self.res[2]:
-                    self.cell_index[cell_idx] = id
+        for I in ti.grouped(self.cell_index):
+            D = self.super_sample_rate
+            for i, j, k in ti.ndrange(D + 1, D + 1, D + 1):
+                idx = I * D + ti.Vector([i, j, k])
+                if self.phi[idx] < ti.min(0.0, self.phi_constant[idx]):
+                    self.cell_index[I] = id
 
         # for I in ti.grouped(self.grad_phi):
         #     tmp_grad = ti.Vector(
@@ -1434,7 +1430,6 @@ class NeuralLevelSet3D:
             self.dx,
             {
                 "cell_type0": self.cell_type[0],
-                "cell_index": self.cell_index,
             },
             base_dir + "/cell_" + str(idx),
         )
