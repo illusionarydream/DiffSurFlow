@@ -194,7 +194,7 @@ class LossFunc:
 
         # minimize maximum pressure
         for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
-            if cell_index[i, j, k] > 0 and k > 0:
+            if cell_index[i, j, k] >= 0 and k > 0:
                 sx = ux_alpha[i, j, k] - ux_alpha[i + 1, j, k]
                 sy = uy_alpha[i, j, k] - uy_alpha[i, j + 1, k]
                 sz = uz_alpha[i, j, k] - uz_alpha[i, j, k + 1]

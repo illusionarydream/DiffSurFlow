@@ -86,7 +86,7 @@ class Simulator:
         # * set initial level set controller
         # self.pfm_dyn.level_set.init_control_params()
         self.pfm_dyn.level_set.init_control_params(theta=self.diy1)  # diy is assigned as theta.
-        # self.pfm_dyn.level_set.load_ckpts("logs/difflfm_test3D_diff_error/checkpoints/ckpt_77.npz")
+        # self.pfm_dyn.level_set.load_ckpts("logs/difflfm_test3D_diff0/checkpoints/ckpt_2.npz")
 
         # * set goal smoke color
 
@@ -561,6 +561,10 @@ class Simulator:
                 P_step=self.reinit_every // 2 + 1,
                 loss_idx=self.intermediate_loss_list.index(episode_idx),
             )
+
+            # ? debug
+            # assert False, "Check the P_step for intermediate loss gradient!"
+
             if verbose:
                 print(f"[Backprop] Compute intermediate loss grad at episode {episode_idx}.\n")
 
@@ -670,7 +674,7 @@ class Simulator:
         Grid search different initial state.
         """
         # param_list = np.linspace(8, 12, 100)
-        param_list = np.linspace(2.88, 2.94, 20)
+        param_list = np.linspace(0.9944, 0.9945, 10)
         # param_list = [2.05955679, 2.06094183]  # 2.05955679 2.06094183
         print("Grid search parameters:", param_list)
 

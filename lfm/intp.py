@@ -348,6 +348,9 @@ class GridInterpolator:
         threshold = 1.0
 
         # loop over 16 indices
+        # for i in ti.static(range(self.shape_min, self.shape_max)):
+        #     for j in ti.static(range(self.shape_min, self.shape_max)):
+        #         for k in ti.static(range(self.shape_min, self.shape_max)):
         for i in range(self.shape_min, self.shape_max):
             for j in range(self.shape_min, self.shape_max):
                 for k in range(self.shape_min, self.shape_max):
@@ -363,10 +366,9 @@ class GridInterpolator:
                     partial_x += inv_dx * value * dw_x[i] * w_y[j] * w_z[k]
                     partial_y += inv_dx * value * w_x[i] * dw_y[j] * w_z[k]
                     partial_z += inv_dx * value * w_x[i] * w_y[j] * dw_z[k]
-
                     interped += value * w_x[i] * w_y[j] * w_z[k]
 
-        interped /= ti.max(alpha_sum, threshold)
+        # interped /= ti.max(alpha_sum, threshold)
 
         # for i in range(self.shape_min, self.shape_max):
         #     for j in range(self.shape_min, self.shape_max):

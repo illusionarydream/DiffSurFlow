@@ -520,7 +520,7 @@ class NeuralLevelSet3D:
         self.needs_grad = needs_grad
 
         # super sample phi
-        self.super_sample_rate = 2  # NOTE: At least 1
+        self.super_sample_rate = 2 # NOTE: At least 1
 
         # Multi-layer Grid support
         self.n_mg_levels = int(math.log2(min(res))) - base_level + 1
@@ -543,7 +543,7 @@ class NeuralLevelSet3D:
         ]
 
         # Orientation parameters
-        self.object_num = 5
+        self.object_num = 4
         self.obj_centers = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_scales = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_offset = ti.field(dtype=self.real, shape=(2 * self.object_num), needs_grad=self.needs_grad)
@@ -653,16 +653,22 @@ class NeuralLevelSet3D:
 
         # map back to phi0 grid index
         shape0 = phi0.shape
-        # ! x0_2_c index is changed to [z, x, y] to match the input format of phi0
-        J = ti.Vector([x0_2_c[1] + 0.5, x0_2_c[2] + 0.5, x0_2_c[0] + 0.5]) * (shape0[2] - 1)
+        J = ti.Vector([x0_2_c[0] + 0.5, x0_2_c[1] + 0.5, x0_2_c[2] + 0.5]) * (shape0[2] - 1)
 
         # interpolation (trilinear)
         if 0 <= J[0] < shape0[0] and 0 <= J[1] < shape0[1] and 0 <= J[2] < shape0[2]:
+            max_scale = ti.max(
+                self.obj_scales[3 * id],
+                ti.max(
+                    self.obj_scales[3 * id + 1],
+                    self.obj_scales[3 * id + 2],
+                ),
+            )
             min_sdf = ti.min(
                 min_sdf,
-                level_set_utils.sample_bspline_quintic(phi0, J),
-                # level_set_utils.sample_bspline(phi0, J),
-                # level_set_utils.sample_trilinear(phi0, J),
+                level_set_utils.sample_bspline_quintic(phi0, J) * max_scale,  # scale the sdf
+                # level_set_utils.sample_bspline(phi0, J) / max_scale,
+                # level_set_utils.sample_trilinear(phi0, J) / max_scale,
             )
 
         return min_sdf
@@ -712,7 +718,7 @@ class NeuralLevelSet3D:
 
             # ? debug: no overlap
             min_sdf = self.query_phi(ti.Vector([x, y, z]), id, phi0)
-            if min_sdf < 2 * self.dx:
+            if min_sdf < 5 * self.dx:
                 self.phi[I] = ti.min(self.phi_constant[I], min_sdf)
 
         for I in ti.grouped(self.cell_index):
@@ -721,23 +727,6 @@ class NeuralLevelSet3D:
                 idx = I * D + ti.Vector([i, j, k])
                 if self.phi[idx] < ti.min(0.0, self.phi_constant[idx]):
                     self.cell_index[I] = id
-
-        # for I in ti.grouped(self.grad_phi):
-        #     tmp_grad = ti.Vector(
-        #         [
-        #             taichi_utils.sample3D(self.phi, I[0] + 1, I[1], I[2]) - taichi_utils.sample3D(self.phi, I[0] - 1, I[1], I[2]),
-        #             taichi_utils.sample3D(self.phi, I[0], I[1] + 1, I[2]) - taichi_utils.sample3D(self.phi, I[0], I[1] - 1, I[2]),
-        #             taichi_utils.sample3D(self.phi, I[0], I[1], I[2] + 1) - taichi_utils.sample3D(self.phi, I[0], I[1], I[2] - 1),
-        #         ]
-        #     )
-        #     norm_val = tmp_grad.norm() + 1e-8
-        #     self.grad_phi[I] = tmp_grad / norm_val
-
-        # for d in ti.static(range(self.dim)):
-        #     for I in ti.grouped(self.mac_grad_phi.data[d]):
-        #         # no need to normalize again
-        #         tmp_grad = (self.grad_phi[I] + self.grad_phi[I + ti.Vector.unit(self.dim, d)]) * 0.5
-        #         self.mac_grad_phi.data[d][I] = tmp_grad
 
     @ti.kernel
     def init_mac_type(self):
@@ -1203,36 +1192,33 @@ class NeuralLevelSet3D:
         # # fmt: on
         # self.obj_thetas[0] = 1.57  # constant2
 
-        # ? debug: city4
+        # ? debug: city5
         self.path_list = [
-            "dataset/constant3.npy",
+            "dataset/constant5.npy",
             "dataset/building8.npy",
         ]
         # fmt: off
         self.obj_centers.from_numpy(
             np.array(
                 [
-                    2.0, 2.0, 0.3, # c3
-                    1.64, 0.86, 0.09, # b8
-                    1.48, 2.40, 0.09,
-                    1.24, 2.79, 0.15,
-                    2.80, 2.10, 0.29,
+                    0.42, 1.8, 0.09, # b8
+                    0.32, 1.5, 0.09,
+                    0.4, 0.8, 0.09,
+                    0.7, 0.5, 0.09,
                 ]
             ).astype(np.float32)
         )
         self.obj_scales.from_numpy(
             np.array(
                 [
-                    4.0, 4.0, 4.0, # c2
-                    0.6, 0.6, 0.2, # b8
-                    0.6, 0.6, 0.2,
-                    0.6, 0.6, 0.2,
-                    0.6, 0.6, 0.2,
+                    0.4, 0.4, 0.2, # b8
+                    0.4, 0.4, 0.2,
+                    0.4, 0.4, 0.2,
+                    0.4, 0.4, 0.2,
                 ]
             ).astype(np.float32)
         )
         # fmt: on
-        self.obj_thetas[0] = -3.14
 
     # * Main function
     def init_levelset(self):
@@ -1282,15 +1268,14 @@ class NeuralLevelSet3D:
         # for i in range(1, 7):
         #     self.init_phi(i, self.phi0)
 
-        # ? debug: city4
+        # ? debug: city5
         # constant background
-        self.load_levelset(self.phi0, self.path_list[0])
-        self.init_phi_constant(0, self.phi0)
+        self.load_levelset(self.phi_constant, self.path_list[0])
+        taichi_utils.copy_to(self.phi_constant, self.phi)
+
         # building overlay
-        self.load_levelset(self.phi0, self.path_list[0])
-        self.init_phi(0, self.phi0)
         self.load_levelset(self.phi0, self.path_list[1])
-        for i in range(1, 2):
+        for i in range(0, 4):
             self.init_phi(i, self.phi0)
 
         # mac type init: phi -> mac_type
@@ -1350,9 +1335,9 @@ class NeuralLevelSet3D:
         # for i in reversed(range(1, 7)):
         #     self.init_phi.grad(i, self.phi0)
 
-        # ? city4
+        # ? city5
         self.load_levelset(self.phi0, self.path_list[1])
-        for i in reversed(range(1, 2)):
+        for i in reversed(range(0, 4)):
             self.init_phi.grad(i, self.phi0)
 
     # * Gradient
