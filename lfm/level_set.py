@@ -520,7 +520,7 @@ class NeuralLevelSet3D:
         self.needs_grad = needs_grad
 
         # super sample phi
-        self.super_sample_rate = 2 # NOTE: At least 1
+        self.super_sample_rate = 1  # NOTE: At least 1
 
         # Multi-layer Grid support
         self.n_mg_levels = int(math.log2(min(res))) - base_level + 1
@@ -543,7 +543,7 @@ class NeuralLevelSet3D:
         ]
 
         # Orientation parameters
-        self.object_num = 4
+        self.object_num = 33
         self.obj_centers = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_scales = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_offset = ti.field(dtype=self.real, shape=(2 * self.object_num), needs_grad=self.needs_grad)
@@ -560,6 +560,8 @@ class NeuralLevelSet3D:
         self.mac_usolid = MacField(self.dim, self.res, None, self.real, self.real, needs_grad=self.needs_grad)
         # (res_x, res_y, res_z)
         self.cell_index = ti.field(dtype=ti.i32, shape=self.res)
+        # (res_x, res_y, res_z)
+        self.cell_normal = ti.Vector.field(self.dim, dtype=self.real, shape=self.res, needs_grad=self.needs_grad)
 
         # multi-layer grid support
         self.cell_type = []
@@ -716,9 +718,9 @@ class NeuralLevelSet3D:
             # min_sdf = ti.min(min_sdf, self.query_phi(ti.Vector([x, y, z]), 8, self.phi2))
             # min_sdf = ti.min(min_sdf, self.query_phi(ti.Vector([x, y, z]), 9, self.phi3))
 
-            # ? debug: no overlap
+            # ! WARNING: no overlap
             min_sdf = self.query_phi(ti.Vector([x, y, z]), id, phi0)
-            if min_sdf < 5 * self.dx:
+            if min_sdf < 3 * self.dx:
                 self.phi[I] = ti.min(self.phi_constant[I], min_sdf)
 
         for I in ti.grouped(self.cell_index):
@@ -727,6 +729,27 @@ class NeuralLevelSet3D:
                 idx = I * D + ti.Vector([i, j, k])
                 if self.phi[idx] < ti.min(0.0, self.phi_constant[idx]):
                     self.cell_index[I] = id
+
+    @ti.kernel
+    def init_cell_normal(self):
+        for I in ti.grouped(self.cell_normal):
+            D = self.super_sample_rate
+            normal = ti.Vector([0.0, 0.0, 0.0])
+            for i, j, k in ti.ndrange(D, D, D):
+                idx = I * D + ti.Vector([i, j, k])
+                phi000, phi001 = self.phi[idx], self.phi[idx + ti.Vector([0, 0, 1])]
+                phi010, phi011 = self.phi[idx + ti.Vector([0, 1, 0])], self.phi[idx + ti.Vector([0, 1, 1])]
+                phi100, phi101 = self.phi[idx + ti.Vector([1, 0, 0])], self.phi[idx + ti.Vector([1, 0, 1])]
+                phi110, phi111 = self.phi[idx + ti.Vector([1, 1, 0])], self.phi[idx + ti.Vector([1, 1, 1])]
+                # get grad phi
+                dphi_dx = 0.25 * ((phi100 - phi000) + (phi101 - phi001) + (phi110 - phi010) + (phi111 - phi011))
+                dphi_dy = 0.25 * ((phi010 - phi000) + (phi011 - phi001) + (phi110 - phi100) + (phi111 - phi101))
+                dphi_dz = 0.25 * ((phi001 - phi000) + (phi011 - phi010) + (phi101 - phi100) + (phi111 - phi110))
+                grad = ti.Vector([dphi_dx, dphi_dy, dphi_dz])
+
+                normal += grad / (grad.norm() + 1e-9)
+
+            self.cell_normal[I] = normal / (normal.norm() + 1e-9)
 
     @ti.kernel
     def init_mac_type(self):
@@ -1008,7 +1031,7 @@ class NeuralLevelSet3D:
     ############################
     ############################
 
-    def init_control_params(self, theta):
+    def init_control_params(self, params_list):
 
         # sphere parameters
         self.radius.from_numpy(np.array([self.dx * 10]).astype(np.float32))
@@ -1024,7 +1047,16 @@ class NeuralLevelSet3D:
 
         # orientation parameters
         self.obj_offset.fill(0.0)
-        self.obj_thetas.fill(theta)
+
+        # * constant theta for all objects
+        self.obj_thetas.fill(params_list[0])
+        # * random theta for all objects
+        # random_seed = int(params_list[0])
+        # np.random.seed(random_seed)
+        # for i in range(self.object_num):
+        #     self.obj_thetas[i] = np.random.uniform(-np.pi, np.pi)
+        # * load params
+        # self.obj_thetas.from_numpy(params_list[0])
 
         # ? debug: city2
         # self.path_list = [
@@ -1056,7 +1088,7 @@ class NeuralLevelSet3D:
         #             0.8, 0.8, 0.19,
         #             1.2, 0.8, 0.19,
         #             1.6, 0.8, 0.19,
-        #             1.5, 1.5, 0.14, # b6
+        #             1.5, 1.5, 0.29, # b6
         #             0.3, 1.7, 0.34, # b2
         #             0.7, 1.3, 0.39, # b3
         #             # * 10
@@ -1069,7 +1101,7 @@ class NeuralLevelSet3D:
         #             3.2, 0.8, 0.19,
         #             3.5, 1.2, 0.19,
         #             3.2, 1.6, 0.19,
-        #             2.4, 1.5, 0.24, # b7
+        #             2.4, 1.5, 0.34, # b7
         #             # * 01
         #             0.4, 2.4, 0.19, # b13
         #             0.8, 2.4, 0.19,
@@ -1095,7 +1127,7 @@ class NeuralLevelSet3D:
         #             3.4, 3.2, 0.19,
         #             3.7, 2.8, 0.19,
         #             3.4, 2.4, 0.19,
-        #             2.8, 2.6, 0.14, # b4
+        #             2.8, 2.6, 0.39, # b4
         #             2.2, 2.2, 0.39, # b1
         #         ]
         #     ).astype(np.float32)
@@ -1193,28 +1225,125 @@ class NeuralLevelSet3D:
         # self.obj_thetas[0] = 1.57  # constant2
 
         # ? debug: city5
+        # self.path_list = [
+        #     "dataset/constant5.npy",
+        #     "dataset/building8.npy",
+        # ]
+        # # fmt: off
+        # self.obj_centers.from_numpy(
+        #     np.array(
+        #         [
+        #             0.42, 1.8, 0.09, # b8
+        #             0.32, 1.5, 0.09,
+        #             0.4, 0.8, 0.09,
+        #             0.7, 0.5, 0.09,
+        #         ]
+        #     ).astype(np.float32)
+        # )
+        # self.obj_scales.from_numpy(
+        #     np.array(
+        #         [
+        #             0.4, 0.4, 0.2, # b8
+        #             0.4, 0.4, 0.2,
+        #             0.4, 0.4, 0.2,
+        #             0.4, 0.4, 0.2,
+        #         ]
+        #     ).astype(np.float32)
+        # )
+        # fmt: on
+
+        # ? debug: city7
         self.path_list = [
-            "dataset/constant5.npy",
+            "dataset/building1.npy",
+            "dataset/building2.npy",
+            "dataset/building3.npy",
+            "dataset/building4.npy",
+            "dataset/building5.npy",
+            "dataset/building6.npy",
+            "dataset/building7.npy",
             "dataset/building8.npy",
+            "dataset/building9.npy",
+            "dataset/building11.npy",
+            "dataset/building13.npy",
+            "dataset/building14.npy",
+            "dataset/building15.npy",
         ]
         # fmt: off
         self.obj_centers.from_numpy(
             np.array(
                 [
-                    0.42, 1.8, 0.09, # b8
-                    0.32, 1.5, 0.09,
-                    0.4, 0.8, 0.09,
-                    0.7, 0.5, 0.09,
+                    1.60, 2.50, 0.49, # b1
+                    1.05, 2.85, 0.44, # b2
+                    1.46, 3.50, 0.49, # b3
+                    2.60, 2.50, 0.39, # b4
+                    2.60, 3.40, 0.49, # b5
+                    2.55, 1.55, 0.34, # b6
+                    3.50, 2.50, 0.39, # b7
+                    3.40, 3.50, 0.29, # b8
+                    3.65, 3.65, 0.44,
+                    3.70, 3.30, 0.39, 
+                    0.60, 3.50, 0.49, # b9
+                    2.30, 0.50, 0.19, # b11
+                    2.80, 0.80, 0.19, 
+                    3.25, 1.00, 0.19, 
+                    2.30, 1.00, 0.19, 
+                    3.25, 0.50, 0.19, 
+                    3.25, 1.50, 0.19, 
+                    3.70, 1.20, 0.19, 
+                    3.70, 0.70, 0.19, 
+                    3.70, 1.70, 0.19, 
+                    0.50, 0.50, 0.19, # b13
+                    0.90, 0.70, 0.19, 
+                    1.30, 0.50, 0.19,
+                    1.70, 0.70, 0.19,
+                    1.70, 1.30, 0.19, 
+                    1.30, 1.10, 0.19, 
+                    0.90, 1.30, 0.19, 
+                    0.50, 1.10, 0.19, 
+                    1.30, 1.70, 0.19,
+                    0.50, 1.70, 0.19,
+                    0.50, 1.10, 0.19, 
+                    0.65, 2.40, 0.19, # b14
+                    0.60, 2.80, 0.19, # b15
                 ]
             ).astype(np.float32)
         )
         self.obj_scales.from_numpy(
             np.array(
                 [
-                    0.4, 0.4, 0.2, # b8
-                    0.4, 0.4, 0.2,
-                    0.4, 0.4, 0.2,
-                    0.4, 0.4, 0.2,
+                    1.00, 1.00, 1.00,
+                    0.90, 0.90, 0.90,
+                    1.40, 1.40, 1.00,
+                    0.80, 0.80, 0.80,
+                    1.00, 1.00, 1.00,
+                    0.70, 0.70, 0.70,
+                    0.80, 0.80, 0.80,
+                    0.60, 0.60, 0.60,
+                    0.90, 0.90, 0.90,
+                    0.80, 0.80, 0.80,
+                    1.00, 1.00, 1.00,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.40, 0.40, 0.40,
+                    0.80, 0.80, 0.80,
+                    1.20, 1.20, 1.00,
                 ]
             ).astype(np.float32)
         )
@@ -1269,14 +1398,53 @@ class NeuralLevelSet3D:
         #     self.init_phi(i, self.phi0)
 
         # ? debug: city5
+        # # constant background
+        # self.load_levelset(self.phi_constant, self.path_list[0])
+        # taichi_utils.copy_to(self.phi_constant, self.phi)
+
+        # # building overlay
+        # self.load_levelset(self.phi0, self.path_list[1])
+        # for i in range(0, 4):
+        #     self.init_phi(i, self.phi0)
+
+        # ? debug: city7
         # constant background
-        self.load_levelset(self.phi_constant, self.path_list[0])
+        self.load_levelset(self.phi_constant, "dataset/city7.npy")
         taichi_utils.copy_to(self.phi_constant, self.phi)
 
         # building overlay
+        self.load_levelset(self.phi0, self.path_list[0])
+        self.init_phi(0, self.phi0)
         self.load_levelset(self.phi0, self.path_list[1])
-        for i in range(0, 4):
-            self.init_phi(i, self.phi0)
+        self.init_phi(1, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[2])
+        self.init_phi(2, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[3])
+        self.init_phi(3, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[4])
+        self.init_phi(4, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[5])
+        self.init_phi(5, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[6])
+        self.init_phi(6, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[7])
+        for i in range(3):
+            self.init_phi(7 + i, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[8])
+        self.init_phi(10, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[9])
+        for i in range(9):
+            self.init_phi(11 + i, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[10])
+        for i in range(11):
+            self.init_phi(20 + i, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[11])
+        self.init_phi(31, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[12])
+        self.init_phi(32, self.phi0)
+
+        # cell normal inti: phi -> cell_normal
+        self.init_cell_normal()
 
         # mac type init: phi -> mac_type
         self.init_mac_type()
@@ -1293,6 +1461,9 @@ class NeuralLevelSet3D:
     def init_levelset_grad(self):
         # mac_alpha.grad -> phi.grad
         self.init_mac_alpha.grad()
+
+        # cell normal.grad -> phi.grad
+        self.init_cell_normal.grad()
 
         # phi.grad -> controller.grad
         # self.init_phi.grad()
@@ -1336,9 +1507,40 @@ class NeuralLevelSet3D:
         #     self.init_phi.grad(i, self.phi0)
 
         # ? city5
+        # self.load_levelset(self.phi0, self.path_list[1])
+        # for i in reversed(range(0, 4)):
+        #     self.init_phi.grad(i, self.phi0)
+
+        # ? city7
+        self.load_levelset(self.phi0, self.path_list[12])
+        self.init_phi.grad(32, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[11])
+        self.init_phi.grad(31, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[10])
+        for i in reversed(range(11)):
+            self.init_phi.grad(20 + i, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[9])
+        for i in reversed(range(9)):
+            self.init_phi.grad(11 + i, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[8])
+        self.init_phi.grad(10, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[7])
+        for i in reversed(range(3)):
+            self.init_phi.grad(7 + i, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[6])
+        self.init_phi.grad(6, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[5])
+        self.init_phi.grad(5, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[4])
+        self.init_phi.grad(4, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[3])
+        self.init_phi.grad(3, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[2])
+        self.init_phi.grad(2, self.phi0)
         self.load_levelset(self.phi0, self.path_list[1])
-        for i in reversed(range(0, 4)):
-            self.init_phi.grad(i, self.phi0)
+        self.init_phi.grad(1, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[0])
+        self.init_phi.grad(0, self.phi0)
 
     # * Gradient
     def clear_grad(self):
@@ -1346,6 +1548,7 @@ class NeuralLevelSet3D:
             self.mac_alpha[0].data[d].grad.fill(0)
             self.mac_usolid.data[d].grad.fill(0)
         self.phi.grad.fill(0)
+        self.cell_normal.grad.fill(0)
 
         # Sphere parameters
         self.radius.grad.fill(0)
@@ -1410,29 +1613,31 @@ class NeuralLevelSet3D:
         )
 
         # write cell_type
-        write_grid_vtk(
-            self.res,
-            self.dx,
-            {
-                "cell_type0": self.cell_type[0],
-            },
-            base_dir + "/cell_" + str(idx),
-        )
+        # write_grid_vtk(
+        #     self.res,
+        #     self.dx,
+        #     {
+        #         "cell_type0": self.cell_type[0],
+        #         "cell_noraml": self.cell_normal,
+        #         "cell_index": self.cell_index,
+        #     },
+        #     base_dir + "/cell_" + str(idx),
+        # )
 
         # write mac_type, mac_alpha, mac_usolid
-        write_mac_grid_vtk(
-            self.res,
-            self.dx,
-            [
-                {
-                    "mac_alpha": self.mac_alpha[0].data[d],
-                    "mac_type": self.mac_types[0].data[d],
-                    "mac_usolid": self.mac_usolid.data[d],
-                }
-                for d in range(3)
-            ],
-            [base_dir + f"/_mac{d}_" + str(idx) for d in range(3)],
-        )
+        # write_mac_grid_vtk(
+        #     self.res,
+        #     self.dx,
+        #     [
+        #         {
+        #             "mac_alpha": self.mac_alpha[0].data[d],
+        #             "mac_type": self.mac_types[0].data[d],
+        #             "mac_usolid": self.mac_usolid.data[d],
+        #         }
+        #         for d in range(3)
+        #     ],
+        #     [base_dir + f"/_mac{d}_" + str(idx) for d in range(3)],
+        # )
 
 
 @ti.data_oriented

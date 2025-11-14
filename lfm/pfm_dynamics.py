@@ -117,7 +117,18 @@ class PfmDynamics:
         self.accumulated_dt = 0.0
 
         # time list
-        self.time_list = {"Grid RK4": [], "Particle RK4": [], "Pressure Project": [], "P2G": [], "G2P": []}
+        self.time_list = {
+            "Advection": [],
+            "Pressure": [],
+            "Flowmap": [],
+            "BFECC": [],
+            "Smoke": [],
+            "Advection Adjoint": [],
+            "Pressure Adjoint": [],
+            "Flowmap Adjoint": [],
+            "BFECC Adjoint": [],
+            "Smoke Adjoint": [],
+        }
 
     # Reset the grid field
     def reset_grid(self):
@@ -2256,6 +2267,7 @@ class PfmDynamics:
         """
         # 2~n-1 steps, apply Leapfrog RK4 advection
         # mac_uprime tU -> mac_u tU+1, apply Leapfrog RK4 advection
+        start_time = time.time()
         for d in range(self.dim):
             self.RK4_advect(
                 self.pfm_grid.mac_u.data[d],
@@ -2267,8 +2279,12 @@ class PfmDynamics:
                 tU_mid=tU,
                 tU_out=tU + 1,
             )
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Advection"].append(end_time - start_time)
 
         # Poisson solve to get mac_uprime tU+1
+        start_time = time.time()
         for d in range(self.dim):
             self.copy_with_time(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], tU + 1, tU + 1)
         self.solver.Poisson(
@@ -2279,6 +2295,9 @@ class PfmDynamics:
             use_fast_recover=use_fast_recover,
         )
         self.extrap_velocity(self.pfm_grid.mac_uprime, tU + 1)
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Pressure"].append(end_time - start_time)
 
     # * MAIN FUNCTION: March Flowmap
     def march_flowmap(self, dt: float, N: int):
@@ -2286,6 +2305,7 @@ class PfmDynamics:
         March mac_phi, mac_F.
         March mac_psi, mac_T.
         """
+        start_time = time.time()
         for i in range(0, N, 1):
             # mac_phi, mac_F i -> mac_phi, mac_F i+1
             for d in range(self.dim):
@@ -2312,12 +2332,17 @@ class PfmDynamics:
                     tU_mid=i + 1,  # mac_uprime(tU+1)
                 )
 
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Flowmap"].append(end_time - start_time)
+
     # * MAIN FUNCTION: BFECC error correction
     def BFECC(self, dt: float, N: int, use_fast_recover: bool = False):
         """
         BFECC error correction to get mac_u N+1
         Poisson solve to get mac_uprime N+1
         """
+        start_time = time.time()
         # BFECC to get mac_u N+
         self.BFECC_forward(
             *self.pfm_grid.mac_u.data,
@@ -2333,8 +2358,12 @@ class PfmDynamics:
             *self.pfm_grid.mac_u.data,
             N + 1,
         )
+        ti.sync()
+        end_time = time.time()
+        self.time_list["BFECC"].append(end_time - start_time)
 
         # Poisson solve to get mac_uprime N+1
+        start_time = time.time()
         for d in range(self.dim):
             self.copy_with_time(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], N + 1, N + 1)
         self.solver.Poisson(
@@ -2345,6 +2374,9 @@ class PfmDynamics:
             use_fast_recover=use_fast_recover,
         )
         self.extrap_velocity(self.pfm_grid.mac_uprime, N + 1)
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Pressure"].append(end_time - start_time)
 
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint(self, tU: int, tC: int):
@@ -2387,7 +2419,7 @@ class PfmDynamics:
     # * MAIN FUNCTION: Advection
     def advection_grad(self, dt: float, tU: int):
         # Poisson solve to get mac_u.grad t+0.5(t+1)
-        # start_time = time.time()
+        start_time = time.time()
         self.extrap_velocity_adjoint(self.pfm_grid.mac_uprime, tU + 1)  # NOTE: ignore
         self.solver.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
@@ -2396,10 +2428,11 @@ class PfmDynamics:
             t=tU + 1,
             use_update_alpha=True,  # TODO: whether update alpha?
         )
-        # end_time = time.time()
-        # self.time_list["Pressure Project"].append(end_time - start_time)
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Pressure Adjoint"].append(end_time - start_time)
 
-        # start_time = time.time()
+        start_time = time.time()
         for d in range(self.dim):
             self.RK4_advect_adjoint(
                 self.pfm_grid.mac_u.data[d],
@@ -2411,11 +2444,13 @@ class PfmDynamics:
                 tU_mid=tU,
                 tU_out=tU + 1,
             )
-        # end_time = time.time()
-        # self.time_list["Grid RK4"].append(end_time - start_time)
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Advection Adjoint"].append(end_time - start_time)
 
     # * MAIN FUNCTION: March Flowmap
     def march_flowmap_grad(self, dt: float, N: int):
+        start_time = time.time()
         for i in range(N - 1, -1, -1):
             # mac_phi, mac_F i+1 -> mac_phi, mac_F i
             for d in range(self.dim):
@@ -2442,9 +2477,14 @@ class PfmDynamics:
                     tU_mid=i + 1,  # mac_uprime(tU+1)
                 )
 
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Flowmap Adjoint"].append(end_time - start_time)
+
     # * MAIN FUNCTION: BFECC error correction
     def BFECC_grad(self, dt: float, N: int):
         # mac_uprime.grad N+1 -> mac_u.grad N+1
+        start_time = time.time()
         self.extrap_velocity_adjoint(self.pfm_grid.mac_uprime, N + 1)  # NOTE: ignore
         self.solver.Poisson_adjoint(
             self.pfm_grid.mac_uprime,
@@ -2453,8 +2493,12 @@ class PfmDynamics:
             t=N + 1,
             use_update_alpha=False,  # NOTE: the gradient does not need to update alpha
         )
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Pressure Adjoint"].append(end_time - start_time)
 
         # BFECC backtrace
+        start_time = time.time()
         self.BFECC_adjoint(
             *self.pfm_grid.mac_u.data,
             *self.pfm_grid.mac_uprime.data,
@@ -2465,12 +2509,16 @@ class PfmDynamics:
             *self.pfm_grid.mac_T.data,
             N,
         )
+        ti.sync()
+        end_time = time.time()
+        self.time_list["BFECC Adjoint"].append(end_time - start_time)
 
     # ! SPECIAL FUNCTIONS
     def Overload_grad(self, dt: float, N: int):
         truncated_num = N // 2 + 1
         # truncated_num = N
 
+        start_time = time.time()
         # * mac_phi, mac_F advect gradient
         # (tU_in, tU_out, tU_mid, dt)
         idx_list_phiF = [(0, N, truncated_num, -N)]
@@ -2503,6 +2551,10 @@ class PfmDynamics:
                     tU_mid=idx[2],
                 )
 
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Flowmap Adjoint"].append(end_time - start_time)
+
         # * Poisson solve gradient and mac_u advect gradient
         # (tU_in, tU_out, dt, use_Poisson, use_Leapfrog, tU_mid)
         # NOTE: the first two steps need Poisson solve, and the last step needs Poisson solve.
@@ -2520,6 +2572,7 @@ class PfmDynamics:
         ]
         for idx in idx_list_mac_u:
             # Poisson solve gradient/ Copy mac_uprime
+            start_time = time.time()
             if idx[3]:
                 self.extrap_velocity_adjoint(self.pfm_grid.mac_uprime, idx[1])  # NOTE: ignore
                 self.solver.Poisson_adjoint(
@@ -2532,8 +2585,12 @@ class PfmDynamics:
             else:
                 for d in range(self.dim):
                     self.copy_with_time.grad(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], idx[1], idx[1])
+            ti.sync()
+            end_time = time.time()
+            self.time_list["Pressure Adjoint"].append(end_time - start_time)
 
             # Leapfrog RK4 advection gradient
+            start_time = time.time()
             for d in range(self.dim):
                 self.RK4_advect_adjoint(
                     self.pfm_grid.mac_u.data[d],
@@ -2545,6 +2602,10 @@ class PfmDynamics:
                     tU_mid=idx[5] if idx[4] else idx[0],
                     tU_out=idx[1],
                 )
+
+            ti.sync()
+            end_time = time.time()
+            self.time_list["Advection Adjoint"].append(end_time - start_time)
 
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint_grad(self, tU: int, tC: int):

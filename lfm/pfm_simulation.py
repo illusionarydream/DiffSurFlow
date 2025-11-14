@@ -15,6 +15,10 @@ from mac_field import MacField
 from write_vtk import write_particle_vtk, write_grid_vtk, write_mac_grid_vtk, write_scalar_field_vtk
 
 import matplotlib.pyplot as plt
+from typing import Callable, Tuple, Dict, Optional
+from skopt import Optimizer as BO_Optimizer
+from skopt.space import Real as BO_Real
+import cma
 import os
 import json
 import wandb
@@ -72,21 +76,24 @@ class Simulator:
             )
 
         # visualization
-        self.frame_energy = np.zeros(self.total_steps + 1)
+        self.frame_energy = np.zeros(max(self.total_steps + 1, self.N_iters + 1))
 
     ############################
     ### Initialization Phase ###
     ############################
 
-    def load_initial_state(self):
+    def load_initial_state(self, params_list=None):
         print("[LOAD] Loading the initial state")
         # * set initial velocity controller
         self.pfm_dyn.pfm_wind.init_control_params()
 
         # * set initial level set controller
         # self.pfm_dyn.level_set.init_control_params()
-        self.pfm_dyn.level_set.init_control_params(theta=self.diy1)  # diy is assigned as theta.
-        # self.pfm_dyn.level_set.load_ckpts("logs/difflfm_test3D_diff0/checkpoints/ckpt_2.npz")
+        if params_list is not None:
+            self.pfm_dyn.level_set.init_control_params(params_list)
+        else:
+            self.pfm_dyn.level_set.init_control_params([self.diy1])  # diy is assigned as theta.
+        # self.pfm_dyn.level_set.load_ckpts("logs/difflfm_test3D_diff1/checkpoints/ckpt_14.npz")
 
         # * set goal smoke color
 
@@ -416,6 +423,7 @@ class Simulator:
         if inner_steps == self.reinit_every:
             self.pfm_dyn.march_flowmap(dt=dt, N=self.reinit_every)
             self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every, use_fast_recover=self.use_fast_recover)
+        ti.sync()
         end_time = time.time()
         print(f"[Backprop] Recover episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
 
@@ -451,6 +459,7 @@ class Simulator:
         # mac_uprime.grad 0(0) -> mac_uprime_ckpt.grad episode_idx
         self.pfm_dyn.load_checkpoint_grad(tU=0, tC=episode_idx)
 
+        ti.sync()
         end_time = time.time()
         print(f"[Backprop] Episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
 
@@ -478,6 +487,8 @@ class Simulator:
                     episode_idx,
                     frame_idx,
                 )
+
+                ti.sync()
                 end_time = time.time()
                 print(f"[Forward] Episode {episode_idx} took {end_time - start_time:.2f} seconds.\n")
 
@@ -496,6 +507,8 @@ class Simulator:
                     frame_idx,
                 )
                 episode_idx += 1
+
+                ti.sync()
                 end_time = time.time()
                 print(f"[Forward] Extra episode took {end_time - start_time:.2f} seconds.\n")
 
@@ -530,6 +543,7 @@ class Simulator:
                 *self.pfm_dyn.level_set.mac_alpha[0].data,
                 *self.pfm_dyn.level_set.mac_types[0].data,
                 self.pfm_dyn.level_set.cell_index,
+                self.pfm_dyn.level_set.cell_normal,
                 delta_t=self.pfm_dyn.curr_dt[episode_idx],
                 P_step=self.reinit_every // 2 + 1,
                 loss_idx=self.intermediate_loss_idx,
@@ -557,6 +571,7 @@ class Simulator:
                 *self.pfm_dyn.level_set.mac_alpha[0].data,
                 *self.pfm_dyn.level_set.mac_types[0].data,
                 self.pfm_dyn.level_set.cell_index,
+                self.pfm_dyn.level_set.cell_normal,
                 delta_t=self.pfm_dyn.curr_dt[episode_idx],
                 P_step=self.reinit_every // 2 + 1,
                 loss_idx=self.intermediate_loss_list.index(episode_idx),
@@ -662,19 +677,38 @@ class Simulator:
             if self.use_visualize_loss:
                 self.visualize_loss()
 
-        # ? debug
-        # print("Grid RK4:", self.pfm_dyn.time_list["Grid RK4"])
-        # print("Particle RK4:", self.pfm_dyn.time_list["Particle RK4"])
-        # print("Pressure Project:", self.pfm_dyn.time_list["Pressure Project"])
-        # print("G2P:", self.pfm_dyn.time_list["G2P"])
-        # print("P2G:", self.pfm_dyn.time_list["P2G"])
+        # ? debug: save time
+        time_path = os.path.join(self.logsdir, "time_list.json")
+        with open(time_path, "w", encoding="utf-8") as f:
+            json.dump(self.pfm_dyn.time_list, f, indent=4, ensure_ascii=False)
+
+    def sim_fn(self, params_list: list[np.ndarray], mode: str = "0-order"):
+        # * Initialize the scene
+        self.load_initial_state(params_list)
+
+        # * Simulation process
+        if mode == "0-order":
+            self.loss_func.reset()
+            self.forward()
+
+            return self.loss_func.loss[None]
+
+        elif mode == "1-order":
+            self.clear_grad()
+            self.loss_func.reset()
+            with ti.ad.Tape(loss=self.loss_func.loss, validation=False):
+                self.forward()
+
+            return self.loss_func.loss[None], [l.grad.to_numpy() for l in self.optimizer.params_list]
+
+        else:
+            raise ValueError(f"Unknown mode: {mode}")
 
     def grid_search(self):
         """
         Grid search different initial state.
         """
-        # param_list = np.linspace(8, 12, 100)
-        param_list = np.linspace(0.9944, 0.9945, 10)
+        param_list = np.linspace(-3.14, 3.14, 400)
         # param_list = [2.05955679, 2.06094183]  # 2.05955679 2.06094183
         print("Grid search parameters:", param_list)
 
@@ -691,3 +725,300 @@ class Simulator:
             self.forward()
 
         print("Grid search parameters:", param_list)
+
+    def run_grid(self):
+        N = 20
+        top_k = 4
+        save_path = os.path.join(self.ckptdir, "grid_search_topk.json")
+
+        top_results = []
+
+        for rand_seed in range(N):
+            loss = self.sim_fn([rand_seed], mode="0-order")
+
+            # save top k params
+            top_results.append({"seed": rand_seed, "loss": float(loss)})
+            top_results = sorted(top_results, key=lambda x: x["loss"])[:top_k]
+            with open(save_path, "w") as f:
+                json.dump(top_results, f, indent=2)
+
+    def run_cma_es(self):
+        # -----------------------------
+        # 1. Flatten initial parameters
+        # -----------------------------
+        init_params_list = self.optimizer.params_list
+        flat_params = [p.to_numpy().ravel() for p in init_params_list]
+        shapes = [p.shape for p in init_params_list]
+        sizes = [np.prod(p.shape) for p in init_params_list]
+
+        init_mean = np.concatenate(flat_params)
+
+        # -----------------------------
+        # 2. CMA-ES hyperparameters
+        # -----------------------------
+        sigma = 0.3
+        max_iter = 25
+        popsize = 8
+        seed = 42
+        bounds = None
+
+        # -----------------------------
+        # 3. Define objective function
+        # -----------------------------
+        def evaluate(x_flat: np.ndarray):
+            new_params_list = []
+            cursor = 0
+            for shape, size in zip(shapes, sizes):
+                new_params_list.append(x_flat[cursor : cursor + size].reshape(shape))
+                cursor += size
+            loss = self.sim_fn(new_params_list, mode="0-order")
+            return float(loss)
+
+        # -----------------------------
+        # 4. Initialize CMA-ES
+        # -----------------------------
+        options = {
+            "maxiter": max_iter,
+            "popsize": popsize,
+            "seed": seed,
+            "verb_disp": 1,
+            "bounds": bounds,
+        }
+        es = cma.CMAEvolutionStrategy(init_mean, sigma, options)
+
+        # -----------------------------
+        # 5. Prepare log arrays
+        # -----------------------------
+        mean_history = []
+        sigma_history = []
+        best_f_history = []
+        cov_diag_history = []
+
+        # -----------------------------
+        # 6. Optimization loop
+        # -----------------------------
+        best_x, best_f = None, float("inf")
+        gen = 0
+
+        while not es.stop():
+            candidates = es.ask()
+            fitnesses = [evaluate(np.array(c)) for c in candidates]
+            es.tell(candidates, fitnesses)
+
+            # record info
+            mean = np.copy(es.result.xbest)
+            sigma = es.sigma
+            f_min = min(fitnesses)
+            cov_diag = np.diag(es.C)
+
+            mean_history.append(mean)
+            sigma_history.append(sigma)
+            best_f_history.append(f_min)
+            cov_diag_history.append(cov_diag)
+
+            # save incremental log
+            log_data = {
+                "sigma_history": sigma_history,
+                "best_f_history": best_f_history,
+                "mean_history": [m.tolist() for m in mean_history],
+                "cov_diag_history": [c.tolist() for c in cov_diag_history],
+            }
+
+            with open(self.ckptdir + "/cma_es_log.json", "w") as f:
+                json.dump(log_data, f, indent=2)
+
+            if f_min < best_f:
+                best_f = f_min
+                best_x = np.array(candidates[int(np.argmin(fitnesses))])
+
+            print(f"[Gen {gen}] best_f = {f_min:.6f}, sigma = {sigma:.4f}")
+            gen += 1
+            es.disp()
+
+        es.result_pretty()
+
+        # -----------------------------
+        # 7. Write back best parameters
+        # -----------------------------
+        cursor = 0
+        for p, shape, size in zip(self.optimizer.params_list, shapes, sizes):
+            arr = best_x[cursor : cursor + size].reshape(shape)
+            p.from_numpy(arr)
+            cursor += size
+
+        print(f"\n✅ CMA-ES finished. Best loss = {best_f:.6f}")
+
+    def run_bo(self):
+        # -----------------------------
+        # 1. Flatten parameter structure
+        # -----------------------------
+        init_params_list = self.optimizer.params_list
+        flat_params = [p.to_numpy().ravel() for p in init_params_list]
+        shapes = [p.shape for p in init_params_list]
+        sizes = [np.prod(p.shape) for p in init_params_list]
+
+        total_dim = sum(sizes)
+        init_point = np.concatenate(flat_params)
+
+        # -----------------------------
+        # 2. Define parameter bounds
+        # -----------------------------
+        # TODO: Need to be set each time
+        space = [BO_Real(-3.14, 3.14, name=f"x{i}") for i in range(total_dim)]
+
+        # -----------------------------
+        # 3. Initialize BO optimizer
+        # -----------------------------
+        optimizer = BO_Optimizer(
+            dimensions=space,
+            base_estimator="GP",  # Gaussian Process
+            acq_func="EI",  # Expected Improvement
+            acq_optimizer="auto",
+            random_state=42,
+        )
+
+        # -----------------------------
+        # 4. Hyperparameters
+        # -----------------------------
+        n_initial_points = 8
+        n_iter = 100
+        save_dir = self.ckptdir
+        os.makedirs(save_dir, exist_ok=True)
+        json_path = os.path.join(save_dir, "bo_log.json")
+
+        # -----------------------------
+        # 5. Define evaluation function
+        # -----------------------------
+        def evaluate(x_flat: np.ndarray):
+            new_params_list = []
+            cursor = 0
+            for shape, size in zip(shapes, sizes):
+                new_params_list.append(x_flat[cursor : cursor + size].reshape(shape))
+                cursor += size
+            loss = self.sim_fn(new_params_list, mode="0-order")
+            return float(loss)
+
+        # -----------------------------
+        # 6. Main optimization loop
+        # -----------------------------
+        loss_history = []
+        best_f, best_x = float("inf"), None
+
+        for step in range(n_iter):
+            x_next = optimizer.ask()  # suggest next point
+            y_next = evaluate(np.array(x_next))
+
+            if np.isnan(y_next):
+                print(f"[BO] Step {step+1}: ⚠️ loss = NaN, skipping...")
+                continue
+
+            optimizer.tell(x_next, y_next)
+            loss_history.append(y_next)
+
+            if y_next < best_f:
+                best_f = y_next
+                best_x = np.array(x_next)
+
+            print(f"[BO] Step {step+1}/{n_iter}, loss={y_next:.6f}, best={best_f:.6f}")
+
+            # -----------------------------
+            # Save JSON progress
+            # -----------------------------
+            log_data = {
+                "step": step + 1,
+                "loss_history": loss_history,
+                "current_loss": y_next,
+                "best_f": best_f,
+                "best_x": best_x.tolist() if best_x is not None else None,
+            }
+            with open(json_path, "w") as f:
+                json.dump(log_data, f, indent=2)
+
+        # -----------------------------
+        # 7. Write back best parameters
+        # -----------------------------
+        if best_x is not None:
+            cursor = 0
+            for p, shape, size in zip(self.optimizer.params_list, shapes, sizes):
+                arr = best_x[cursor : cursor + size].reshape(shape)
+                p.from_numpy(arr)
+                cursor += size
+
+        print(f"\n✅ BO finished. Best loss = {best_f:.6f}")
+
+    def run_hybrid_bo(self):
+        def unflatten(x_flat, shapes, sizes):
+            res, cursor = [], 0
+            for shape, size in zip(shapes, sizes):
+                res.append(x_flat[cursor : cursor + size].reshape(shape))
+                cursor += size
+            return res
+
+        # =============================
+        # 1. Setup
+        # =============================
+        n_global = 20  # Global BO iterations
+        n_local = 3  # Local leap loops per global step
+        n_grad = 10  # Gradient descent steps
+        pop_size = 8  # Candidates per local step
+
+        # Flatten parameter structure
+        init_params_list = self.optimizer.params_list
+        flat_params = [p.to_numpy().ravel() for p in init_params_list]
+        shapes = [p.shape for p in init_params_list]
+        sizes = [np.prod(p.shape) for p in init_params_list]
+        total_dim = sum(sizes)
+        init_mean = np.concatenate(flat_params)
+
+        # Initialize GP-based optimizer
+        space = [(-3.14, 3.14)] * total_dim
+        bo = BO_Optimizer(space, base_estimator="GP", acq_func="EI", random_state=42)
+
+        best_x, best_f = init_mean, float("inf")
+
+        # =============================
+        # 2. Global Search loop
+        # =============================
+        for n in range(n_global):
+            x_next = bo.ask()  # BO propose
+            f_next = self.sim_fn(unflatten(x_next, shapes, sizes), mode="0-order")
+            bo.tell(x_next, f_next)
+            if f_next < best_f:
+                best_x, best_f = np.array(x_next), f_next
+            print(f"[Global {n}] BO suggest loss = {f_next:.6f}")
+
+            # =============================
+            # 3. Semi-local refinement
+            # =============================
+            for i in range(n_local):
+                # (1) sample around best_x
+                candidates = best_x + 0.1 * np.random.randn(pop_size, total_dim)
+                losses = [self.sim_fn(unflatten(c, shapes, sizes), mode="0-order") for c in candidates]
+                s1 = candidates[np.argmin(losses)]  # pick best candidate
+
+                # (2) gradient descent refinement
+                s = np.copy(s1)
+                prev_loss = float("inf")
+                for j in range(n_grad):
+                    loss, grads = self.sim_fn(unflatten(s, shapes, sizes), mode="1-order")
+                    grad_flat = np.concatenate([g.ravel() for g in grads])
+                    s -= 0.05 * grad_flat  # learning rate = 0.05
+                    if abs(prev_loss - loss) < 1e-4:
+                        break
+                    prev_loss = loss
+
+                if loss < best_f:
+                    best_x, best_f = s, loss
+
+                print(f"  [Local {i}] refined loss = {loss:.6f}")
+
+        # =============================
+        # 4. Write back best params
+        # =============================
+        cursor = 0
+        for p, shape, size in zip(self.optimizer.params_list, shapes, sizes):
+            arr = best_x[cursor : cursor + size].reshape(shape)
+            p.from_numpy(arr)
+            cursor += size
+
+        print(f"\n✅ Hybrid BO finished. Best loss = {best_f:.6f}")

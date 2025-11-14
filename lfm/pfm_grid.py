@@ -54,7 +54,7 @@ class PfmGrid:
         # coarsest z for mgpcg
         # TODO: the shape should be the same as mgpcg coarsest_z
         l = int(math.log2(min(self.res))) - 3  # TODO: base level is 3
-        self.coarsest_z = ti.field(float, shape=(steps_shape[0], 20, *[r // 2**l for r in res]))
+        self.coarsest_z = ti.field(float, shape=(steps_shape[0], 30, *[r // 2**l for r in res]))
         self.coarsest_z_ckpt = ti.field(float, shape=(steps_shape[1], *self.coarsest_z.shape))
         print("PfmGrid: coarsest_z shape:", self.coarsest_z.shape)
 

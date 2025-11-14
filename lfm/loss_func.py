@@ -15,12 +15,13 @@ class LossFunc:
         self.U_sum = ti.field(float, shape=(), needs_grad=True)
         self.P_sum = ti.field(float, shape=(100), needs_grad=True)
         self.D_sum = ti.field(float, shape=(100), needs_grad=True)
+        self.V_sum = ti.Vector.field(dim, dtype=float, shape=(100, 100), needs_grad=True)  # TODO: need to be checked
         self.param_sum = ti.field(float, shape=(), needs_grad=True)
 
         # some weights
         self.k_vort = 1e-3
-        self.k_vel = 1e2
-        self.k_param = 1.0
+        self.k_vel = 1e-2
+        self.k_param = 1e3
 
     def reset(self):
         self.loss.fill(0.0)
@@ -28,11 +29,13 @@ class LossFunc:
         self.U_sum.fill(0.0)
         self.P_sum.fill(0.0)
         self.D_sum.fill(0.0)
+        self.V_sum.fill(0.0)
         self.param_sum.fill(0.0)
 
         self.U_sum.grad.fill(0.0)
         self.P_sum.grad.fill(0.0)
         self.D_sum.grad.fill(0.0)
+        self.V_sum.grad.fill(0.0)
         self.param_sum.grad.fill(0.0)
 
     # Compute the loss for the smoke field
@@ -140,6 +143,7 @@ class LossFunc:
         uy_type: ti.template(),
         uz_type: ti.template(),
         cell_index: ti.template(),
+        cell_normal: ti.template(),
         delta_t: ti.f32,
         P_step: ti.i32,
         loss_idx: ti.i32,
@@ -188,47 +192,66 @@ class LossFunc:
         #         self.P_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uz_alpha[i, j, k] - uz_alpha[i, j, k + 1])
 
         # drag force
-        # for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
-        #     if 5 < j < p.shape[2] - 5:
-        #         self.D_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uy_alpha[i, j, k] - uy_alpha[i, j + 1, k])
+        for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
+            if 5 < j < p.shape[2] - 5 and k > 0:
+                self.D_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uy_alpha[i, j, k] - uy_alpha[i, j + 1, k])
 
         # minimize maximum pressure
-        for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
-            if cell_index[i, j, k] >= 0 and k > 0:
-                sx = ux_alpha[i, j, k] - ux_alpha[i + 1, j, k]
-                sy = uy_alpha[i, j, k] - uy_alpha[i, j + 1, k]
-                sz = uz_alpha[i, j, k] - uz_alpha[i, j, k + 1]
-                dS_square = sx**2 + sy**2 + sz**2
+        # for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
+        #     if cell_index[i, j, k] >= 0 and k > 0:
+        #         sx = ux_alpha[i, j, k] - ux_alpha[i + 1, j, k]
+        #         sy = uy_alpha[i, j, k] - uy_alpha[i, j + 1, k]
+        #         sz = uz_alpha[i, j, k] - uz_alpha[i, j, k + 1]
+        #         dS_square = sx**2 + sy**2 + sz**2
 
-                # ? debug
-                # if i == 54 and j == 27 and k == 1:
-                #     print(
-                #         "debug pressure:",
-                #         p[P_step, i, j, k],
-                #         ux_alpha[i, j, k],
-                #         ux_alpha[i + 1, j, k],
-                #         uy_alpha[i, j, k],
-                #         uy_alpha[i, j + 1, k],
-                #         uz_alpha[i, j, k],
-                #         uz_alpha[i, j, k + 1],
-                #     )
-                #     print("sx, sy, sz, dS_square:", sx, sy, sz)
+        #         # ? debug
+        #         # if i == 54 and j == 27 and k == 1:
+        #         #     print(
+        #         #         "debug pressure:",
+        #         #         p[P_step, i, j, k],
+        #         #         ux_alpha[i, j, k],
+        #         #         ux_alpha[i + 1, j, k],
+        #         #         uy_alpha[i, j, k],
+        #         #         uy_alpha[i, j + 1, k],
+        #         #         uz_alpha[i, j, k],
+        #         #         uz_alpha[i, j, k + 1],
+        #         #     )
+        #         #     print("sx, sy, sz, dS_square:", sx, sy, sz)
 
-                if dS_square > 0.0 and ti.abs(p[P_step, i, j, k]) > 0.0:
-                    self.D_sum[loss_idx] += p[P_step, i, j, k] ** 2 * ti.sqrt(dS_square)
-                    self.P_sum[loss_idx] += ti.sqrt(dS_square)
+        #         if dS_square > 0.0 and ti.abs(p[P_step, i, j, k]) > 0.0:
+        #             self.D_sum[loss_idx] += p[P_step, i, j, k] ** 2 * ti.sqrt(dS_square)
+        #             self.P_sum[loss_idx] += ti.sqrt(dS_square)
 
-                    # ? debug
-                    # print(i, j, k, p[P_step, i, j, k], ti.sqrt(dS_square))
+        #             # ? debug
+        #             # print(i, j, k, p[P_step, i, j, k], ti.sqrt(dS_square))
+
+        # minimize pressure force
+        # for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
+        #     if cell_index[i, j, k] >= 0 and k > 0:
+        #         sx = ux_alpha[i, j, k] - ux_alpha[i + 1, j, k]
+        #         sy = uy_alpha[i, j, k] - uy_alpha[i, j + 1, k]
+        #         sz = uz_alpha[i, j, k] - uz_alpha[i, j, k + 1]
+        #         dS_square = sx**2 + sy**2 + sz**2
+
+        #         if dS_square > 0.0 and ti.abs(p[P_step, i, j, k]) > 0.0:
+        #             obj_idx = cell_index[i, j, k]
+        #             self.V_sum[loss_idx, obj_idx] += p[P_step, i, j, k] * ti.sqrt(dS_square) * cell_normal[i, j, k]
 
     @ti.kernel
     def compute_pressure_final3D(self, N: int):
         for idx in range(N):
             # self.U_sum[None] -= self.P_sum[idx] * self.k_vel / N  # lift force
-            # self.U_sum[None] += self.D_sum[idx] * self.k_vel / N  # drag force
+            self.U_sum[None] += self.D_sum[idx] * self.k_vel / N  # drag force
             # self.U_sum[None] += (20.0 * self.D_sum[idx] - self.P_sum[idx]) * self.k_vel / N  # lift-to-drag ratio
-            self.U_sum[None] += self.D_sum[idx] / self.P_sum[idx] * self.k_vel / N  # minimize pressure
-            print(idx, self.P_sum[idx], self.D_sum[idx])
+            # self.U_sum[None] += self.D_sum[idx] / self.P_sum[idx] * self.k_vel / N  # minimize pressure
+            # for obj_idx in ti.static(range(100)):
+            #     # only x, y components
+            #     f_proj_square = self.V_sum[idx, obj_idx][0] ** 2 + self.V_sum[idx, obj_idx][1] ** 2
+            #     self.U_sum[None] += f_proj_square * self.k_vel / N  # minimize pressure force magnitude
+
+            # ? debug
+            # for obj_idx in ti.static(range(10)):
+            #     print(idx, self.V_sum[idx, obj_idx])
 
     @ti.kernel
     def compute_param_L2(
@@ -246,32 +269,44 @@ class LossFunc:
         #     # (t, c, m, p)
         #     self.param_sum[None] += (param[4 * i + 0] - 0.12) ** 2 * self.k_param
 
-        # the first 7 params should be close.
         param_error = 0.0
 
-        mean_val = 0.0
-        for i in ti.static(range(7)):
-            mean_val += param[i] / 7.0
-        for i in ti.static(range(7)):
-            param_error += (param[i] - mean_val) ** 2 * self.k_param
+        # ? debug: city2
+        # mean_val = 0.0
+        # for i in ti.static(range(7)):
+        #     mean_val += param[i] / 7.0
+        # for i in ti.static(range(7)):
+        #     param_error += (param[i] - mean_val) ** 2 * self.k_param
 
+        # mean_val = 0.0
+        # for i in ti.static(range(9)):
+        #     mean_val += param[10 + i] / 9.0
+        # for i in ti.static(range(9)):
+        #     param_error += (param[10 + i] - mean_val) ** 2 * self.k_param
+
+        # mean_val = 0.0
+        # for i in ti.static(range(14)):
+        #     mean_val += param[20 + i] / 14.0
+        # for i in ti.static(range(14)):
+        #     param_error += (param[20 + i] - mean_val) ** 2 * self.k_param
+
+        # mean_val = 0.0
+        # for i in ti.static(range(9)):
+        #     mean_val += param[34 + i] / 9.0
+        # for i in ti.static(range(9)):
+        #     param_error += (param[34 + i] - mean_val) ** 2 * self.k_param
+
+        # ? debug: city7
         mean_val = 0.0
         for i in ti.static(range(9)):
-            mean_val += param[10 + i] / 9.0
+            mean_val += param[11 + i] / 9.0
         for i in ti.static(range(9)):
-            param_error += (param[10 + i] - mean_val) ** 2 * self.k_param
+            param_error += (param[11 + i] - mean_val) ** 2 * self.k_param
 
-        mean_val = 0.0
-        for i in ti.static(range(14)):
-            mean_val += param[20 + i] / 14.0
-        for i in ti.static(range(14)):
+        for i in ti.static(range(11)):
+            mean_val += param[20 + i] / 11.0
+        for i in ti.static(range(11)):
             param_error += (param[20 + i] - mean_val) ** 2 * self.k_param
-
-        mean_val = 0.0
-        for i in ti.static(range(9)):
-            mean_val += param[34 + i] / 9.0
-        for i in ti.static(range(9)):
-            param_error += (param[34 + i] - mean_val) ** 2 * self.k_param
 
         self.param_sum[None] = param_error
 

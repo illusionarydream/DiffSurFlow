@@ -77,7 +77,7 @@ class MGPCG:
         self.sum_tmp = [ti.field(dtype=self.real, shape=[n // 2 ** (l + 1) for n in self.N]) for l in range(self.n_mg_levels - 1)]
 
         # ! for coarsest fast recover
-        self.recover_num = 20
+        self.recover_num = 30
         self.coarsest_z = ti.field(dtype=self.real, shape=[self.recover_num, *self.z[self.n_mg_levels - 1].shape])
 
         # field will be updated online automatically
@@ -678,7 +678,7 @@ class MGPCG_2(MGPCG):
     def solve_pressure_MGPCG(self, use_fast_recover=False, verbose=False):
         self.init(self.u_div, -1)
         self.solve(
-            max_iters=400,
+            max_iters=100,
             tol=1e-12,
             use_fast_recover=use_fast_recover,
             verbose=verbose,
@@ -1022,7 +1022,7 @@ class MGPCG_3(MGPCG):
     def solve_pressure_MGPCG(self, use_fast_recover=False, verbose=False):
         self.init(self.u_div, -1)
         self.solve(
-            max_iters=400,
+            max_iters=100,
             tol=1.0e-12,
             use_fast_recover=use_fast_recover,
             verbose=verbose,

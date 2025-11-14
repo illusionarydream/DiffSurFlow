@@ -10,7 +10,7 @@ import argparse
 # pa
 ti.init(
     arch=ti.gpu,
-    device_memory_GB=12,
+    device_memory_GB=30,
     debug=False,
     # kernel_profiler=True,
 )
@@ -66,7 +66,10 @@ def main():
 
     # start simulation
     sim.run()
+    # sim.run_grid()
     # sim.grid_search()
+    # sim.run_cma_es()
+    # sim.run_bo()
 
 
 if __name__ == "__main__":
