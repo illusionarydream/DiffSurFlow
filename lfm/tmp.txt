@@ -1,0 +1,490 @@
+[Taichi] version 1.6.0, llvm 15.0.4, commit f1c6fbbd, linux, python 3.10.0
+[Taichi] Starting on arch=cuda
+[Main] Begin
+Total steps: 11 inner steps num: 10 episodes num: 2
+PfmGrid: 3 [128, 256, 128] (12, 4) [[129, 256, 128], [128, 257, 128], [128, 256, 129]] 0.0078125
+PfmGrid: coarsest_z shape: (12, 30, 8, 16, 8)
+LevelSet:  3 [128, 256, 128] [[2 2]
+ [2 1]
+ [2 2]] 5
+intp 3 0 4 3
+[LOAD] Loading the initial state
+[LOAD] Done
+
+[START SIMULATION WITH GRADIENT DESCENT]
+
+[Iter] Start iteration 0
+
+[INIT] Start initialization
+Level set loaded from  dataset/city5.npy
+Level set loaded from  dataset/building8.npy
+Level set loaded from  dataset/building16.npy
+Level set loaded from  dataset/building17.npy
+[INIT] Done
+
+[Time] accumulated dt: 0.1.
+
+[Forward] Start episode 0, total idx 0, inner steps 0.
+
+[Forward] Start episode 0, total idx 1, inner steps 1.
+
+[Forward] Start episode 0, total idx 2, inner steps 2.
+
+[Forward] Start episode 0, total idx 3, inner steps 3.
+
+[Forward] Start episode 0, total idx 4, inner steps 4.
+
+[Forward] Start episode 0, total idx 5, inner steps 5.
+
+[Forward] Start episode 0, total idx 6, inner steps 6.
+
+[Forward] Start episode 0, total idx 7, inner steps 7.
+
+[Forward] Start episode 0, total idx 8, inner steps 8.
+
+[Forward] Start episode 0, total idx 9, inner steps 9.
+
+[Loss] Compute intermediate loss at time 0, episode 0.
+
+[Forward] Episode 0 took 13.14 seconds.
+
+[Time] accumulated dt: 0.12000000000000001.
+
+[Forward] Start episode 1, total idx 10, inner steps 0.
+
+[Forward] Start episode 1, total idx 11, inner steps 1.
+
+energy of frame 0 is 0.05562189209837494
+Neural level set saved to  logs/difflfm_test3D_diff/checkpoints/ckpt_0.npz
+[Visualize] Output Iteration:  0 
+
+0 [-42.272697, -16.061029, 8.180875]
+1 [-20.755848, -20.665295, 14.536340]
+2 [0.430681, -27.092836, 18.473944]
+3 [22.741213, -26.607265, 23.230261]
+4 [17.259134, -25.109463, 30.220837]
+5 [12.077822, -14.668818, 222.785675]
+6 [10.155180, -57.967590, 4.333331]
+7 [0.000000, 0.000000, 0.000000]
+8 [0.000000, 0.000000, 0.000000]
+9 [0.000000, 0.000000, 0.000000]
+0 [-42.272697, -16.061029, 8.180875]
+1 [-20.755848, -20.665295, 14.536340]
+2 [0.430681, -27.092836, 18.473944]
+3 [22.741213, -26.607265, 23.230261]
+4 [17.259134, -25.109463, 30.220837]
+5 [12.077822, -14.668818, 222.785675]
+6 [10.155180, -57.967590, 4.333331]
+7 [0.000000, 0.000000, 0.000000]
+8 [0.000000, 0.000000, 0.000000]
+9 [0.000000, 0.000000, 0.000000]
+[Forward] Episode 1 took 16.92 seconds.
+
+U_loss: 96.1489    |  P_loss: 0.0000     |  D_loss: 0.0000     |  param_loss: 0.0000     |  total_loss: 96.1489   
+Loss saved to: logs/difflfm_test3D_diff/loss/loss_history.txt
+[Backprop] Recover episode 1 took 1.4422 seconds.
+
+iter 0, |residual|_2=0.0
+[MGPCG] Converged at iter:  0  with final error:  0.0  using time:  0.01034402847290039
+[Backprop] Start episode 1, total idx 11, inner steps 1.
+
+iter 0, |residual|_2=0.0
+[MGPCG] Converged at iter:  0  with final error:  0.0  using time:  0.0024933815002441406
+[Backprop] Start episode 1, total idx 10, inner steps 0.
+
+[Backprop] Episode 1 took 5.7167 seconds.
+
+[Backprop] Recover episode 0 took 6.0763 seconds.
+
+[Backprop] Compute intermediate loss grad at episode 0.
+
+iter 0, |residual|_2=0.0
+[MGPCG] Converged at iter:  0  with final error:  0.0  using time:  0.010353565216064453
+iter 0, |residual|_2=8.918231814861805
+preconditioned residual: 10.079794480786914
+iter 1, |residual|_2=2.4526112012316053
+preconditioned residual: 5.111903133853609
+iter 2, |residual|_2=2.129929826681939
+preconditioned residual: 3.3385726919334453
+iter 3, |residual|_2=2.1798696134229356
+preconditioned residual: 3.633037207432087
+iter 4, |residual|_2=1.8351328283563513
+preconditioned residual: 2.0680125002381775
+iter 5, |residual|_2=0.6516714000489349
+preconditioned residual: 0.9053692319486911
+iter 6, |residual|_2=0.23610074951227808
+preconditioned residual: 0.29473172303997497
+iter 7, |residual|_2=0.0991692966082727
+preconditioned residual: 0.12270864291009026
+iter 8, |residual|_2=0.03247002012925568
+preconditioned residual: 0.040059025079552286
+iter 9, |residual|_2=0.015574547498333051
+preconditioned residual: 0.025882590229601085
+iter 10, |residual|_2=0.03197009999479251
+preconditioned residual: 0.037151627892460196
+iter 11, |residual|_2=0.0764948222221164
+preconditioned residual: 0.09816156780353333
+iter 12, |residual|_2=0.12782992047227573
+preconditioned residual: 0.17647325150558102
+iter 13, |residual|_2=0.29232420910557244
+preconditioned residual: 0.388589169698057
+iter 14, |residual|_2=0.8268204976844946
+preconditioned residual: 0.8967809913625044
+iter 15, |residual|_2=1.2798272118322462
+preconditioned residual: 1.5303771197475642
+iter 16, |residual|_2=0.8334801822656516
+preconditioned residual: 0.9368073447791425
+iter 17, |residual|_2=0.3042354898887348
+preconditioned residual: 0.38764557411287826
+iter 18, |residual|_2=0.15637405358515247
+preconditioned residual: 0.18884808977333561
+iter 19, |residual|_2=0.06302300686214465
+preconditioned residual: 0.06903397934596363
+iter 20, |residual|_2=0.020762913978808185
+preconditioned residual: 0.03130409282736399
+iter 21, |residual|_2=0.010101914028110727
+preconditioned residual: 0.014829721849196965
+iter 22, |residual|_2=0.0059877676661335595
+preconditioned residual: 0.007271999980748004
+iter 23, |residual|_2=0.002130549617427131
+preconditioned residual: 0.0025410269632178606
+iter 24, |residual|_2=0.0007296918536359652
+preconditioned residual: 0.0010333933109137258
+iter 25, |residual|_2=0.0004957491698918606
+preconditioned residual: 0.0007233761922435018
+iter 26, |residual|_2=0.0005406693400922729
+preconditioned residual: 0.0006958832653986548
+iter 27, |residual|_2=0.00027025904092173834
+preconditioned residual: 0.0003310891389819117
+iter 28, |residual|_2=0.00013821877599639533
+preconditioned residual: 0.00018370810021326188
+iter 29, |residual|_2=7.247173580574624e-05
+preconditioned residual: 9.11878893838765e-05
+iter 30, |residual|_2=3.339444310315265e-05
+preconditioned residual: 4.928195870876194e-05
+iter 31, |residual|_2=2.6283806754712167e-05
+preconditioned residual: 3.4711691285466926e-05
+iter 32, |residual|_2=2.8623918599383165e-05
+preconditioned residual: 3.881610055019866e-05
+iter 33, |residual|_2=5.157735761946851e-05
+preconditioned residual: 6.422444382692251e-05
+iter 34, |residual|_2=0.00013267604991622407
+preconditioned residual: 0.00015465922022682118
+iter 35, |residual|_2=0.0003037439012983207
+preconditioned residual: 0.0004041002031241142
+iter 36, |residual|_2=0.0007276097946363411
+preconditioned residual: 0.0009557033947162814
+iter 37, |residual|_2=0.0013385287026274708
+preconditioned residual: 0.0016069350681130457
+iter 38, |residual|_2=0.001033677050841818
+preconditioned residual: 0.0015315090558046993
+iter 39, |residual|_2=0.0006814101635904278
+preconditioned residual: 0.000879411413290684
+iter 40, |residual|_2=0.00028467192072761206
+preconditioned residual: 0.000365829614609668
+iter 41, |residual|_2=0.00013746503325421468
+preconditioned residual: 0.00015994724567528095
+iter 42, |residual|_2=4.5832345707323016e-05
+preconditioned residual: 5.111923000053308e-05
+iter 43, |residual|_2=1.4175455533616967e-05
+preconditioned residual: 1.814462365524109e-05
+iter 44, |residual|_2=6.6433105652647585e-06
+preconditioned residual: 8.911220272993394e-06
+iter 45, |residual|_2=3.2263765624419852e-06
+preconditioned residual: 4.77298994237993e-06
+iter 46, |residual|_2=2.1816230813397155e-06
+preconditioned residual: 3.4371439692726716e-06
+iter 47, |residual|_2=1.764128026059942e-06
+preconditioned residual: 2.854760742884557e-06
+iter 48, |residual|_2=1.0171031783707182e-06
+preconditioned residual: 1.6260510764785107e-06
+iter 49, |residual|_2=4.810747074695459e-07
+[MGPCG] Converged at iter:  49  with final error:  4.810747074695459e-07  using time:  0.35187506675720215
+iter 0, |residual|_2=1.5100823744984895
+preconditioned residual: 1.6274648459251861
+iter 1, |residual|_2=0.41133185346023926
+preconditioned residual: 0.47294050134205795
+iter 2, |residual|_2=0.10248233497567817
+preconditioned residual: 0.17834596940272693
+iter 3, |residual|_2=0.05879505267944627
+preconditioned residual: 0.09897942119658132
+iter 4, |residual|_2=0.0769443680045577
+preconditioned residual: 0.11664692253619538
+iter 5, |residual|_2=0.058814914855218836
+preconditioned residual: 0.06636590643752709
+iter 6, |residual|_2=0.019507923949291458
+preconditioned residual: 0.025287045518000883
+iter 7, |residual|_2=0.005023587523983211
+preconditioned residual: 0.005539360766054133
+iter 8, |residual|_2=0.0014500385911032205
+preconditioned residual: 0.0018070300747101491
+iter 9, |residual|_2=0.0005327435274877069
+preconditioned residual: 0.0006569863724109688
+iter 10, |residual|_2=0.00024799715661219616
+preconditioned residual: 0.0003327517899594701
+iter 11, |residual|_2=0.00011920593301696797
+preconditioned residual: 0.0001447603136486026
+iter 12, |residual|_2=4.693200380225597e-05
+preconditioned residual: 6.632872252221447e-05
+iter 13, |residual|_2=2.315646682304969e-05
+preconditioned residual: 3.0099098904446178e-05
+iter 14, |residual|_2=1.140320487953252e-05
+preconditioned residual: 1.4362194260681076e-05
+iter 15, |residual|_2=5.724293121733652e-06
+preconditioned residual: 8.695770798748971e-06
+iter 16, |residual|_2=9.801797340493686e-06
+preconditioned residual: 1.2871963714648256e-05
+iter 17, |residual|_2=2.4057225596421982e-05
+preconditioned residual: 2.8161369402083843e-05
+iter 18, |residual|_2=5.357261526620309e-05
+preconditioned residual: 6.680651409674534e-05
+iter 19, |residual|_2=0.00014475245384631835
+preconditioned residual: 0.00017470038006107546
+iter 20, |residual|_2=0.00026950627532938964
+preconditioned residual: 0.00035563006286422875
+iter 21, |residual|_2=0.0002959095866750197
+preconditioned residual: 0.00043455280417236764
+iter 22, |residual|_2=0.00026199885891655327
+preconditioned residual: 0.0003883130395062866
+iter 23, |residual|_2=0.0001707910382673237
+preconditioned residual: 0.00020372924259133744
+iter 24, |residual|_2=6.88011898967647e-05
+preconditioned residual: 8.999270556169688e-05
+iter 25, |residual|_2=3.4527550024332236e-05
+preconditioned residual: 4.4053664526302515e-05
+iter 26, |residual|_2=1.4549067248364244e-05
+preconditioned residual: 2.1704743364629554e-05
+iter 27, |residual|_2=7.57567802838969e-06
+preconditioned residual: 9.461165176399825e-06
+iter 28, |residual|_2=3.1968758090517233e-06
+preconditioned residual: 4.180545313236671e-06
+iter 29, |residual|_2=1.344280058336061e-06
+preconditioned residual: 1.8844483247832023e-06
+iter 30, |residual|_2=6.832480199407455e-07
+[MGPCG] Converged at iter:  30  with final error:  6.832480199407455e-07  using time:  0.2179419994354248
+iter 0, |residual|_2=7.110605523229538
+preconditioned residual: 8.110258844386486
+iter 1, |residual|_2=1.9706448110642647
+preconditioned residual: 4.590034279622577
+iter 2, |residual|_2=2.0215743629955467
+preconditioned residual: 2.8912273707248475
+iter 3, |residual|_2=2.0610977955011327
+preconditioned residual: 3.18722862135587
+iter 4, |residual|_2=1.5386004843689893
+preconditioned residual: 1.6404681176154323
+iter 5, |residual|_2=0.4196305794934423
+preconditioned residual: 0.6346247120485222
+iter 6, |residual|_2=0.1758587613342912
+preconditioned residual: 0.20230176887830195
+iter 7, |residual|_2=0.06087250399282437
+preconditioned residual: 0.08118851081837052
+iter 8, |residual|_2=0.02291921038512738
+preconditioned residual: 0.02470543087235408
+iter 9, |residual|_2=0.006774066216191274
+preconditioned residual: 0.00883632319669024
+iter 10, |residual|_2=0.002654446032189206
+preconditioned residual: 0.0031963610793148706
+iter 11, |residual|_2=0.001321175124490124
+preconditioned residual: 0.001567182901834383
+iter 12, |residual|_2=0.0005580687622657482
+preconditioned residual: 0.000621329749897513
+iter 13, |residual|_2=0.0001686706293269135
+preconditioned residual: 0.00021857873324301248
+iter 14, |residual|_2=7.016098726565277e-05
+preconditioned residual: 8.503492526382372e-05
+iter 15, |residual|_2=2.5803690556461396e-05
+preconditioned residual: 3.698460403506384e-05
+iter 16, |residual|_2=1.708179211447769e-05
+preconditioned residual: 2.275569908752156e-05
+iter 17, |residual|_2=1.3333454100725763e-05
+preconditioned residual: 1.8375520707249172e-05
+iter 18, |residual|_2=2.033980597205919e-05
+preconditioned residual: 2.8035856642531462e-05
+iter 19, |residual|_2=6.568075541863736e-05
+preconditioned residual: 6.996185792949613e-05
+iter 20, |residual|_2=0.00011977957868544131
+preconditioned residual: 0.00017203730243326153
+iter 21, |residual|_2=0.0001999574955382971
+preconditioned residual: 0.0002956219493249375
+iter 22, |residual|_2=0.0003734250736488835
+preconditioned residual: 0.0005535359586367212
+iter 23, |residual|_2=0.000535298373934883
+preconditioned residual: 0.0006687282656344802
+iter 24, |residual|_2=0.0003250356540895788
+preconditioned residual: 0.0005227882857041042
+iter 25, |residual|_2=0.0004580201328373686
+preconditioned residual: 0.000577912373728763
+iter 26, |residual|_2=0.00048506010893498657
+preconditioned residual: 0.0005966370517547274
+iter 27, |residual|_2=0.00023057105964748495
+preconditioned residual: 0.0002841356729894026
+iter 28, |residual|_2=0.0001235272505716542
+preconditioned residual: 0.00015375740487105796
+iter 29, |residual|_2=5.826570489769746e-05
+preconditioned residual: 8.012268048160691e-05
+iter 30, |residual|_2=2.678066501035215e-05
+preconditioned residual: 4.032932175909303e-05
+iter 31, |residual|_2=1.614917512234366e-05
+preconditioned residual: 1.9990665836937954e-05
+iter 32, |residual|_2=7.189214542688491e-06
+preconditioned residual: 1.0318333923644717e-05
+iter 33, |residual|_2=3.243520835631532e-06
+preconditioned residual: 4.04233523012344e-06
+iter 34, |residual|_2=1.2080221787319717e-06
+preconditioned residual: 1.5926727038663624e-06
+iter 35, |residual|_2=4.652955267916345e-07
+[MGPCG] Converged at iter:  35  with final error:  4.652955267916345e-07  using time:  0.2554631233215332
+iter 0, |residual|_2=0.24222304483266965
+preconditioned residual: 0.2066552508537843
+iter 1, |residual|_2=0.04986237943127396
+preconditioned residual: 0.07478916726821802
+iter 2, |residual|_2=0.01530729261918158
+preconditioned residual: 0.019439200210804065
+iter 3, |residual|_2=0.005567881282596186
+preconditioned residual: 0.007896454668213254
+iter 4, |residual|_2=0.002282946027145141
+preconditioned residual: 0.0038810131047004722
+iter 5, |residual|_2=0.001617188705337923
+preconditioned residual: 0.0027314738313356382
+iter 6, |residual|_2=0.0023395571878926363
+preconditioned residual: 0.002824768514549276
+iter 7, |residual|_2=0.00102506864062435
+preconditioned residual: 0.0011815663490744946
+iter 8, |residual|_2=0.0003542631934621583
+preconditioned residual: 0.00047596480622184097
+iter 9, |residual|_2=0.00019541008041244854
+preconditioned residual: 0.0002496269137350846
+iter 10, |residual|_2=8.46925452508611e-05
+preconditioned residual: 0.00010198811935228733
+iter 11, |residual|_2=3.103684917185923e-05
+preconditioned residual: 3.834825920326249e-05
+iter 12, |residual|_2=1.02751073570936e-05
+preconditioned residual: 1.3637939772415765e-05
+iter 13, |residual|_2=4.492444867064168e-06
+preconditioned residual: 5.59148297106325e-06
+iter 14, |residual|_2=1.7235079822678585e-06
+preconditioned residual: 2.131523939957251e-06
+iter 15, |residual|_2=6.598265574914351e-07
+[MGPCG] Converged at iter:  15  with final error:  6.598265574914351e-07  using time:  0.10677003860473633
+iter 0, |residual|_2=0.26991951661245844
+preconditioned residual: 0.3394901036005537
+iter 1, |residual|_2=0.0987261292950006
+preconditioned residual: 0.21498596512928458
+iter 2, |residual|_2=0.12996918094038
+preconditioned residual: 0.19334089788143163
+iter 3, |residual|_2=0.10836431464533798
+preconditioned residual: 0.1728381297177633
+iter 4, |residual|_2=0.057834166175293994
+preconditioned residual: 0.07211202975105094
+iter 5, |residual|_2=0.022090296274789777
+preconditioned residual: 0.031051892553668713
+iter 6, |residual|_2=0.007847129452668836
+preconditioned residual: 0.010492207807877537
+iter 7, |residual|_2=0.0034384667633622448
+preconditioned residual: 0.0042882862514354225
+iter 8, |residual|_2=0.0011264862829969574
+preconditioned residual: 0.001417239210681752
+iter 9, |residual|_2=0.0004083552102486804
+preconditioned residual: 0.0005719177947947415
+iter 10, |residual|_2=0.0002408324768601786
+preconditioned residual: 0.00027679157167705045
+iter 11, |residual|_2=9.400976200606856e-05
+preconditioned residual: 0.00011496057253104422
+iter 12, |residual|_2=3.3048395488988875e-05
+preconditioned residual: 3.9639328088013664e-05
+iter 13, |residual|_2=1.2265443490503685e-05
+preconditioned residual: 1.7549016623376467e-05
+iter 14, |residual|_2=6.322244592586686e-06
+preconditioned residual: 8.205933887923638e-06
+iter 15, |residual|_2=2.786143126145359e-06
+preconditioned residual: 3.369315662449633e-06
+iter 16, |residual|_2=9.114618503934055e-07
+[MGPCG] Converged at iter:  16  with final error:  9.114618503934055e-07  using time:  0.1153719425201416
+iter 0, |residual|_2=0.15092419435366003
+preconditioned residual: 0.18312655518232723
+iter 1, |residual|_2=0.04375584075887153
+preconditioned residual: 0.07212164751162681
+iter 2, |residual|_2=0.019514973384988674
+preconditioned residual: 0.03340647465500529
+iter 3, |residual|_2=0.01749347630364118
+preconditioned residual: 0.028737612135456496
+iter 4, |residual|_2=0.019142099945256025
+preconditioned residual: 0.024232351469566555
+iter 5, |residual|_2=0.008736820226755993
+preconditioned residual: 0.011341986058215727
+iter 6, |residual|_2=0.0028447225661315995
+preconditioned residual: 0.004472404744513737
+iter 7, |residual|_2=0.001426908007580251
+preconditioned residual: 0.001959337286440285
+iter 8, |residual|_2=0.0006183550285306259
+preconditioned residual: 0.0008494424032850826
+iter 9, |residual|_2=0.00023552972040546418
+preconditioned residual: 0.00030184078130451674
+iter 10, |residual|_2=0.00011105322692436489
+preconditioned residual: 0.00014538488040581528
+iter 11, |residual|_2=5.121341371133911e-05
+preconditioned residual: 6.117589654143711e-05
+iter 12, |residual|_2=1.9050059364658462e-05
+preconditioned residual: 2.768744418692976e-05
+iter 13, |residual|_2=9.386517797733326e-06
+preconditioned residual: 1.1142317749921712e-05
+iter 14, |residual|_2=3.199190377055435e-06
+preconditioned residual: 4.418400224543594e-06
+iter 15, |residual|_2=1.4910114480306776e-06
+preconditioned residual: 1.7252289426257737e-06
+iter 16, |residual|_2=5.128165620878156e-07
+[MGPCG] Converged at iter:  16  with final error:  5.128165620878156e-07  using time:  0.1219179630279541
+[Backprop] Start episode 0, total idx 9, inner steps 9.
+
+[Backprop] Start episode 0, total idx 8, inner steps 8.
+
+[Backprop] Start episode 0, total idx 7, inner steps 7.
+
+[Backprop] Start episode 0, total idx 6, inner steps 6.
+
+[Backprop] Start episode 0, total idx 5, inner steps 5.
+
+[Backprop] Start episode 0, total idx 4, inner steps 4.
+
+[Backprop] Start episode 0, total idx 3, inner steps 3.
+
+[Backprop] Start episode 0, total idx 2, inner steps 2.
+
+[Backprop] Start episode 0, total idx 1, inner steps 1.
+
+[Backprop] Start episode 0, total idx 0, inner steps 0.
+
+[Backprop] Episode 0 took 16.9664 seconds.
+
+iter 0, |residual|_2=0.0842637831341449
+preconditioned residual: 0.10785889594745202
+iter 1, |residual|_2=0.02333960104061965
+preconditioned residual: 0.03853063444945688
+iter 2, |residual|_2=0.010276136327683606
+preconditioned residual: 0.01928735307346372
+iter 3, |residual|_2=0.010352680406283852
+preconditioned residual: 0.016346393076941416
+iter 4, |residual|_2=0.009922473799173223
+preconditioned residual: 0.013427564229754217
+iter 5, |residual|_2=0.0043251747254050505
+preconditioned residual: 0.0055594831788096264
+iter 6, |residual|_2=0.001339745638435976
+preconditioned residual: 0.0019228410366019628
+iter 7, |residual|_2=0.0005952657593733735
+preconditioned residual: 0.000877753144871435
+iter 8, |residual|_2=0.00028512049888363946
+preconditioned residual: 0.00044000625155610673
+iter 9, |residual|_2=0.00012022242814397679
+preconditioned residual: 0.00015728678713897843
+iter 10, |residual|_2=5.3735227772693535e-05
+preconditioned residual: 7.467917001827377e-05
+iter 11, |residual|_2=2.531861643775453e-05
+preconditioned residual: 3.0192610767113793e-05
+iter 12, |residual|_2=9.673264133996464e-06
+preconditioned residual: 1.4520245452191629e-05
+iter 13, |residual|_2=4.819181374611259e-06
+preconditioned residual: 5.838005346138837e-06
+iter 14, |residual|_2=1.7204442186244797e-06
+preconditioned residual: 2.2920876928747426e-06
+iter 15, |residual|_2=6.252272983522165e-07
+[MGPCG] Converged at iter:  15  with final error:  6.252272983522165e-07  using time:  0.10874104499816895

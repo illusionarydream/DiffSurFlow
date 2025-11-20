@@ -41,6 +41,27 @@ def copy_to(source: ti.template(), dest: ti.template()):
         dest[I] = source[I]
 
 
+# sample functions with zero boundary
+@ti.func
+def sample2D_zero_boundary(qf: ti.template(), u: float, v: float):
+    u_dim, v_dim = qf.shape
+    i, j = int(u), int(v)
+    ret = 0.0
+    if 0 <= i < u_dim and 0 <= j < v_dim:
+        ret = qf[i, j]
+    return ret
+
+
+@ti.func
+def sample3D_zero_boundary(qf: ti.template(), u: float, v: float, w: float):
+    u_dim, v_dim, w_dim = qf.shape
+    i, j, k = int(u), int(v), int(w)
+    ret = 0.0
+    if 0 <= i < u_dim and 0 <= j < v_dim and 0 <= k < w_dim:
+        ret = qf[i, j, k]
+    return ret
+
+
 # sample functions
 @ti.func
 def sample2D(qf: ti.template(), u: float, v: float):

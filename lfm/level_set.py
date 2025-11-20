@@ -543,7 +543,7 @@ class NeuralLevelSet3D:
         ]
 
         # Orientation parameters
-        self.object_num = 33
+        self.object_num = 7
         self.obj_centers = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_scales = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_offset = ti.field(dtype=self.real, shape=(2 * self.object_num), needs_grad=self.needs_grad)
@@ -718,16 +718,17 @@ class NeuralLevelSet3D:
             # min_sdf = ti.min(min_sdf, self.query_phi(ti.Vector([x, y, z]), 8, self.phi2))
             # min_sdf = ti.min(min_sdf, self.query_phi(ti.Vector([x, y, z]), 9, self.phi3))
 
-            # ! WARNING: no overlap
+            # ! WARNING: NO OVERLAP!!!
             min_sdf = self.query_phi(ti.Vector([x, y, z]), id, phi0)
-            if min_sdf < 3 * self.dx:
+            if min_sdf < 4 * self.dx:
                 self.phi[I] = ti.min(self.phi_constant[I], min_sdf)
 
         for I in ti.grouped(self.cell_index):
             D = self.super_sample_rate
             for i, j, k in ti.ndrange(D + 1, D + 1, D + 1):
                 idx = I * D + ti.Vector([i, j, k])
-                if self.phi[idx] < ti.min(0.0, self.phi_constant[idx]):
+                # ! WARNING: NO OVERLAP!!!
+                if self.cell_index[I] == -1 and self.phi[idx] < ti.min(0.0, self.phi_constant[idx]):
                     self.cell_index[I] = id
 
     @ti.kernel
@@ -747,9 +748,9 @@ class NeuralLevelSet3D:
                 dphi_dz = 0.25 * ((phi001 - phi000) + (phi011 - phi010) + (phi101 - phi100) + (phi111 - phi110))
                 grad = ti.Vector([dphi_dx, dphi_dy, dphi_dz])
 
-                normal += grad / (grad.norm() + 1e-9)
+                normal += grad / (grad.norm() + 1e-6)
 
-            self.cell_normal[I] = normal / (normal.norm() + 1e-9)
+            self.cell_normal[I] = normal / (normal.norm() + 1e-6)
 
     @ti.kernel
     def init_mac_type(self):
@@ -773,9 +774,9 @@ class NeuralLevelSet3D:
                 self.mac_types[0].data[0][I] = level_set_utils.SOLID
 
             # boundary condition
-            if I[0] < 1:
+            if I[0] < 1 and self.mac_types[0].data[0][I] == level_set_utils.FLUID:
                 self.mac_types[0].data[0][I] = self.boundary_types[0, 0]
-            if I[0] > self.res[0] - 1:
+            if I[0] > self.res[0] - 1 and self.mac_types[0].data[0][I] == level_set_utils.FLUID:
                 self.mac_types[0].data[0][I] = self.boundary_types[0, 1]
 
         # vertical face
@@ -791,9 +792,9 @@ class NeuralLevelSet3D:
                 self.mac_types[0].data[1][I] = level_set_utils.SOLID
 
             # boundary condition
-            if I[1] < 1:
+            if I[1] < 1 and self.mac_types[0].data[1][I] == level_set_utils.FLUID:
                 self.mac_types[0].data[1][I] = self.boundary_types[1, 0]
-            if I[1] > self.res[1] - 1:
+            if I[1] > self.res[1] - 1 and self.mac_types[0].data[1][I] == level_set_utils.FLUID:
                 self.mac_types[0].data[1][I] = self.boundary_types[1, 1]
 
         # depth face
@@ -808,9 +809,9 @@ class NeuralLevelSet3D:
             else:
                 self.mac_types[0].data[2][I] = level_set_utils.SOLID
             # boundary condition
-            if I[2] < 1:
+            if I[2] < 1 and self.mac_types[0].data[2][I] == level_set_utils.FLUID:
                 self.mac_types[0].data[2][I] = self.boundary_types[2, 0]
-            if I[2] > self.res[2] - 1:
+            if I[2] > self.res[2] - 1 and self.mac_types[0].data[2][I] == level_set_utils.FLUID:
                 self.mac_types[0].data[2][I] = self.boundary_types[2, 1]
 
         for l in ti.static(range(1, self.n_mg_levels)):
@@ -1225,129 +1226,181 @@ class NeuralLevelSet3D:
         # self.obj_thetas[0] = 1.57  # constant2
 
         # ? debug: city5
-        # self.path_list = [
-        #     "dataset/constant5.npy",
-        #     "dataset/building8.npy",
-        # ]
-        # # fmt: off
-        # self.obj_centers.from_numpy(
-        #     np.array(
-        #         [
-        #             0.42, 1.8, 0.09, # b8
-        #             0.32, 1.5, 0.09,
-        #             0.4, 0.8, 0.09,
-        #             0.7, 0.5, 0.09,
-        #         ]
-        #     ).astype(np.float32)
-        # )
-        # self.obj_scales.from_numpy(
-        #     np.array(
-        #         [
-        #             0.4, 0.4, 0.2, # b8
-        #             0.4, 0.4, 0.2,
-        #             0.4, 0.4, 0.2,
-        #             0.4, 0.4, 0.2,
-        #         ]
-        #     ).astype(np.float32)
-        # )
-        # fmt: on
-
-        # ? debug: city7
         self.path_list = [
-            "dataset/building1.npy",
-            "dataset/building2.npy",
-            "dataset/building3.npy",
-            "dataset/building4.npy",
-            "dataset/building5.npy",
-            "dataset/building6.npy",
-            "dataset/building7.npy",
             "dataset/building8.npy",
-            "dataset/building9.npy",
-            "dataset/building11.npy",
-            "dataset/building13.npy",
-            "dataset/building14.npy",
-            "dataset/building15.npy",
+            "dataset/building16.npy",
+            "dataset/building18.npy",
         ]
         # fmt: off
         self.obj_centers.from_numpy(
             np.array(
                 [
-                    1.60, 2.50, 0.49, # b1
-                    1.05, 2.85, 0.44, # b2
-                    1.46, 3.50, 0.49, # b3
-                    2.60, 2.50, 0.39, # b4
-                    2.60, 3.40, 0.49, # b5
-                    2.55, 1.55, 0.34, # b6
-                    3.50, 2.50, 0.39, # b7
-                    3.40, 3.50, 0.29, # b8
-                    3.65, 3.65, 0.44,
-                    3.70, 3.30, 0.39, 
-                    0.60, 3.50, 0.49, # b9
-                    2.30, 0.50, 0.19, # b11
-                    2.80, 0.80, 0.19, 
-                    3.25, 1.00, 0.19, 
-                    2.30, 1.00, 0.19, 
-                    3.25, 0.50, 0.19, 
-                    3.25, 1.50, 0.19, 
-                    3.70, 1.20, 0.19, 
-                    3.70, 0.70, 0.19, 
-                    3.70, 1.70, 0.19, 
-                    0.50, 0.50, 0.19, # b13
-                    0.90, 0.70, 0.19, 
-                    1.30, 0.50, 0.19,
-                    1.70, 0.70, 0.19,
-                    1.70, 1.30, 0.19, 
-                    1.30, 1.10, 0.19, 
-                    0.90, 1.30, 0.19, 
-                    0.50, 1.10, 0.19, 
-                    1.30, 1.70, 0.19,
-                    0.50, 1.70, 0.19,
-                    0.50, 1.10, 0.19, 
-                    0.65, 2.40, 0.19, # b14
-                    0.60, 2.80, 0.19, # b15
+                    0.50, 1.90, 0.09, # b8
+                    0.35, 1.70, 0.09,
+                    0.30, 1.45, 0.09,
+                    0.32, 1.20, 0.09,
+                    0.40, 0.95, 0.09,
+                    0.65, 0.60, 0.14, # b16
+                    0.78, 1.39, 0.70, # b18
                 ]
             ).astype(np.float32)
         )
         self.obj_scales.from_numpy(
             np.array(
                 [
-                    1.00, 1.00, 1.00,
-                    0.90, 0.90, 0.90,
-                    1.40, 1.40, 1.00,
-                    0.80, 0.80, 0.80,
-                    1.00, 1.00, 1.00,
-                    0.70, 0.70, 0.70,
-                    0.80, 0.80, 0.80,
-                    0.60, 0.60, 0.60,
-                    0.90, 0.90, 0.90,
-                    0.80, 0.80, 0.80,
-                    1.00, 1.00, 1.00,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.40, 0.40, 0.40,
-                    0.80, 0.80, 0.80,
-                    1.20, 1.20, 1.00,
+                    0.40, 0.40, 0.20,
+                    0.40, 0.40, 0.20,
+                    0.40, 0.40, 0.20,
+                    0.40, 0.40, 0.20,
+                    0.40, 0.40, 0.20,
+                    0.30, 0.30, 0.30,
+                    0.18, 0.18, 0.18,
                 ]
             ).astype(np.float32)
         )
         # fmt: on
+        # constant setting for building16 and building17
+
+        self.obj_thetas[5] = 1.0  # building16
+        self.obj_thetas[6] = 1.0  # building18
+
+        # ? debug: city6
+        self.path_list = [
+            "dataset/building11.npy",
+            "dataset/building13.npy",
+            "dataset/building16.npy",
+        ]
+
+        # fmt: off
+        self.obj_centers.from_numpy(
+            np.array(
+                [
+                    0.80, 1.90, 0.09, # b11
+                    0.70, 1.60, 0.09,
+                    0.60, 1.30, 0.09,
+                    0.40, 1.00, 0.09,
+                    0.30, 1.50, 0.09,
+                    0.27, 1.80, 0.09,
+                    0.84, 0.55, 0.09, # b13
+                    0.25, 0.45, 0.19, # b16
+                ]
+            ).astype(np.float32)
+        )
+        self.obj_scales.from_numpy(
+            np.array(
+                [
+                    0.20, 0.20, 0.20,
+                    0.20, 0.20, 0.20,
+                    0.20, 0.20, 0.20,
+                    0.20, 0.20, 0.20,
+                    0.20, 0.20, 0.20,
+                    0.20, 0.20, 0.20,
+                    0.40, 0.40, 0.20,
+                    0.40, 0.40, 0.40,                    
+                ]
+            ).astype(np.float32)
+        )
+        # fmt: on
+
+        self.obj_thetas[6] = 1.0  # building16
+        self.obj_thetas[7] = 1.0  # building18
+
+        # ? debug: city7
+        # self.path_list = [
+        #     "dataset/building1.npy",
+        #     "dataset/building2.npy",
+        #     "dataset/building3.npy",
+        #     "dataset/building4.npy",
+        #     "dataset/building5.npy",
+        #     "dataset/building6.npy",
+        #     "dataset/building7.npy",
+        #     "dataset/building8.npy",
+        #     "dataset/building9.npy",
+        #     "dataset/building11.npy",
+        #     "dataset/building13.npy",
+        #     "dataset/building14.npy",
+        #     "dataset/building15.npy",
+        # ]
+        # # fmt: off
+        # self.obj_centers.from_numpy(
+        #     np.array(
+        #         [
+        #             1.60, 2.50, 0.49, # b1
+        #             1.05, 2.85, 0.44, # b2
+        #             1.46, 3.50, 0.49, # b3
+        #             2.60, 2.50, 0.39, # b4
+        #             2.60, 3.40, 0.49, # b5
+        #             2.55, 1.55, 0.34, # b6
+        #             3.50, 2.50, 0.39, # b7
+        #             3.40, 3.50, 0.29, # b8
+        #             3.65, 3.65, 0.44,
+        #             3.70, 3.30, 0.39,
+        #             0.60, 3.50, 0.49, # b9
+        #             2.30, 0.50, 0.19, # b11
+        #             2.80, 0.80, 0.19,
+        #             3.25, 1.00, 0.19,
+        #             2.30, 1.00, 0.19,
+        #             3.25, 0.50, 0.19,
+        #             3.25, 1.50, 0.19,
+        #             3.70, 1.20, 0.19,
+        #             3.70, 0.70, 0.19,
+        #             3.70, 1.70, 0.19,
+        #             0.50, 0.50, 0.19, # b13
+        #             0.90, 0.70, 0.19,
+        #             1.30, 0.50, 0.19,
+        #             1.70, 0.70, 0.19,
+        #             1.70, 1.30, 0.19,
+        #             1.30, 1.10, 0.19,
+        #             0.90, 1.30, 0.19,
+        #             0.50, 1.10, 0.19,
+        #             1.30, 1.70, 0.19,
+        #             0.50, 1.70, 0.19,
+        #             0.50, 1.10, 0.19,
+        #             0.65, 2.40, 0.19, # b14
+        #             0.60, 2.80, 0.19, # b15
+        #         ]
+        #     ).astype(np.float32)
+        # )
+        # self.obj_scales.from_numpy(
+        #     np.array(
+        #         [
+        #             1.00, 1.00, 1.00,
+        #             0.90, 0.90, 0.90,
+        #             1.40, 1.40, 1.00,
+        #             0.80, 0.80, 0.80,
+        #             1.00, 1.00, 1.00,
+        #             0.70, 0.70, 0.70,
+        #             0.80, 0.80, 0.80,
+        #             0.60, 0.60, 0.60,
+        #             0.90, 0.90, 0.90,
+        #             0.80, 0.80, 0.80,
+        #             1.00, 1.00, 1.00,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.40, 0.40, 0.40,
+        #             0.80, 0.80, 0.80,
+        #             1.20, 1.20, 1.00,
+        #         ]
+        #     ).astype(np.float32)
+        # )
+        # # fmt: on
 
     # * Main function
     def init_levelset(self):
@@ -1398,50 +1451,54 @@ class NeuralLevelSet3D:
         #     self.init_phi(i, self.phi0)
 
         # ? debug: city5
-        # # constant background
-        # self.load_levelset(self.phi_constant, self.path_list[0])
-        # taichi_utils.copy_to(self.phi_constant, self.phi)
-
-        # # building overlay
-        # self.load_levelset(self.phi0, self.path_list[1])
-        # for i in range(0, 4):
-        #     self.init_phi(i, self.phi0)
-
-        # ? debug: city7
         # constant background
-        self.load_levelset(self.phi_constant, "dataset/city7.npy")
+        self.load_levelset(self.phi_constant, "dataset/city5.npy")
         taichi_utils.copy_to(self.phi_constant, self.phi)
 
         # building overlay
         self.load_levelset(self.phi0, self.path_list[0])
-        self.init_phi(0, self.phi0)
+        for i in range(0, 5):
+            self.init_phi(i, self.phi0)
         self.load_levelset(self.phi0, self.path_list[1])
-        self.init_phi(1, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[2])
-        self.init_phi(2, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[3])
-        self.init_phi(3, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[4])
-        self.init_phi(4, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[5])
         self.init_phi(5, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[6])
+        self.load_levelset(self.phi0, self.path_list[2])
         self.init_phi(6, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[7])
-        for i in range(3):
-            self.init_phi(7 + i, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[8])
-        self.init_phi(10, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[9])
-        for i in range(9):
-            self.init_phi(11 + i, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[10])
-        for i in range(11):
-            self.init_phi(20 + i, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[11])
-        self.init_phi(31, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[12])
-        self.init_phi(32, self.phi0)
+
+        # ? debug: city7
+        # # constant background
+        # self.load_levelset(self.phi_constant, "dataset/city7.npy")
+        # taichi_utils.copy_to(self.phi_constant, self.phi)
+
+        # # building overlay
+        # self.load_levelset(self.phi0, self.path_list[0])
+        # self.init_phi(0, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[1])
+        # self.init_phi(1, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[2])
+        # self.init_phi(2, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[3])
+        # self.init_phi(3, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[4])
+        # self.init_phi(4, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[5])
+        # self.init_phi(5, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[6])
+        # self.init_phi(6, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[7])
+        # for i in range(3):
+        #     self.init_phi(7 + i, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[8])
+        # self.init_phi(10, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[9])
+        # for i in range(9):
+        #     self.init_phi(11 + i, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[10])
+        # for i in range(11):
+        #     self.init_phi(20 + i, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[11])
+        # self.init_phi(31, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[12])
+        # self.init_phi(32, self.phi0)
 
         # cell normal inti: phi -> cell_normal
         self.init_cell_normal()
@@ -1507,40 +1564,48 @@ class NeuralLevelSet3D:
         #     self.init_phi.grad(i, self.phi0)
 
         # ? city5
-        # self.load_levelset(self.phi0, self.path_list[1])
-        # for i in reversed(range(0, 4)):
-        #     self.init_phi.grad(i, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[2])
+        self.init_phi.grad(6, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[1])
+        self.init_phi.grad(5, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[0])
+        for i in reversed(range(0, 5)):
+            self.init_phi.grad(i, self.phi0)
+
+        # ? debug
+        # self.load_levelset(self.phi0, self.path_list[0])
+        # self.init_phi.grad(0, self.phi0)
 
         # ? city7
-        self.load_levelset(self.phi0, self.path_list[12])
-        self.init_phi.grad(32, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[11])
-        self.init_phi.grad(31, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[10])
-        for i in reversed(range(11)):
-            self.init_phi.grad(20 + i, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[9])
-        for i in reversed(range(9)):
-            self.init_phi.grad(11 + i, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[8])
-        self.init_phi.grad(10, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[7])
-        for i in reversed(range(3)):
-            self.init_phi.grad(7 + i, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[6])
-        self.init_phi.grad(6, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[5])
-        self.init_phi.grad(5, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[4])
-        self.init_phi.grad(4, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[3])
-        self.init_phi.grad(3, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[2])
-        self.init_phi.grad(2, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[1])
-        self.init_phi.grad(1, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[0])
-        self.init_phi.grad(0, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[12])
+        # self.init_phi.grad(32, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[11])
+        # self.init_phi.grad(31, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[10])
+        # for i in reversed(range(11)):
+        #     self.init_phi.grad(20 + i, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[9])
+        # for i in reversed(range(9)):
+        #     self.init_phi.grad(11 + i, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[8])
+        # self.init_phi.grad(10, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[7])
+        # for i in reversed(range(3)):
+        #     self.init_phi.grad(7 + i, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[6])
+        # self.init_phi.grad(6, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[5])
+        # self.init_phi.grad(5, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[4])
+        # self.init_phi.grad(4, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[3])
+        # self.init_phi.grad(3, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[2])
+        # self.init_phi.grad(2, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[1])
+        # self.init_phi.grad(1, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[0])
+        # self.init_phi.grad(0, self.phi0)
 
     # * Gradient
     def clear_grad(self):

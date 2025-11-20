@@ -192,9 +192,9 @@ class LossFunc:
         #         self.P_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uz_alpha[i, j, k] - uz_alpha[i, j, k + 1])
 
         # drag force
-        for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
-            if 5 < j < p.shape[2] - 5 and k > 0:
-                self.D_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uy_alpha[i, j, k] - uy_alpha[i, j + 1, k])
+        # for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
+        #     if 5 < j < p.shape[2] - 5 and k > 0:
+        #         self.D_sum[loss_idx] += p[P_step, i, j, k] / delta_t * (uy_alpha[i, j, k] - uy_alpha[i, j + 1, k])
 
         # minimize maximum pressure
         # for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
@@ -226,32 +226,34 @@ class LossFunc:
         #             # print(i, j, k, p[P_step, i, j, k], ti.sqrt(dS_square))
 
         # minimize pressure force
-        # for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
-        #     if cell_index[i, j, k] >= 0 and k > 0:
-        #         sx = ux_alpha[i, j, k] - ux_alpha[i + 1, j, k]
-        #         sy = uy_alpha[i, j, k] - uy_alpha[i, j + 1, k]
-        #         sz = uz_alpha[i, j, k] - uz_alpha[i, j, k + 1]
-        #         dS_square = sx**2 + sy**2 + sz**2
+        for i, j, k in ti.ndrange(p.shape[1], p.shape[2], p.shape[3]):
+            if cell_index[i, j, k] >= 0 and k > 0:
+                sx = ux_alpha[i, j, k] - ux_alpha[i + 1, j, k]
+                sy = uy_alpha[i, j, k] - uy_alpha[i, j + 1, k]
+                sz = uz_alpha[i, j, k] - uz_alpha[i, j, k + 1]
+                dS_square = sx**2 + sy**2 + sz**2
 
-        #         if dS_square > 0.0 and ti.abs(p[P_step, i, j, k]) > 0.0:
-        #             obj_idx = cell_index[i, j, k]
-        #             self.V_sum[loss_idx, obj_idx] += p[P_step, i, j, k] * ti.sqrt(dS_square) * cell_normal[i, j, k]
+                if dS_square > eps and ti.abs(p[P_step, i, j, k]) > 0.0:
+                    obj_idx = cell_index[i, j, k]
+                    self.V_sum[loss_idx, obj_idx] += p[P_step, i, j, k] * ti.sqrt(dS_square) * cell_normal[i, j, k]
 
     @ti.kernel
     def compute_pressure_final3D(self, N: int):
         for idx in range(N):
             # self.U_sum[None] -= self.P_sum[idx] * self.k_vel / N  # lift force
-            self.U_sum[None] += self.D_sum[idx] * self.k_vel / N  # drag force
+            # self.U_sum[None] += self.D_sum[idx] * self.k_vel / N  # drag force
             # self.U_sum[None] += (20.0 * self.D_sum[idx] - self.P_sum[idx]) * self.k_vel / N  # lift-to-drag ratio
             # self.U_sum[None] += self.D_sum[idx] / self.P_sum[idx] * self.k_vel / N  # minimize pressure
-            # for obj_idx in ti.static(range(100)):
-            #     # only x, y components
-            #     f_proj_square = self.V_sum[idx, obj_idx][0] ** 2 + self.V_sum[idx, obj_idx][1] ** 2
-            #     self.U_sum[None] += f_proj_square * self.k_vel / N  # minimize pressure force magnitude
+            for obj_idx in ti.static(range(100)):
+                # only x, y components
+                f_proj_square = self.V_sum[idx, obj_idx][0] ** 2 + self.V_sum[idx, obj_idx][1] ** 2
+                self.U_sum[None] += f_proj_square * self.k_vel / N  # minimize pressure force magnitude
 
-            # ? debug
-            # for obj_idx in ti.static(range(10)):
-            #     print(idx, self.V_sum[idx, obj_idx])
+        # ? debug
+        ti.loop_config(serialize=True)
+        for idx in range(N):
+            for obj_idx in ti.static(range(10)):
+                print(obj_idx, self.V_sum[idx, obj_idx])
 
     @ti.kernel
     def compute_param_L2(

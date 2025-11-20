@@ -93,7 +93,7 @@ class Simulator:
             self.pfm_dyn.level_set.init_control_params(params_list)
         else:
             self.pfm_dyn.level_set.init_control_params([self.diy1])  # diy is assigned as theta.
-        # self.pfm_dyn.level_set.load_ckpts("logs/difflfm_test3D_diff1/checkpoints/ckpt_14.npz")
+        # self.pfm_dyn.level_set.load_ckpts("logs/difflfm_test3D_diff0/checkpoints/ckpt_80.npz")
 
         # * set goal smoke color
 
@@ -615,8 +615,9 @@ class Simulator:
         #     *self.pfm_dyn.level_set.mac_alpha[0].data,
         #     *self.pfm_dyn.level_set.mac_types[0].data,
         #     self.pfm_dyn.level_set.cell_index,
+        #     self.pfm_dyn.level_set.cell_normal,
         #     delta_t=self.fixed_dt,
-        #     P_step=5,
+        #     P_step=self.reinit_every // 2 + 1,
         #     loss_idx=0,
         # )
         # self.intermediate_loss_list.append(episode_idx)
@@ -708,8 +709,8 @@ class Simulator:
         """
         Grid search different initial state.
         """
-        param_list = np.linspace(-3.14, 3.14, 400)
-        # param_list = [2.05955679, 2.06094183]  # 2.05955679 2.06094183
+        param_list = np.linspace(-1.4, 1.6, 20)
+        # param_list = [-0.77, 0.0]  # 2.05955679 2.06094183
         print("Grid search parameters:", param_list)
 
         for param in param_list:

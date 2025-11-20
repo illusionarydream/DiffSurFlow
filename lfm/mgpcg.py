@@ -89,9 +89,11 @@ class MGPCG:
         # Select function by dimension
         if self.dim == 2:
             self.neighbor_sum = self.neighbor_sum2D
+            self.off_diagonal_sum = self.off_diagonal_sum2D
             self.num_fluid_neighbors = self.num_fluid_neighbors2D
         elif self.dim == 3:
             self.neighbor_sum = self.neighbor_sum3D
+            self.off_diagonal_sum = self.off_diagonal_sum3D
             self.num_fluid_neighbors = self.num_fluid_neighbors3D
 
     @ti.func
@@ -140,13 +142,13 @@ class MGPCG:
         ret = ti.cast(0.0, self.real)
         i, j = I[0], I[1]
         if self.mac_types[l].data[0][i, j] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[0][i, j] * sample2D(x, i - 1, j)
+            ret += self.mac_alpha[l].data[0][i, j] * sample2D_zero_boundary(x, i - 1, j)
         if self.mac_types[l].data[0][i + 1, j] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[0][i + 1, j] * sample2D(x, i + 1, j)
+            ret += self.mac_alpha[l].data[0][i + 1, j] * sample2D_zero_boundary(x, i + 1, j)
         if self.mac_types[l].data[1][i, j] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[1][i, j] * sample2D(x, i, j - 1)
+            ret += self.mac_alpha[l].data[1][i, j] * sample2D_zero_boundary(x, i, j - 1)
         if self.mac_types[l].data[1][i, j + 1] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[1][i, j + 1] * sample2D(x, i, j + 1)
+            ret += self.mac_alpha[l].data[1][i, j + 1] * sample2D_zero_boundary(x, i, j + 1)
         return ret
 
     @ti.func
@@ -158,17 +160,49 @@ class MGPCG:
         ret = ti.cast(0.0, self.real)
         i, j, k = I[0], I[1], I[2]
         if self.mac_types[l].data[0][i, j, k] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[0][i, j, k] * sample3D(x, i - 1, j, k)
+            ret += self.mac_alpha[l].data[0][i, j, k] * sample3D_zero_boundary(x, i - 1, j, k)
         if self.mac_types[l].data[0][i + 1, j, k] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[0][i + 1, j, k] * sample3D(x, i + 1, j, k)
+            ret += self.mac_alpha[l].data[0][i + 1, j, k] * sample3D_zero_boundary(x, i + 1, j, k)
         if self.mac_types[l].data[1][i, j, k] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[1][i, j, k] * sample3D(x, i, j - 1, k)
+            ret += self.mac_alpha[l].data[1][i, j, k] * sample3D_zero_boundary(x, i, j - 1, k)
         if self.mac_types[l].data[1][i, j + 1, k] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[1][i, j + 1, k] * sample3D(x, i, j + 1, k)
+            ret += self.mac_alpha[l].data[1][i, j + 1, k] * sample3D_zero_boundary(x, i, j + 1, k)
         if self.mac_types[l].data[2][i, j, k] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[2][i, j, k] * sample3D(x, i, j, k - 1)
+            ret += self.mac_alpha[l].data[2][i, j, k] * sample3D_zero_boundary(x, i, j, k - 1)
         if self.mac_types[l].data[2][i, j, k + 1] == level_set_utils.FLUID:
-            ret += self.mac_alpha[l].data[2][i, j, k + 1] * sample3D(x, i, j, k + 1)
+            ret += self.mac_alpha[l].data[2][i, j, k + 1] * sample3D_zero_boundary(x, i, j, k + 1)
+        return ret
+
+    @ti.func
+    def off_diagonal_sum2D(self, I: ti.template(), l: ti.template()):
+        ret = ti.cast(0.0, self.real)
+        i, j = I[0], I[1]
+        if self.mac_types[l].data[0][i, j] == level_set_utils.FLUID:
+            ret += self.mac_alpha[l].data[0][i, j]
+        if self.mac_types[l].data[0][i + 1, j] == level_set_utils.FLUID:
+            ret += self.mac_alpha[l].data[0][i + 1, j]
+        if self.mac_types[l].data[1][i, j] == level_set_utils.FLUID:
+            ret += self.mac_alpha[l].data[1][i, j]
+        if self.mac_types[l].data[1][i, j + 1] == level_set_utils.FLUID:
+            ret += self.mac_alpha[l].data[1][i, j + 1]
+        return ret
+
+    @ti.func
+    def off_diagonal_sum3D(self, I: ti.template(), l: ti.template()):
+        ret = ti.cast(0.0, self.real)
+        i, j, k = I[0], I[1], I[2]
+        if self.mac_types[l].data[0][i, j, k] == level_set_utils.FLUID:
+            ret += self.mac_alpha[l].data[0][i, j, k]
+        if self.mac_types[l].data[0][i + 1, j, k] == level_set_utils.FLUID:
+            ret += self.mac_alpha[l].data[0][i + 1, j, k]
+        if self.mac_types[l].data[1][i, j, k] == level_set_utils.FLUID:
+            ret += self.mac_alpha[l].data[1][i, j, k]
+        if self.mac_types[l].data[1][i, j + 1, k] == level_set_utils.FLUID:
+            ret += self.mac_alpha[l].data[1][i, j + 1, k]
+        if self.mac_types[l].data[2][i, j, k] == level_set_utils.FLUID:
+            ret += self.mac_alpha[l].data[2][i, j, k]
+        if self.mac_types[l].data[2][i, j, k + 1] == level_set_utils.FLUID:
+            ret += self.mac_alpha[l].data[2][i, j, k + 1]
         return ret
 
     @ti.func
@@ -182,8 +216,8 @@ class MGPCG:
         """
         num = (
             self.mac_alpha[l].data[0][I[0], I[1]]
-            + self.mac_alpha[l].data[1][I[0], I[1]]
             + self.mac_alpha[l].data[0][I[0] + 1, I[1]]
+            + self.mac_alpha[l].data[1][I[0], I[1]]
             + self.mac_alpha[l].data[1][I[0], I[1] + 1]
         )
         return num
@@ -199,29 +233,39 @@ class MGPCG:
         """
         num = (
             self.mac_alpha[l].data[0][I[0], I[1], I[2]]
-            + self.mac_alpha[l].data[1][I[0], I[1], I[2]]
-            + self.mac_alpha[l].data[2][I[0], I[1], I[2]]
             + self.mac_alpha[l].data[0][I[0] + 1, I[1], I[2]]
+            + self.mac_alpha[l].data[1][I[0], I[1], I[2]]
             + self.mac_alpha[l].data[1][I[0], I[1] + 1, I[2]]
+            + self.mac_alpha[l].data[2][I[0], I[1], I[2]]
             + self.mac_alpha[l].data[2][I[0], I[1], I[2] + 1]
         )
         return num
 
     @ti.kernel
-    def compute_Ap(self, l: ti.template()):
+    def check_diagnonal_dominance(self, l: ti.template()):
+        for I in ti.grouped(self.z[l]):
+            if self.cell_types[0][I] == level_set_utils.FLUID:
+                diag = self.num_fluid_neighbors(self.z[l], I, l)
+                off_diag = self.off_diagonal_sum(I, l)
+
+                if diag < off_diag:
+                    print("Warning: Matrix is not diagonally dominant at ", I, " level ", l, " diag ", diag, " off_diag ", off_diag)
+
+    @ti.kernel
+    def compute_Ap(self):
         for I in ti.grouped(self.Ap):
             # only compute Ap for fluid cells
             if self.cell_types[0][I] == level_set_utils.FLUID:
-                multiplier = self.num_fluid_neighbors(self.p, I, l)
-                self.Ap[I] = multiplier * self.p[I] - self.neighbor_sum(self.p, I, l)
+                multiplier = self.num_fluid_neighbors(self.p, I, 0)
+                self.Ap[I] = multiplier * self.p[I] - self.neighbor_sum(self.p, I, 0)
 
     @ti.kernel
-    def get_Ap(self, p: ti.template(), Ap: ti.template(), l: ti.template()):
+    def get_Ap(self, p: ti.template(), Ap: ti.template()):
         for I in ti.grouped(Ap):
             # only compute Ap for fluid cells
             if self.cell_types[0][I] == level_set_utils.FLUID:
-                multiplier = self.num_fluid_neighbors(p, I, l)
-                Ap[I] = multiplier * p[I] - self.neighbor_sum(p, I, l)
+                multiplier = self.num_fluid_neighbors(p, I, 0)
+                Ap[I] = multiplier * p[I] - self.neighbor_sum(p, I, 0)
 
     @ti.kernel
     def reduce(self, p: ti.template(), q: ti.template()):
@@ -388,7 +432,7 @@ class MGPCG:
         start_t = time.time()
         while max_iters == -1 or it < max_iters:
             # self.alpha = rTr / pTAp
-            self.compute_Ap(l=0)
+            self.compute_Ap()
             self.reduce(self.p, self.Ap)
             pAp = self.sum[None]
             self.alpha[None] = old_zTr / (pAp + eps)
@@ -429,6 +473,18 @@ class MGPCG:
 
             # self.beta = new_rTr / old_rTr
             self.reduce(self.z[0], self.r[0])
+
+            # ! WARNING: NON-CONVERGENCE DETECTION
+            if max_iters != -1 and it == max_iters - 1:
+                write_grid_vtk(
+                    self.r[0].shape,
+                    1 / self.r[0].shape[2],
+                    {"r": self.r[0]},
+                    f"temp/debug_mgpcg_r_{it}.vtk",
+                )
+                print("Wrote debug r field at iter ", it)
+                assert False, "MGPCG not converging, wrote debug file."
+
             new_zTr = self.sum[None]
             self.beta[None] = new_zTr / (old_zTr + eps)
 
@@ -678,7 +734,7 @@ class MGPCG_2(MGPCG):
     def solve_pressure_MGPCG(self, use_fast_recover=False, verbose=False):
         self.init(self.u_div, -1)
         self.solve(
-            max_iters=100,
+            max_iters=400,
             tol=1e-12,
             use_fast_recover=use_fast_recover,
             verbose=verbose,
@@ -1022,7 +1078,7 @@ class MGPCG_3(MGPCG):
     def solve_pressure_MGPCG(self, use_fast_recover=False, verbose=False):
         self.init(self.u_div, -1)
         self.solve(
-            max_iters=100,
+            max_iters=400,
             tol=1.0e-12,
             use_fast_recover=use_fast_recover,
             verbose=verbose,
