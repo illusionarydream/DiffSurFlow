@@ -543,7 +543,7 @@ class NeuralLevelSet3D:
         ]
 
         # Orientation parameters
-        self.object_num = 7
+        self.object_num = 8
         self.obj_centers = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_scales = ti.field(dtype=self.real, shape=(3 * self.object_num))
         self.obj_offset = ti.field(dtype=self.real, shape=(2 * self.object_num), needs_grad=self.needs_grad)
@@ -1226,22 +1226,63 @@ class NeuralLevelSet3D:
         # self.obj_thetas[0] = 1.57  # constant2
 
         # ? debug: city5
+        # self.path_list = [
+        #     "dataset/building8.npy",
+        #     "dataset/building16.npy",
+        #     "dataset/building18.npy",
+        # ]
+        # # fmt: off
+        # self.obj_centers.from_numpy(
+        #     np.array(
+        #         [
+        #             0.50, 1.90, 0.09, # b8
+        #             0.35, 1.70, 0.09,
+        #             0.30, 1.45, 0.09,
+        #             0.32, 1.20, 0.09,
+        #             0.40, 0.95, 0.09,
+        #             0.65, 0.60, 0.14, # b16
+        #             0.78, 1.39, 0.70, # b18
+        #         ]
+        #     ).astype(np.float32)
+        # )
+        # self.obj_scales.from_numpy(
+        #     np.array(
+        #         [
+        #             0.40, 0.40, 0.20,
+        #             0.40, 0.40, 0.20,
+        #             0.40, 0.40, 0.20,
+        #             0.40, 0.40, 0.20,
+        #             0.40, 0.40, 0.20,
+        #             0.30, 0.30, 0.30,
+        #             0.18, 0.18, 0.18,
+        #         ]
+        #     ).astype(np.float32)
+        # )
+        # # fmt: on
+        # # constant setting for building16 and building17
+
+        # self.obj_thetas[5] = 1.0  # building16
+        # self.obj_thetas[6] = 1.0  # building18
+
+        # ? debug: city6
         self.path_list = [
             "dataset/building8.npy",
             "dataset/building16.npy",
             "dataset/building18.npy",
         ]
+
         # fmt: off
         self.obj_centers.from_numpy(
             np.array(
                 [
-                    0.50, 1.90, 0.09, # b8
-                    0.35, 1.70, 0.09,
-                    0.30, 1.45, 0.09,
-                    0.32, 1.20, 0.09,
-                    0.40, 0.95, 0.09,
-                    0.65, 0.60, 0.14, # b16
-                    0.78, 1.39, 0.70, # b18
+                    0.83, 1.90, 0.09, # b8
+                    0.73, 1.60, 0.09,
+                    0.62, 1.30, 0.09,
+                    0.35, 1.15, 0.09,
+                    0.28, 1.50, 0.09,
+                    0.24, 1.80, 0.09,
+                    0.75, 0.40, 0.19, # b16
+                    0.25, 0.50, 0.14, # b18
                 ]
             ).astype(np.float32)
         )
@@ -1253,57 +1294,16 @@ class NeuralLevelSet3D:
                     0.40, 0.40, 0.20,
                     0.40, 0.40, 0.20,
                     0.40, 0.40, 0.20,
-                    0.30, 0.30, 0.30,
-                    0.18, 0.18, 0.18,
-                ]
-            ).astype(np.float32)
-        )
-        # fmt: on
-        # constant setting for building16 and building17
-
-        self.obj_thetas[5] = 1.0  # building16
-        self.obj_thetas[6] = 1.0  # building18
-
-        # ? debug: city6
-        self.path_list = [
-            "dataset/building11.npy",
-            "dataset/building13.npy",
-            "dataset/building16.npy",
-        ]
-
-        # fmt: off
-        self.obj_centers.from_numpy(
-            np.array(
-                [
-                    0.80, 1.90, 0.09, # b11
-                    0.70, 1.60, 0.09,
-                    0.60, 1.30, 0.09,
-                    0.40, 1.00, 0.09,
-                    0.30, 1.50, 0.09,
-                    0.27, 1.80, 0.09,
-                    0.84, 0.55, 0.09, # b13
-                    0.25, 0.45, 0.19, # b16
-                ]
-            ).astype(np.float32)
-        )
-        self.obj_scales.from_numpy(
-            np.array(
-                [
-                    0.20, 0.20, 0.20,
-                    0.20, 0.20, 0.20,
-                    0.20, 0.20, 0.20,
-                    0.20, 0.20, 0.20,
-                    0.20, 0.20, 0.20,
-                    0.20, 0.20, 0.20,
                     0.40, 0.40, 0.20,
-                    0.40, 0.40, 0.40,                    
+                    0.40, 0.40, 0.40,
+                    0.30, 0.30, 0.30,                    
                 ]
             ).astype(np.float32)
         )
         # fmt: on
 
-        self.obj_thetas[6] = 1.0  # building16
-        self.obj_thetas[7] = 1.0  # building18
+        self.obj_thetas[6] = 0.5  # building13
+        self.obj_thetas[7] = -1.0  # building18
 
         # ? debug: city7
         # self.path_list = [
@@ -1451,18 +1451,32 @@ class NeuralLevelSet3D:
         #     self.init_phi(i, self.phi0)
 
         # ? debug: city5
+        # # constant background
+        # self.load_levelset(self.phi_constant, "dataset/city5.npy")
+        # taichi_utils.copy_to(self.phi_constant, self.phi)
+
+        # # building overlay
+        # self.load_levelset(self.phi0, self.path_list[0])
+        # for i in range(0, 5):
+        #     self.init_phi(i, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[1])
+        # self.init_phi(5, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[2])
+        # self.init_phi(6, self.phi0)
+
+        # ? debug: city6
         # constant background
-        self.load_levelset(self.phi_constant, "dataset/city5.npy")
+        self.load_levelset(self.phi_constant, "dataset/city6.npy")
         taichi_utils.copy_to(self.phi_constant, self.phi)
 
         # building overlay
         self.load_levelset(self.phi0, self.path_list[0])
-        for i in range(0, 5):
+        for i in range(0, 6):
             self.init_phi(i, self.phi0)
         self.load_levelset(self.phi0, self.path_list[1])
-        self.init_phi(5, self.phi0)
-        self.load_levelset(self.phi0, self.path_list[2])
         self.init_phi(6, self.phi0)
+        self.load_levelset(self.phi0, self.path_list[2])
+        self.init_phi(7, self.phi0)
 
         # ? debug: city7
         # # constant background
@@ -1564,12 +1578,22 @@ class NeuralLevelSet3D:
         #     self.init_phi.grad(i, self.phi0)
 
         # ? city5
+        # self.load_levelset(self.phi0, self.path_list[2])
+        # self.init_phi.grad(6, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[1])
+        # self.init_phi.grad(5, self.phi0)
+        # self.load_levelset(self.phi0, self.path_list[0])
+        # for i in reversed(range(0, 5)):
+        #     self.init_phi.grad(i, self.phi0)
+
+        # ? city6
+        # building overlay
         self.load_levelset(self.phi0, self.path_list[2])
-        self.init_phi.grad(6, self.phi0)
+        self.init_phi.grad(7, self.phi0)
         self.load_levelset(self.phi0, self.path_list[1])
-        self.init_phi.grad(5, self.phi0)
+        self.init_phi.grad(6, self.phi0)
         self.load_levelset(self.phi0, self.path_list[0])
-        for i in reversed(range(0, 5)):
+        for i in reversed(range(0, 6)):
             self.init_phi.grad(i, self.phi0)
 
         # ? debug
