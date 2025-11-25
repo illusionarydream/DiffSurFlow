@@ -25,7 +25,9 @@ class PfmWind:
         self.mac_goal_u = MacField(self.dim, self.res, 1, float, float)
 
     # * initialization
-    def init_control_params(self):
+    def init_control_params(self, ctr_X0):
+        # * Control parameters
+        # vorticity control
         # fmt: off
         self.vorticity_control.from_numpy(
             np.array(
@@ -51,12 +53,48 @@ class PfmWind:
         # )
         # fmt: on
 
-        self.constant_velocity_control.from_numpy(np.array([0.0, 0.2, 0.0], dtype=np.float32))
+        # constant velocity control
+        self.constant_velocity_control.from_numpy(np.array([0.0, 0.0, 0.0], dtype=np.float32))
+
+        # * Goal velocity field
+        # 3D Leapfrog vortex rings
+        radius = 0.21
+        x_gap = 0.625 * radius
+        x_start = 0.40
+        delta = 0.08 * radius
+        w = radius * 0.1
+        init_func.add_vortex_ring(
+            vf=self.grid_goal_u,
+            pf=ctr_X0,
+            w=w,
+            rad=radius,
+            delta=delta,
+            c=ti.Vector([x_start, 0.5, 0.5]),
+            unit_x=ti.Vector([0.0, 0.0, -1.0]),
+            unit_y=ti.Vector([0.0, 1, 0.0]),
+            num_samples=1000,
+        )
+        init_func.add_vortex_ring(
+            vf=self.grid_goal_u,
+            pf=ctr_X0,
+            w=w,
+            rad=radius,
+            delta=delta,
+            c=ti.Vector([x_start + x_gap, 0.5, 0.5]),
+            unit_x=ti.Vector([0.0, 0.0, -1.0]),
+            unit_y=ti.Vector([0.0, 1, 0.0]),
+            num_samples=1000,
+        )
+        split_central_vector3D_with_time(
+            self.grid_goal_u,
+            *self.mac_goal_u.data,
+            t=0,
+        )
 
     # * Main functions:
     def init_initial_velocity(self, ctr_X0):
         # * initial wind
-        # leapfrog velocity initialization
+        # 2D leapfrog velocity initialization
         # init_func.leapfrog_vel_func(
         #     self.grid_init_u,
         #     ctr_X0,
@@ -64,10 +102,10 @@ class PfmWind:
         #     control_num=self.vorticity_control.shape[0] // 4,
         # )
 
-        # 2D leapfrog velocity initialization
+        # 3D Leapfrog vortex rings
         # radius = 0.21
         # x_gap = 0.625 * radius
-        # x_start = 0.16
+        # x_start = 0.40
         # delta = 0.08 * radius
         # w = radius * 0.1
         # init_func.add_vortex_ring(
@@ -94,7 +132,7 @@ class PfmWind:
         # )
 
         # constant velocity initialization
-        init_func.constant_vel_func(self.grid_init_u, self.constant_velocity_control)
+        # init_func.constant_vel_func(self.grid_init_u, self.constant_velocity_control)
 
         pass
 

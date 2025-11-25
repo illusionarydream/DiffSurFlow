@@ -166,14 +166,14 @@ class TorchAdamOptimizer:
                 torch_param.grad += torch.tensor(taichi_param.grad.to_numpy(), dtype=torch.float32)
 
             # ? debug: Save torch grad and taichi grad increment to a txt file
-            torch_grad = torch_param.grad.detach().cpu().numpy()
-            taichi_grad = taichi_param.grad.to_numpy()
-            with open("temp/grad_log.txt", "a") as f:
-                f.write("Torch grad:\n")
-                np.savetxt(f, torch_grad)
-                f.write("Taichi grad:\n")
-                np.savetxt(f, taichi_grad)
-                f.write("\n")
+            # torch_grad = torch_param.grad.detach().cpu().numpy()
+            # taichi_grad = taichi_param.grad.to_numpy()
+            # with open("temp/grad_log.txt", "a") as f:
+            #     f.write("Torch grad:\n")
+            #     np.savetxt(f, torch_grad)
+            #     f.write("Taichi grad:\n")
+            #     np.savetxt(f, taichi_grad)
+            #     f.write("\n")
 
     def sync_param_to_taichi(self):
         for taichi_param, torch_param in zip(self.params_list, self.torch_params):

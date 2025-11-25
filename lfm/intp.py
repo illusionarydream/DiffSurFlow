@@ -762,15 +762,86 @@ class GridInterpolator:
         )
 
         interp_res = ti.Vector([0.0, 0.0, 0.0])
-        weight = 0.0
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
                 if sample2D(self.cell_type, iu + i, iv + j) == level_set_utils.FLUID:
                     value = sample2D_with_time(ctr_X, iu + i, iv + j, time_step)
                     interp_res += value * w_x[i] * w_y[j]
-                    weight += w_x[i] * w_y[j]
 
-        return interp_res / (weight + eps)
+        return interp_res
+
+    @ti.func
+    def interp_ctr2D_adjoint(self, interped_adj, ctr_X, p, time_step, BL_x=0.5, BL_y=0.5, use_update_ctr=True):
+        u_dim, v_dim = ctr_X.shape[1], ctr_X.shape[2]
+
+        inv_dx = 1.0 / self.dx
+        u, v = p * inv_dx
+        u = u - BL_x
+        v = v - BL_y
+
+        u_upper, v_upper = u_dim - self.intp_order + 1 - eps, v_dim - self.intp_order + 1 - eps
+        s = ti.max(eps, ti.min(u, u_upper))
+        t = ti.max(eps, ti.min(v, v_upper))
+
+        iu, iv = ti.floor(s - 1.0), ti.floor(t - 1.0)
+        ds, dt = s - iu, t - iv
+
+        # 3rd order spline(default)
+        w_x = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - ds) ** 3,
+                2.0 / 3.0 - (ds - 1.0) ** 2 + 0.5 * (ds - 1.0) ** 3,
+                2.0 / 3.0 - (ds - 2.0) ** 2 - 0.5 * (ds - 2.0) ** 3,
+                1.0 / 6.0 * (ds - 1.0) ** 3,
+            ]
+        )
+        w_y = ti.Vector(
+            [
+                1.0 / 6.0 * (2.0 - dt) ** 3,
+                2.0 / 3.0 - (dt - 1.0) ** 2 + 0.5 * (dt - 1.0) ** 3,
+                2.0 / 3.0 - (dt - 2.0) ** 2 - 0.5 * (dt - 2.0) ** 3,
+                1.0 / 6.0 * (dt - 1.0) ** 3,
+            ]
+        )
+        dw_x = ti.Vector(
+            [
+                -0.5 * (2.0 - ds) ** 2,
+                1.5 * (ds - 1.0) ** 2 - 2.0 * (ds - 1.0),
+                -1.5 * (ds - 2.0) ** 2 - 2.0 * (ds - 2.0),
+                0.5 * (ds - 1.0) ** 2,
+            ]
+        )
+        dw_y = ti.Vector(
+            [
+                -0.5 * (2.0 - dt) ** 2,
+                1.5 * (dt - 1.0) ** 2 - 2.0 * (dt - 1.0),
+                -1.5 * (dt - 2.0) ** 2 - 2.0 * (dt - 2.0),
+                0.5 * (dt - 1.0) ** 2,
+            ]
+        )
+
+        p_adj = ti.Vector([0.0, 0.0])
+
+        for i in range(self.shape_min, self.shape_max):
+            for j in range(self.shape_min, self.shape_max):
+                ii, jj = int(iu + i), int(iv + j)
+                if (
+                    1 <= ii < u_dim - 1 and 1 <= jj < v_dim - 1 and self.cell_type[ii, jj] == level_set_utils.FLUID
+                ):  # ! boundary stablility trick, which may cause inaccuraccy gradient in boundary
+                    value = ctr_X[time_step, ii, jj]
+                    w_xy = w_x[i] * w_y[j]
+                    w_dxy, w_xdy = dw_x[i] * w_y[j], w_x[i] * dw_y[j]
+
+                    if use_update_ctr:
+                        ctr_X.grad[time_step, ii, jj] += interped_adj * w_xy
+                    p_adj += interped_adj * value * ti.Vector([w_dxy, w_xdy])
+
+        # p_adj still [ds.adj, dt.adj] -> p.adj
+        p_adj[0] = p_adj[0] if eps < u < u_upper else 0
+        p_adj[1] = p_adj[1] if eps < v < v_upper else 0
+        p_adj *= inv_dx
+
+        return p_adj
 
     @ti.func
     def interp_ctr3D(self, ctr_X, p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5):
@@ -815,15 +886,108 @@ class GridInterpolator:
             ]
         )
         interp_res = ti.Vector([0.0, 0.0, 0.0])
-        weight = 0.0
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
                 for k in ti.static(range(self.shape_min, self.shape_max)):
                     if sample3D(self.cell_type, iu + i, iv + j, iw + k) == level_set_utils.FLUID:
                         value = sample3D_with_time(ctr_X, iu + i, iv + j, iw + k, time_step)
                         interp_res += value * w_x[i] * w_y[j] * w_z[k]
-                        weight += w_x[i] * w_y[j] * w_z[k]
-        return interp_res / (weight + eps)
+        return interp_res
+
+    @ti.func
+    def interp_ctr3D_adjoint(self, interped_adj, ctr_X, p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5, use_update_ctr=True):
+        u_dim, v_dim, w_dim = ctr_X.shape[1], ctr_X.shape[2], ctr_X.shape[3]
+
+        inv_dx = 1.0 / self.dx
+        u, v, w = p * inv_dx
+        u = u - BL_x
+        v = v - BL_y
+        w = w - BL_z
+
+        u_upper, v_upper, w_upper = u_dim - self.intp_order + 1 - eps, v_dim - self.intp_order + 1 - eps, w_dim - self.intp_order + 1 - eps
+        s = ti.max(eps, ti.min(u, u_upper))
+        t = ti.max(eps, ti.min(v, v_upper))
+        r = ti.max(eps, ti.min(w, w_upper))
+
+        iu, iv, iw = ti.floor(s - 1.0), ti.floor(t - 1.0), ti.floor(r - 1.0)
+        ds, dt, dr = s - iu, t - iv, r - iw
+
+        # 3rd order spline(default)
+        w_x = ti.Vector(
+            [
+                1 / 6 * (2 - ds) ** 3,
+                2 / 3 - (ds - 1) ** 2 + 0.5 * (ds - 1) ** 3,
+                2 / 3 - (ds - 2) ** 2 - 0.5 * (ds - 2) ** 3,
+                1 / 6 * (ds - 1) ** 3,
+            ]
+        )
+        w_y = ti.Vector(
+            [
+                1 / 6 * (2 - dt) ** 3,
+                2 / 3 - (dt - 1) ** 2 + 0.5 * (dt - 1) ** 3,
+                2 / 3 - (dt - 2) ** 2 - 0.5 * (dt - 2) ** 3,
+                1 / 6 * (dt - 1) ** 3,
+            ]
+        )
+        w_z = ti.Vector(
+            [
+                1.0 / 6 * (2 - dr) ** 3,
+                2 / 3 - (dr - 1) ** 2 + 0.5 * (dr - 1) ** 3,
+                2 / 3 - (dr - 2) ** 2 - 0.5 * (dr - 2) ** 3,
+                1.0 / 6 * (dr - 1) ** 3,
+            ]
+        )
+
+        dw_x = ti.Vector(
+            [
+                -0.5 * (2 - ds) ** 2,
+                1.5 * (ds - 1) ** 2 - 2 * (ds - 1),
+                -1.5 * (ds - 2) ** 2 - 2 * (ds - 2),
+                0.5 * (ds - 1) ** 2,
+            ]
+        )
+        dw_y = ti.Vector(
+            [
+                -0.5 * (2 - dt) ** 2,
+                1.5 * (dt - 1) ** 2 - 2 * (dt - 1),
+                -1.5 * (dt - 2) ** 2 - 2 * (dt - 2),
+                0.5 * (dt - 1) ** 2,
+            ]
+        )
+        dw_z = ti.Vector(
+            [
+                -0.5 * (2 - dr) ** 2,
+                1.5 * (dr - 1) ** 2 - 2 * (dr - 1),
+                -1.5 * (dr - 2) ** 2 - 2 * (dr - 2),
+                0.5 * (dr - 1) ** 2,
+            ]
+        )
+
+        p_adj = ti.Vector([0.0, 0.0, 0.0])
+
+        for i in range(self.shape_min, self.shape_max):
+            for j in range(self.shape_min, self.shape_max):
+                for k in range(self.shape_min, self.shape_max):
+                    ii, jj, kk = int(iu + i), int(iv + j), int(iw + k)
+                    if 0 <= ii < u_dim and 0 <= jj < v_dim and 0 <= kk < w_dim and self.cell_type[ii, jj, kk] == level_set_utils.FLUID:
+                        value = ctr_X[time_step, ii, jj, kk]
+                        w_xyz = w_x[i] * w_y[j] * w_z[k]
+                        w_dxyz, w_xdyz, w_xydz = (
+                            dw_x[i] * w_y[j] * w_z[k],
+                            w_x[i] * dw_y[j] * w_z[k],
+                            w_x[i] * w_y[j] * dw_z[k],
+                        )
+                        if use_update_ctr:
+                            ctr_X.grad[time_step, ii, jj, kk] += interped_adj * w_xyz
+                        p_adj += interped_adj * value * ti.Vector([w_dxyz, w_xdyz, w_xydz])
+
+        # p_adj still [ds.adj, dt.adj] -> p.adj
+        p_adj[0] = p_adj[0] if eps < u < u_upper else 0
+        p_adj[1] = p_adj[1] if eps < v < v_upper else 0
+        p_adj[2] = p_adj[2] if eps < w < w_upper else 0
+        p_adj *= inv_dx
+
+        return p_adj
 
     @ti.func
     def interp_u_MAC_grad2D(self, u_x, u_y, p, time_step):
@@ -832,14 +996,14 @@ class GridInterpolator:
         return ti.Vector([u_x_p, u_y_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p])
 
     @ti.func
-    def interp_u_MAC_grad2D_adjoint(self, u_p_adj, grad_u_p_adj, u_x, u_y, p, time_step):
+    def interp_u_MAC_grad2D_adjoint(self, u_p_adj, grad_u_p_adj, u_x, u_y, p, time_step, use_update_vf=True):
         """
         Input: u_x_p.adj, u_y_p.adj, [grad_u_x_p.adj, grad_u_y_p.adj], original input and output
         Output: u_x.adj(accumulated), u_y.adj(acumulated), p.adj(return)
         """
         p_adj = ti.Vector([0.0, 0.0])
-        p_adj += self.interp_macu_2_grad2D_adjoint(u_p_adj[0], grad_u_p_adj[0, :], u_x, p, time_step, BL_x=0.0, BL_y=0.5)
-        p_adj += self.interp_macu_2_grad2D_adjoint(u_p_adj[1], grad_u_p_adj[1, :], u_y, p, time_step, BL_x=0.5, BL_y=0.0)
+        p_adj += self.interp_macu_2_grad2D_adjoint(u_p_adj[0], grad_u_p_adj[0, :], u_x, p, time_step, BL_x=0.0, BL_y=0.5, use_update_vf=use_update_vf)
+        p_adj += self.interp_macu_2_grad2D_adjoint(u_p_adj[1], grad_u_p_adj[1, :], u_y, p, time_step, BL_x=0.5, BL_y=0.0, use_update_vf=use_update_vf)
         return p_adj
 
     @ti.func
@@ -854,20 +1018,20 @@ class GridInterpolator:
         return ti.Vector([u_x_p, u_y_p, u_z_p]), ti.Matrix.rows([grad_u_x_p, grad_u_y_p, grad_u_z_p])
 
     @ti.func
-    def interp_u_MAC_grad3D_adjoint(self, u_p_adj, grad_u_p_adj, u_x, u_y, u_z, p, time_step):
+    def interp_u_MAC_grad3D_adjoint(self, u_p_adj, grad_u_p_adj, u_x, u_y, u_z, p, time_step, use_update_vf=True):
         """
         Input: u_x_p.adj, u_y_p.adj, u_z_p.adj, [grad_u_x_p.adj, grad_u_y_p.adj, grad_u_z_p.adj], original input and output
         Output: u_x.adj(accumulated), u_y.adj(acumulated), u_z.adj(accumulated), p.adj(return)
         """
         p_adj = ti.Vector([0.0, 0.0, 0.0])
         p_adj += self.interp_macu_3_grad3D_adjoint(
-            u_p_adj[0], grad_u_p_adj[0, :], u_x, p, self.mac_alpha[0].data[0], time_step, BL_x=0.0, BL_y=0.5, BL_z=0.5
+            u_p_adj[0], grad_u_p_adj[0, :], u_x, p, self.mac_alpha[0].data[0], time_step, BL_x=0.0, BL_y=0.5, BL_z=0.5, use_update_vf=use_update_vf
         )
         p_adj += self.interp_macu_3_grad3D_adjoint(
-            u_p_adj[1], grad_u_p_adj[1, :], u_y, p, self.mac_alpha[0].data[0], time_step, BL_x=0.5, BL_y=0.0, BL_z=0.5
+            u_p_adj[1], grad_u_p_adj[1, :], u_y, p, self.mac_alpha[0].data[0], time_step, BL_x=0.5, BL_y=0.0, BL_z=0.5, use_update_vf=use_update_vf
         )
         p_adj += self.interp_macu_3_grad3D_adjoint(
-            u_p_adj[2], grad_u_p_adj[2, :], u_z, p, self.mac_alpha[0].data[0], time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0
+            u_p_adj[2], grad_u_p_adj[2, :], u_z, p, self.mac_alpha[0].data[0], time_step, BL_x=0.5, BL_y=0.5, BL_z=0.0, use_update_vf=use_update_vf
         )
         return p_adj
 
@@ -884,8 +1048,10 @@ class GridInterpolator:
             self.interp_u_MAC_grad = self.interp_u_MAC_grad2D
             self.interp_u_MAC_grad_adjoint = self.interp_u_MAC_grad2D_adjoint
             self.interp_ctr = self.interp_ctr2D
+            self.interp_ctr_adjoint = self.interp_ctr2D_adjoint
         elif self.dim == 3:
             self.interp_u_MAC_grad = self.interp_u_MAC_grad3D
             self.interp_u_MAC_grad_adjoint = self.interp_u_MAC_grad3D_adjoint
             self.interp_ctr = self.interp_ctr3D
+            self.interp_ctr_adjoint = self.interp_ctr3D_adjoint
         print("intp", self.dim, self.shape_min, self.shape_max, self.intp_order)

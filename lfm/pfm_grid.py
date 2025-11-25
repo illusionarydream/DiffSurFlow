@@ -67,13 +67,11 @@ class PfmGrid:
         )
 
         # smoke color
-        # self.grid_c = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
-        # self.grid_c_forward = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
-        # self.grid_c_backward = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
-        # self.grid_c_correction = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
-        # self.grid_c_goal = ti.Vector.field(3, float, (1, *res))
-        # self.grid_c_auxiliary = ti.Vector.field(3, float, shape=res)
+        self.grid_c = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
+        self.grid_c_hat = ti.Vector.field(3, float, (3, *res), needs_grad=needs_grad)
+        self.grid_c_goal = ti.Vector.field(3, float, (1, *res))
+        self.grid_c_auxiliary = ti.Vector.field(3, float, shape=res)
 
         # ckpt fields
         self.mac_uprime_ckpt = MacField(dim, res, steps_shape[1], float, float, needs_grad=needs_grad)
-        # self.grid_c_ckpt = ti.Vector.field(3, float, (steps_shape[1], *res), needs_grad=needs_grad)
+        self.grid_c_ckpt = ti.Vector.field(3, float, (steps_shape[1], *res), needs_grad=needs_grad)

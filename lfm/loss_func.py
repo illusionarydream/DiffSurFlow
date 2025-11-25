@@ -62,6 +62,18 @@ class LossFunc:
         for i, j in ti.ndrange(smoke_a.shape[1], smoke_a.shape[2]):
             self.U_sum[None] += (smoke_a[A_step, i, j] - smoke_b[B_step, i, j]).norm_sqr() * self.k_vel
 
+    @ti.kernel
+    def compute_smokeAB_MSE3D(
+        self,
+        smoke_a: ti.template(),
+        smoke_b: ti.template(),
+        A_step: ti.i32,
+        B_step: ti.i32,
+    ):
+        # smoke
+        for i, j, k in ti.ndrange(smoke_a.shape[1], smoke_a.shape[2], smoke_a.shape[3]):
+            self.U_sum[None] += (smoke_a[A_step, i, j, k] - smoke_b[B_step, i, j, k]).norm_sqr() * self.k_vel
+
     # Compute the loss for the velocity field
     @ti.kernel
     def compute_U_MSE2D(
@@ -131,6 +143,25 @@ class LossFunc:
         # velocity
         for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
             self.U_sum[None] += ((ux[u_step, i, j] - vx[v_step, i, j]) ** 2 + (uy[u_step, i, j] - vy[v_step, i, j]) ** 2) * self.k_vel
+
+    @ti.kernel
+    def compute_UV_MSE3D(
+        self,
+        ux: ti.template(),
+        uy: ti.template(),
+        uz: ti.template(),
+        vx: ti.template(),
+        vy: ti.template(),
+        vz: ti.template(),
+        u_step: ti.i32,
+        v_step: ti.i32,
+    ):
+        # velocity
+        for i, j, k in ti.ndrange(ux.shape[1], ux.shape[2], ux.shape[3]):
+            dux = ux[u_step, i, j, k] - vx[v_step, i, j, k]
+            duy = uy[u_step, i, j, k] - vy[v_step, i, j, k]
+            duz = uz[u_step, i, j, k] - vz[v_step, i, j, k]
+            self.U_sum[None] += (dux**2 + duy**2 + duz**2) * self.k_vel
 
     @ti.kernel
     def compute_pressure3D(

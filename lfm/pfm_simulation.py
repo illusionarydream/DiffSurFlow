@@ -59,8 +59,8 @@ class Simulator:
         self.intermediate_loss_list = []
 
         self.optimizer = TorchAdamOptimizer(
-            params_list=self.pfm_dyn.level_set.get_parameter(),  # TODO: Need to be set each time
-            # params_list=self.pfm_dyn.pfm_wind.get_parameter(),
+            # params_list=self.pfm_dyn.level_set.get_parameter(),  # TODO: Need to be set each time
+            params_list=self.pfm_dyn.pfm_wind.get_parameter(),
             lr=self.learning_rate,
             betas=(0.9, 0.999),
             warmup_steps=self.N_iters * 0.1,
@@ -85,17 +85,18 @@ class Simulator:
     def load_initial_state(self, params_list=None):
         print("[LOAD] Loading the initial state")
         # * set initial velocity controller
-        self.pfm_dyn.pfm_wind.init_control_params()
+        self.pfm_dyn.pfm_wind.init_control_params(ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0)
+        # self.pfm_dyn.pfm_wind.load_ckpts_low_res("logs/difflfm_full3D_diff_64^3/checkpoints/ckpt_49.npz")
 
         # * set initial level set controller
-        # self.pfm_dyn.level_set.init_control_params()
-        if params_list is not None:
-            self.pfm_dyn.level_set.init_control_params(params_list)
-        else:
-            self.pfm_dyn.level_set.init_control_params([self.diy1])  # diy is assigned as theta.
-        # self.pfm_dyn.level_set.load_ckpts("logs/difflfm_test3D_diff0/checkpoints/ckpt_80.npz")
+        self.pfm_dyn.level_set.init_control_params()
 
         # * set goal smoke color
+        init_func.load_smoke_from_numpy3D(
+            self.pfm_dyn.pfm_grid.grid_c_auxiliary,
+            npy_path="dataset/R_bold.npy",
+        )
+        copy3D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c_goal, 0)
 
         print("[LOAD] Done\n")
 
@@ -106,6 +107,11 @@ class Simulator:
         self.pfm_dyn.level_set.init_levelset()
 
         # * Initialize the smoke color
+        init_func.load_smoke_from_numpy3D(
+            self.pfm_dyn.pfm_grid.grid_c_auxiliary,
+            npy_path="dataset/G_bold.npy",
+        )
+        copy3D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c, 0)
 
         # * Initialize the velocity
         # init grid_init_u
@@ -177,20 +183,20 @@ class Simulator:
 
         # ? case1: wind optimization
         # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
-        # split_central_vector3D_with_time.grad(
-        #     self.pfm_dyn.pfm_wind.grid_init_u,
-        #     *self.pfm_dyn.pfm_grid.mac_u.data,
-        #     t=0,
-        # )
+        split_central_vector3D_with_time.grad(
+            self.pfm_dyn.pfm_wind.grid_init_u,
+            *self.pfm_dyn.pfm_grid.mac_u.data,
+            t=0,
+        )
 
         # grid_init_u.grad 0(0) -> controller.grad
-        # self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
-        #     ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
-        # )
+        self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
+            ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
+        )
 
         # ? case2: karman vortex street optimization
         # mac_alpha.grad -> controller.grad
-        self.pfm_dyn.level_set.init_levelset_grad()
+        # self.pfm_dyn.level_set.init_levelset_grad()
 
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
@@ -236,7 +242,7 @@ class Simulator:
                     "vort": self.pfm_dyn.pfm_grid.grid_w,
                     "p": self.pfm_dyn.pfm_grid.grid_p.to_numpy()[inner_idx],
                     # ? Smoke
-                    # "c": self.pfm_dyn.pfm_grid.grid_c.to_numpy()[inner_idx],
+                    "c": self.pfm_dyn.pfm_grid.grid_c.to_numpy()[inner_idx],
                 },
                 self.griddir + "/cell_" + str(frame_idx),
             )
@@ -261,12 +267,12 @@ class Simulator:
             if self.use_gradient_descent:
                 # TODO: Need to be set each time
                 # save control parameters
-                # self.pfm_dyn.pfm_wind.save_ckpts(
-                #     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
-                # )
-                self.pfm_dyn.level_set.save_ckpts(
+                self.pfm_dyn.pfm_wind.save_ckpts(
                     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
                 )
+                # self.pfm_dyn.level_set.save_ckpts(
+                #     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
+                # )
             else:
                 # save grid_u
                 np.save(
@@ -538,19 +544,22 @@ class Simulator:
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
             #     time_step=episode_idx + 1,
             # )
-            self.loss_func.compute_pressure3D(
-                self.pfm_dyn.pfm_grid.grid_p,
-                *self.pfm_dyn.level_set.mac_alpha[0].data,
-                *self.pfm_dyn.level_set.mac_types[0].data,
-                self.pfm_dyn.level_set.cell_index,
-                self.pfm_dyn.level_set.cell_normal,
-                delta_t=self.pfm_dyn.curr_dt[episode_idx],
-                P_step=self.reinit_every // 2 + 1,
-                loss_idx=self.intermediate_loss_idx,
+            # self.loss_func.compute_pressure3D(
+            #     self.pfm_dyn.pfm_grid.grid_p,
+            #     *self.pfm_dyn.level_set.mac_alpha[0].data,
+            #     *self.pfm_dyn.level_set.mac_types[0].data,
+            #     self.pfm_dyn.level_set.cell_index,
+            #     self.pfm_dyn.level_set.cell_normal,
+            #     delta_t=self.pfm_dyn.curr_dt[episode_idx],
+            #     P_step=self.reinit_every // 2 + 1,
+            #     loss_idx=self.intermediate_loss_idx,
+            # )
+            self.loss_func.compute_smokeAB_MSE3D(
+                smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
+                smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
+                A_step=episode_idx + 1,
+                B_step=0,
             )
-
-            # ? debug
-            # assert False, "Check the P_step for intermediate loss!"
 
             self.intermediate_loss_idx += 1
             self.intermediate_loss_list.append(episode_idx)
@@ -566,25 +575,28 @@ class Simulator:
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
             #     time_step=episode_idx + 1,
             # )
-            self.loss_func.compute_pressure3D.grad(
-                self.pfm_dyn.pfm_grid.grid_p,
-                *self.pfm_dyn.level_set.mac_alpha[0].data,
-                *self.pfm_dyn.level_set.mac_types[0].data,
-                self.pfm_dyn.level_set.cell_index,
-                self.pfm_dyn.level_set.cell_normal,
-                delta_t=self.pfm_dyn.curr_dt[episode_idx],
-                P_step=self.reinit_every // 2 + 1,
-                loss_idx=self.intermediate_loss_list.index(episode_idx),
+            # self.loss_func.compute_pressure3D.grad(
+            #     self.pfm_dyn.pfm_grid.grid_p,
+            #     *self.pfm_dyn.level_set.mac_alpha[0].data,
+            #     *self.pfm_dyn.level_set.mac_types[0].data,
+            #     self.pfm_dyn.level_set.cell_index,
+            #     self.pfm_dyn.level_set.cell_normal,
+            #     delta_t=self.pfm_dyn.curr_dt[episode_idx],
+            #     P_step=self.reinit_every // 2 + 1,
+            #     loss_idx=self.intermediate_loss_list.index(episode_idx),
+            # )
+            self.loss_func.compute_smokeAB_MSE3D(
+                smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
+                smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
+                A_step=episode_idx + 1,
+                B_step=0,
             )
-
-            # ? debug
-            # assert False, "Check the P_step for intermediate loss gradient!"
 
             if verbose:
                 print(f"[Backprop] Compute intermediate loss grad at episode {episode_idx}.\n")
 
     def compute_loss(self, episode_idx: int, verbose=False):
-        # self.loss_func.compute_smokeAB_MSE2D(
+        # self.loss_func.compute_smokeAB_MSE3D(
         #     smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
         #     smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
         #     A_step=episode_idx,
@@ -599,8 +611,8 @@ class Simulator:
         #     *self.pfm_dyn.level_set.mac_alpha[0].data
         #     time_step=episode_idx,
         # )
-        # self.loss_func.compute_UV_MSE2D(
-        #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data
+        # self.loss_func.compute_UV_MSE3D(
+        #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
         #     *self.pfm_dyn.pfm_wind.mac_goal_u.data,
         #     u_step=episode_idx,
         #     v_step=0,
@@ -622,16 +634,16 @@ class Simulator:
         # )
         # self.intermediate_loss_list.append(episode_idx)
 
-        self.loss_func.compute_pressure_final3D(
-            N=len(self.intermediate_loss_list),
-        )
+        # self.loss_func.compute_pressure_final3D(
+        #     N=len(self.intermediate_loss_list),
+        # )
 
         # * Calculated in intermediate steps
 
         # compute the final loss
         self.loss_func.compute_loss(
-            param_list=self.pfm_dyn.level_set.get_parameter(),
-            # param_list=self.pfm_dyn.pfm_wind.get_parameter(),
+            # param_list=self.pfm_dyn.level_set.get_parameter(),
+            param_list=self.pfm_dyn.pfm_wind.get_parameter(),
             verbose=verbose,
             save_path=self.lossdir,
         )  # TODO: Need to be set each time

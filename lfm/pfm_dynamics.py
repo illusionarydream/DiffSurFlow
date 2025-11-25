@@ -53,10 +53,13 @@ class PfmDynamics:
             self.diffuse_velocity = self.diffuse_velocity2D
             self.diffuse_velocity_adjoint = self.diffuse_velocity2D_adjoint
             self.copy_with_time = copy2D_with_time
+            self.RK2_scalar_BFECC = self.RK2_scalar_BFECC2D
+            self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC2D_adjoint
+            self.apply_smoke_boundary = self.apply_smoke_boundary2D
 
         elif self.dim == 3:
-            # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
-            self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for 3D
+            self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
+            # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for 3D
             level_set_cls = NeuralLevelSet3D
             MGPCG_cls = MGPCG_3
             self.calc_max_speed = self.calc_max_speed3D
@@ -73,6 +76,9 @@ class PfmDynamics:
             self.diffuse_velocity = self.diffuse_velocity3D
             self.diffuse_velocity_adjoint = self.diffuse_velocity3D_adjoint
             self.copy_with_time = copy3D_with_time
+            self.RK2_scalar_BFECC = self.RK2_scalar_BFECC3D
+            self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC3D_adjoint
+            self.apply_smoke_boundary = self.apply_smoke_boundary3D
 
         # * Initialize level set
         self.level_set = level_set_cls(
@@ -2086,7 +2092,7 @@ class PfmDynamics:
 
             # final advance
             psi_c = scalar_X[i, j] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
-            scalar_field_forward[tS, i, j] = self.grid_intp.interp_ctr2D(scalar_field, psi_c, tS)
+            scalar_field_forward[tS, i, j] = self.grid_intp.interp_ctr(scalar_field, psi_c, tS)
 
         for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
             # first
@@ -2106,7 +2112,7 @@ class PfmDynamics:
 
             # final advance
             psi_c = scalar_X[i, j] + dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
-            scalar_field_backward[tS, i, j] = self.grid_intp.interp_ctr2D(scalar_field_forward, psi_c, tS)
+            scalar_field_backward[tS, i, j] = self.grid_intp.interp_ctr(scalar_field_forward, psi_c, tS)
 
         for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
             scalar_field_correction[tS, i, j] = scalar_field[tS, i, j] + 0.5 * (scalar_field[tS, i, j] - scalar_field_backward[tS, i, j])
@@ -2130,13 +2136,159 @@ class PfmDynamics:
 
             # final advance
             psi_c = scalar_X[i, j] + neg_dt * 1.0 / 6 * (u1 + 2 * u2 + 2 * u3 + u4)
-            scalar_out = self.grid_intp.interp_ctr2D(scalar_field_correction, psi_c, tS)
+            scalar_out = self.grid_intp.interp_ctr(scalar_field_correction, psi_c, tS)
             scalar_field[tS + 1, i, j] = ti.Vector(
                 [
                     clamp(scalar_out[0], 0.0, 1.0),
                     clamp(scalar_out[1], 0.0, 1.0),
                     clamp(scalar_out[2], 0.0, 1.0),
                 ]
+            )
+
+    @ti.kernel
+    def RK2_scalar_BFECC2D(
+        self,
+        scalar_field: ti.template(),
+        scalar_field_hat: ti.template(),
+        scalar_X: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        tU: int,
+        tS: int,
+    ):
+        """
+        BFECC advection using RK2 (midpoint) for 2D scalar (or RGB) field
+        """
+        # --- Forward advection ---
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, scalar_X[i, j], tU)
+            psi_mid = scalar_X[i, j] + 0.5 * (-dt) * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU)
+            psi_c = scalar_X[i, j] + (-dt) * u_mid
+            scalar_field_hat[0, i, j] = self.grid_intp.interp_ctr(scalar_field, psi_c, tS)
+
+        # --- Backward advection ---
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, scalar_X[i, j], tU)
+            psi_mid = scalar_X[i, j] + 0.5 * dt * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU)
+            psi_c = scalar_X[i, j] + dt * u_mid
+            scalar_field_hat[1, i, j] = self.grid_intp.interp_ctr(scalar_field_hat, psi_c, 0)
+
+        # --- BFECC correction ---
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            scalar_field_hat[2, i, j] = scalar_field[tS, i, j] + 0.5 * (scalar_field[tS, i, j] - scalar_field_hat[1, i, j])
+
+        # --- Final update ---
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            # RK2 backward step on corrected field
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, scalar_X[i, j], tU)
+            psi_mid = scalar_X[i, j] + 0.5 * (-dt) * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU)
+            psi_c = scalar_X[i, j] + (-dt) * u_mid
+            scalar_out = self.grid_intp.interp_ctr(scalar_field_hat, psi_c, 2)
+
+            # Clamp for RGB channels
+            scalar_field[tS + 1, i, j] = ti.Vector(
+                [
+                    clamp(scalar_out[0], 0.0, 1.0),
+                    clamp(scalar_out[1], 0.0, 1.0),
+                    clamp(scalar_out[2], 0.0, 1.0),
+                ]
+            )
+
+    @ti.kernel
+    def RK2_scalar_BFECC2D_adjoint(
+        self,
+        scalar_field: ti.template(),
+        scalar_field_hat: ti.template(),
+        scalar_X: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        tU: int,
+        tS: int,
+        use_update_velocity: int,
+    ):
+        """
+        BFECC advection using RK2 (midpoint) for 2D scalar (or RGB) field
+        """
+        # --- Final update ---
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            # RK2 backward step on corrected field
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, scalar_X[i, j], tU)
+            psi_mid = scalar_X[i, j] + 0.5 * (-dt) * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU)
+            psi_c = scalar_X[i, j] + (-dt) * u_mid
+            scalar_out = self.grid_intp.interp_ctr(scalar_field_hat, psi_c, 2)
+
+            # backpropagation
+            scalar_out_adj = ti.Vector(
+                [
+                    scalar_field.grad[tS + 1, i, j][0] if 0.0 <= scalar_out[0] <= 1.0 else 0.0,
+                    scalar_field.grad[tS + 1, i, j][1] if 0.0 <= scalar_out[1] <= 1.0 else 0.0,
+                    scalar_field.grad[tS + 1, i, j][2] if 0.0 <= scalar_out[2] <= 1.0 else 0.0,
+                ]
+            )
+
+            psi_c_adj = self.grid_intp.interp_ctr_adjoint(scalar_out_adj, scalar_field_hat, psi_c, 2)
+            u_mid_adj = psi_c_adj * (-dt)
+
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_mid_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, psi_mid, tU, use_update_velocity
+            )
+            u0_adj = psi_mid_adj * 0.5 * (-dt)
+
+            scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u0_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, scalar_X[i, j], tU, use_update_velocity
+            )
+
+        # --- BFECC correction ---
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            scalar_field.grad[tS, i, j] += scalar_field_hat.grad[2, i, j] * 1.5
+            scalar_field_hat.grad[1, i, j] += scalar_field_hat.grad[2, i, j] * (-0.5)
+
+        # --- Backward advection ---
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, scalar_X[i, j], tU)
+            psi_mid = scalar_X[i, j] + 0.5 * dt * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU)
+            psi_c = scalar_X[i, j] + dt * u_mid
+
+            # backpropagation
+            scalar_out_adj = scalar_field_hat.grad[1, i, j]
+            psi_c_adj = self.grid_intp.interp_ctr_adjoint(scalar_out_adj, scalar_field_hat, psi_c, 0)
+            u_mid_adj = psi_c_adj * dt
+
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_mid_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, psi_mid, tU, use_update_velocity
+            )
+            u0_adj = psi_mid_adj * 0.5 * dt
+
+            scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u0_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, scalar_X[i, j], tU, use_update_velocity
+            )
+
+        # --- Forward advection ---
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, scalar_X[i, j], tU)
+            psi_mid = scalar_X[i, j] + 0.5 * (-dt) * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU)
+            psi_c = scalar_X[i, j] + (-dt) * u_mid
+
+            # backpropagation
+            scalar_out_adj = scalar_field_hat.grad[0, i, j]
+            psi_c_adj = self.grid_intp.interp_ctr_adjoint(scalar_out_adj, scalar_field, psi_c, tS)
+            u_mid_adj = psi_c_adj * (-dt)
+
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_mid_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, psi_mid, tU, use_update_velocity
+            )
+            u0_adj = psi_mid_adj * 0.5 * (-dt)
+
+            scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u0_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, scalar_X[i, j], tU, use_update_velocity
             )
 
     @ti.kernel
@@ -2232,6 +2384,154 @@ class PfmDynamics:
                 ]
             )
 
+    @ti.kernel
+    def RK2_scalar_BFECC3D(
+        self,
+        scalar_field: ti.template(),
+        scalar_field_hat: ti.template(),
+        scalar_X: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_z0: ti.template(),
+        dt: float,
+        tU: int,
+        tS: int,
+    ):
+        """
+        BFECC advection using RK2 (midpoint) for 2D scalar (or RGB) field
+        """
+        # --- Forward advection ---
+        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2], scalar_field.shape[3]):
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, scalar_X[i, j, k], tU)
+            psi_mid = scalar_X[i, j, k] + 0.5 * (-dt) * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_mid, tU)
+            psi_c = scalar_X[i, j, k] + (-dt) * u_mid
+            scalar_field_hat[0, i, j, k] = self.grid_intp.interp_ctr(scalar_field, psi_c, tS)
+
+        # --- Backward advection ---
+        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2], scalar_field.shape[3]):
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, scalar_X[i, j, k], tU)
+            psi_mid = scalar_X[i, j, k] + 0.5 * dt * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_mid, tU)
+            psi_c = scalar_X[i, j, k] + dt * u_mid
+            scalar_field_hat[1, i, j, k] = self.grid_intp.interp_ctr(scalar_field_hat, psi_c, 0)
+
+        # --- BFECC correction ---
+        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2], scalar_field.shape[3]):
+            scalar_field_hat[2, i, j, k] = scalar_field[tS, i, j, k] + 0.5 * (scalar_field[tS, i, j, k] - scalar_field_hat[1, i, j, k])
+
+        # --- Final update ---
+        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2], scalar_field.shape[3]):
+            # RK2 backward step on corrected field
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, scalar_X[i, j, k], tU)
+            psi_mid = scalar_X[i, j, k] + 0.5 * (-dt) * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_mid, tU)
+            psi_c = scalar_X[i, j, k] + (-dt) * u_mid
+            scalar_out = self.grid_intp.interp_ctr(scalar_field_hat, psi_c, 2)
+
+            # Clamp for RGB channels
+            scalar_field[tS + 1, i, j, k] = ti.Vector(
+                [
+                    clamp(scalar_out[0], 0.0, 1.0),
+                    clamp(scalar_out[1], 0.0, 1.0),
+                    clamp(scalar_out[2], 0.0, 1.0),
+                ]
+            )
+
+    @ti.kernel
+    def RK2_scalar_BFECC3D_adjoint(
+        self,
+        scalar_field: ti.template(),
+        scalar_field_hat: ti.template(),
+        scalar_X: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_z0: ti.template(),
+        dt: float,
+        tU: int,
+        tS: int,
+        use_update_velocity: int,
+    ):
+        """
+        BFECC advection using RK2 (midpoint) for 2D scalar (or RGB) field
+        """
+        # --- Final update ---
+        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2], scalar_field.shape[3]):
+            # RK2 backward step on corrected field
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, scalar_X[i, j, k], tU)
+            psi_mid = scalar_X[i, j, k] + 0.5 * (-dt) * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_mid, tU)
+            psi_c = scalar_X[i, j, k] + (-dt) * u_mid
+            scalar_out = self.grid_intp.interp_ctr(scalar_field_hat, psi_c, 2)
+
+            # backpropagation
+            scalar_out_adj = ti.Vector(
+                [
+                    scalar_field.grad[tS + 1, i, j, k][0] if 0.0 <= scalar_out[0] <= 1.0 else 0.0,
+                    scalar_field.grad[tS + 1, i, j, k][1] if 0.0 <= scalar_out[1] <= 1.0 else 0.0,
+                    scalar_field.grad[tS + 1, i, j, k][2] if 0.0 <= scalar_out[2] <= 1.0 else 0.0,
+                ]
+            )
+
+            psi_c_adj = self.grid_intp.interp_ctr_adjoint(scalar_out_adj, scalar_field_hat, psi_c, 2)
+            u_mid_adj = psi_c_adj * (-dt)
+
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_mid_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x0, u_y0, u_z0, psi_mid, tU, use_update_velocity
+            )
+            u0_adj = psi_mid_adj * 0.5 * (-dt)
+
+            scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u0_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x0, u_y0, u_z0, scalar_X[i, j, k], tU, use_update_velocity
+            )
+
+        # --- BFECC correction ---
+        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2], scalar_field.shape[3]):
+            scalar_field.grad[tS, i, j, k] += scalar_field_hat.grad[2, i, j, k] * 1.5
+            scalar_field_hat.grad[1, i, j, k] += scalar_field_hat.grad[2, i, j, k] * (-0.5)
+
+        # --- Backward advection ---
+        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2], scalar_field.shape[3]):
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, scalar_X[i, j, k], tU)
+            psi_mid = scalar_X[i, j, k] + 0.5 * dt * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_mid, tU)
+            psi_c = scalar_X[i, j, k] + dt * u_mid
+
+            # backpropagation
+            scalar_out_adj = scalar_field_hat.grad[1, i, j, k]
+            psi_c_adj = self.grid_intp.interp_ctr_adjoint(scalar_out_adj, scalar_field_hat, psi_c, 0)
+            u_mid_adj = psi_c_adj * dt
+
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_mid_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x0, u_y0, u_z0, psi_mid, tU, use_update_velocity
+            )
+            u0_adj = psi_mid_adj * 0.5 * dt
+
+            scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u0_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x0, u_y0, u_z0, scalar_X[i, j, k], tU, use_update_velocity
+            )
+
+        # --- Forward advection ---
+        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2], scalar_field.shape[3]):
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, scalar_X[i, j, k], tU)
+            psi_mid = scalar_X[i, j, k] + 0.5 * (-dt) * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_mid, tU)
+            psi_c = scalar_X[i, j, k] + (-dt) * u_mid
+
+            # backpropagation
+            scalar_out_adj = scalar_field_hat.grad[0, i, j, k]
+            psi_c_adj = self.grid_intp.interp_ctr_adjoint(scalar_out_adj, scalar_field, psi_c, tS)
+            u_mid_adj = psi_c_adj * (-dt)
+
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_mid_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x0, u_y0, u_z0, psi_mid, tU, use_update_velocity
+            )
+            u0_adj = psi_mid_adj * 0.5 * (-dt)
+
+            scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u0_adj, ti.Matrix.zero(ti.f32, 3, 3), u_x0, u_y0, u_z0, scalar_X[i, j, k], tU, use_update_velocity
+            )
+
     # Smoke boundary condition
     @ti.kernel
     def apply_smoke_boundary2D(self, scalar_field: ti.template(), cell_type: ti.template(), value: ti.template(), tU: int):
@@ -2299,6 +2599,27 @@ class PfmDynamics:
         end_time = time.time()
         self.time_list["Pressure"].append(end_time - start_time)
 
+        # ? debug: advect smoke
+        start_time = time.time()
+        self.RK2_scalar_BFECC(
+            self.pfm_grid.grid_c,
+            self.pfm_grid.grid_c_hat,
+            self.pfm_grid.ctr_X0,
+            *self.pfm_grid.mac_uprime.data,
+            dt=dt if tU >= 1 else 0.5 * dt,  # * dt/2 for i=0, dt for i=1
+            tU=tU + 1,
+            tS=tU,
+        )
+        # self.apply_smoke_boundary(
+        #     self.pfm_grid.grid_c,
+        #     self.level_set.cell_type[0],
+        #     value=ti.Vector([1.0, 1.0, 1.0]),
+        #     tU=tU + 1,
+        # )
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Smoke"].append(end_time - start_time)
+
     # * MAIN FUNCTION: March Flowmap
     def march_flowmap(self, dt: float, N: int):
         """
@@ -2342,8 +2663,8 @@ class PfmDynamics:
         BFECC error correction to get mac_u N+1
         Poisson solve to get mac_uprime N+1
         """
+        # BFECC to get mac_u N+1
         start_time = time.time()
-        # BFECC to get mac_u N+
         self.BFECC_forward(
             *self.pfm_grid.mac_u.data,
             *self.pfm_grid.mac_uprime.data,
@@ -2378,6 +2699,27 @@ class PfmDynamics:
         end_time = time.time()
         self.time_list["Pressure"].append(end_time - start_time)
 
+        # ? debug: advect smoke
+        start_time = time.time()
+        self.RK2_scalar_BFECC(
+            self.pfm_grid.grid_c,
+            self.pfm_grid.grid_c_hat,
+            self.pfm_grid.ctr_X0,
+            *self.pfm_grid.mac_uprime.data,
+            dt=0.5 * dt,
+            tU=N + 1,
+            tS=N,
+        )
+        # self.apply_smoke_boundary(
+        #     self.pfm_grid.grid_c,
+        #     self.level_set.cell_type[0],
+        #     value=ti.Vector([1.0, 1.0, 1.0]),
+        #     tU=N + 1,
+        # )
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Smoke"].append(end_time - start_time)
+
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint(self, tU: int, tC: int):
         """
@@ -2387,7 +2729,7 @@ class PfmDynamics:
             self.copy_with_time(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_uprime_ckpt.data[d], tU, tC)
 
         # ? Smoke
-        # self.copy_with_time(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
+        self.copy_with_time(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
 
         # ? coarsest_z
         if self.dim == 2:
@@ -2403,7 +2745,7 @@ class PfmDynamics:
             self.copy_with_time(self.pfm_grid.mac_uprime_ckpt.data[d], self.pfm_grid.mac_uprime.data[d], tC, tU)
 
         # ? Smoke
-        # self.copy_with_time(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
+        self.copy_with_time(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
 
         # ? coarsest_z
         if use_fast_recover:
@@ -2418,6 +2760,40 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: Advection
     def advection_grad(self, dt: float, tU: int):
+        # ? debug: advect smoke
+        start_time = time.time()
+        # Recover grid_c_hat
+        self.pfm_grid.grid_c_hat.fill(0.0)
+        self.pfm_grid.grid_c_hat.grad.fill(0.0)
+        self.RK2_scalar_BFECC(
+            self.pfm_grid.grid_c,
+            self.pfm_grid.grid_c_hat,
+            self.pfm_grid.ctr_X0,
+            *self.pfm_grid.mac_uprime.data,
+            dt=dt if tU >= 1 else 0.5 * dt,  # * dt/2 for i=0, dt for i=1
+            tU=tU + 1,
+            tS=tU,
+        )
+        # self.apply_smoke_boundary.grad(
+        #     self.pfm_grid.grid_c,
+        #     self.level_set.cell_type[0],
+        #     value=ti.Vector([1.0, 1.0, 1.0]),
+        #     tU=tU + 1,
+        # )
+        self.RK2_scalar_BFECC_adjoint(
+            self.pfm_grid.grid_c,
+            self.pfm_grid.grid_c_hat,
+            self.pfm_grid.ctr_X0,
+            *self.pfm_grid.mac_uprime.data,
+            dt=dt if tU >= 1 else 0.5 * dt,  # * dt/2 for i=0, dt for i=1
+            tU=tU + 1,
+            tS=tU,
+            use_update_velocity=1,
+        )
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Smoke Adjoint"].append(end_time - start_time)
+
         # Poisson solve to get mac_u.grad t+0.5(t+1)
         start_time = time.time()
         self.extrap_velocity_adjoint(self.pfm_grid.mac_uprime, tU + 1)  # NOTE: ignore
@@ -2483,6 +2859,40 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: BFECC error correction
     def BFECC_grad(self, dt: float, N: int):
+        # ? debug: advect smoke
+        start_time = time.time()
+        # Recover grid_c_hat
+        self.pfm_grid.grid_c_hat.fill(0.0)
+        self.pfm_grid.grid_c_hat.grad.fill(0.0)
+        self.RK2_scalar_BFECC(
+            self.pfm_grid.grid_c,
+            self.pfm_grid.grid_c_hat,
+            self.pfm_grid.ctr_X0,
+            *self.pfm_grid.mac_uprime.data,
+            dt=0.5 * dt,
+            tU=N + 1,
+            tS=N,
+        )
+        # self.apply_smoke_boundary.grad(
+        #     self.pfm_grid.grid_c,
+        #     self.level_set.cell_type[0],
+        #     value=ti.Vector([1.0, 1.0, 1.0]),
+        #     tU=N + 1,
+        # )
+        self.RK2_scalar_BFECC_adjoint(
+            self.pfm_grid.grid_c,
+            self.pfm_grid.grid_c_hat,
+            self.pfm_grid.ctr_X0,
+            *self.pfm_grid.mac_uprime.data,
+            dt=0.5 * dt,
+            tU=N + 1,
+            tS=N,
+            use_update_velocity=1,
+        )
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Smoke Adjoint"].append(end_time - start_time)
+
         # mac_uprime.grad N+1 -> mac_u.grad N+1
         start_time = time.time()
         self.extrap_velocity_adjoint(self.pfm_grid.mac_uprime, N + 1)  # NOTE: ignore
@@ -2518,8 +2928,56 @@ class PfmDynamics:
         truncated_num = N // 2 + 1
         # truncated_num = N
 
+        # ? debug: smoke advection
         start_time = time.time()
+        for idx in range(N - 1, -1, -1):
+            # recover grid_c_hat
+            self.pfm_grid.grid_c_hat.fill(0.0)
+            self.pfm_grid.grid_c_hat.grad.fill(0.0)
+            self.RK2_scalar_BFECC(
+                self.pfm_grid.grid_c,
+                self.pfm_grid.grid_c_hat,
+                self.pfm_grid.ctr_X0,
+                *self.pfm_grid.mac_uprime.data,
+                dt=dt if idx >= 1 else 0.5 * dt,  # * dt/2 for i=0/N, dt for 1~N-1
+                tU=idx + 1,
+                tS=idx,
+            )
+
+            # self.apply_smoke_boundary2D.grad(
+            #     self.pfm_grid.grid_c,
+            #     self.level_set.cell_type[0],
+            #     value=ti.Vector([1.0, 1.0, 1.0]),
+            #     tU=idx + 1,
+            # )
+            if idx + 1 == truncated_num:
+                self.RK2_scalar_BFECC_adjoint(
+                    self.pfm_grid.grid_c,
+                    self.pfm_grid.grid_c_hat,
+                    self.pfm_grid.ctr_X0,
+                    *self.pfm_grid.mac_uprime.data,
+                    dt=dt if idx >= 1 else 0.5 * dt,  # * dt/2 for i=0/N, dt for 1~N-1
+                    tU=idx + 1,
+                    tS=idx,
+                    use_update_velocity=1,
+                )
+            else:
+                self.RK2_scalar_BFECC_adjoint(
+                    self.pfm_grid.grid_c,
+                    self.pfm_grid.grid_c_hat,
+                    self.pfm_grid.ctr_X0,
+                    *self.pfm_grid.mac_uprime.data,
+                    dt=dt if idx >= 1 else 0.5 * dt,  # * dt/2 for i=0/N, dt for 1~N-1
+                    tU=idx + 1,
+                    tS=idx,
+                    use_update_velocity=0,
+                )
+        ti.sync()
+        end_time = time.time()
+        self.time_list["Smoke Adjoint"].append(end_time - start_time)
+
         # * mac_phi, mac_F advect gradient
+        start_time = time.time()
         # (tU_in, tU_out, tU_mid, dt)
         idx_list_phiF = [(0, N, truncated_num, -N)]
         # idx_list_phiF = [(i, i + 1, i + 1, -1) for i in range(N - 1, -1, -1)]
@@ -2613,14 +3071,14 @@ class PfmDynamics:
             self.copy_with_time.grad(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_uprime_ckpt.data[d], tU, tC)
 
         # ? Smoke
-        # self.copy_with_time.grad(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
+        self.copy_with_time.grad(self.pfm_grid.grid_c, self.pfm_grid.grid_c_ckpt, tU, tC)
 
     def load_checkpoint_grad(self, tU: int, tC: int):
         for d in range(self.dim):
             self.copy_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[d], self.pfm_grid.mac_uprime.data[d], tC, tU)
 
         # ? Smoke
-        # self.copy_with_time.grad(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
+        self.copy_with_time.grad(self.pfm_grid.grid_c_ckpt, self.pfm_grid.grid_c, tC, tU)
 
     # * MAIN FUNCTION: clear gradients
     def clear_temporary_grad(self):
@@ -2635,10 +3093,8 @@ class PfmDynamics:
             self.pfm_grid.mac_F.data[d].grad.fill(0.0)
         self.pfm_grid.grid_p.grad.fill(0.0)
         # ? smoke
-        # self.pfm_grid.grid_c.grad.fill(0.0)
-        # self.pfm_grid.grid_c_forward.grad.fill(0.0)
-        # self.pfm_grid.grid_c_backward.grad.fill(0.0)
-        # self.pfm_grid.grid_c_correction.grad.fill(0.0)
+        self.pfm_grid.grid_c.grad.fill(0.0)
+        self.pfm_grid.grid_c_hat.grad.fill(0.0)
 
     def clear_global_grad(self):
         # grid
@@ -2661,11 +3117,9 @@ class PfmDynamics:
         self.pfm_wind.clear_grad()
 
         # ? smoke
-        # self.pfm_grid.grid_c.grad.fill(0.0)
-        # self.pfm_grid.grid_c_forward.grad.fill(0.0)
-        # self.pfm_grid.grid_c_backward.grad.fill(0.0)
-        # self.pfm_grid.grid_c_correction.grad.fill(0.0)
-        # self.pfm_grid.grid_c_ckpt.grad.fill(0.0)
+        self.pfm_grid.grid_c.grad.fill(0.0)
+        self.pfm_grid.grid_c_hat.grad.fill(0.0)
+        self.pfm_grid.grid_c_ckpt.grad.fill(0.0)
 
 
 # * HELP FUNCTIONS

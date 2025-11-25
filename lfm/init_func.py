@@ -93,21 +93,47 @@ def load_smoke_from_image(qf, img_path):
     qf.from_numpy(img_npy)
 
 
-def resample_field(field_low: np.ndarray, target_shape: tuple) -> np.ndarray:
+def load_smoke_from_numpy3D(qf, npy_path):
     """
-    Resample a 2D vector field to a new resolution using bicubic interpolation.
+    Load a 3D numpy array and adapt it to match the shape of qf.
+    The array will be resized to qf's resolution automatically.
 
     Args:
-        field_low: np.ndarray of shape (H, W, C), original low-res field
-        target_shape: tuple (H_new, W_new), desired resolution
-
-    Returns:
-        np.ndarray of shape (H_new, W_new, C)
+        qf: Taichi field with shape (res_z, res_y, res_x, 3) or (res_z, res_y, res_x)
+        npy_path: str, path to the numpy file (.npy)
     """
-    H, W, C = field_low.shape
-    H_new, W_new = target_shape
-    zoom_factors = (H_new / H, W_new / W, 1)  # 第三个维度不缩放
-    field_new = zoom(field_low, zoom_factors, order=3)  # order=3 -> cubic
+    res_z, res_y, res_x = qf.shape[0], qf.shape[1], qf.shape[2]
+
+    # Load numpy array
+    data = np.load(npy_path)  # shape: (D, H, W, 3) or (D, H, W)
+    original_shape = data.shape
+
+    # Determine zoom factors for each axis
+    if data.ndim == 4:  # RGB
+        zoom_factors = (res_z / original_shape[0], res_y / original_shape[1], res_x / original_shape[2], 1.0)
+    else:  # scalar
+        zoom_factors = (res_z / original_shape[0], res_y / original_shape[1], res_x / original_shape[2])
+
+    # Resample using scipy.ndimage.zoom (trilinear interpolation)
+    data_resampled = zoom(data, zoom_factors, order=1)  # order=1 -> linear
+
+    # Convert to Taichi field
+    qf.from_numpy(data_resampled.astype(np.float32))
+
+
+def resample_field(field: np.ndarray, target_shape: tuple) -> np.ndarray:
+    ndim = field.ndim
+    assert ndim in (3, 4), "Field must be (H,W,C) or (H,W,D,C)"
+
+    # separate spatial dims vs channel dim
+    spatial_shape = field.shape[:-1]  # H,W or H,W,D
+    C = field.shape[-1]
+
+    # compute zoom factors for spatial dims only
+    zoom_factors = [t / s for t, s in zip(target_shape, spatial_shape)]
+    zoom_factors.append(1)  # channel dimension not scaled
+
+    field_new = zoom(field, zoom_factors, order=3)  # cubic
     return field_new
 
 
