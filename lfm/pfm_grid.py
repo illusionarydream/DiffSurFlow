@@ -38,6 +38,7 @@ class PfmGrid:
         self.mac_u = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
         self.mac_uprime = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
         self.mac_u_hat = MacField(dim, res, 3, float, float, needs_grad=needs_grad)  # u0-mn, u1-u^0, u2-e
+        self.mac_uprime_ckpt = MacField(dim, res, steps_shape[1], float, float, needs_grad=needs_grad)
 
         # flow map storage
         self.mac_phi = MacField(dim, res, steps_shape[0], vecr, float, needs_grad=needs_grad)
@@ -67,11 +68,13 @@ class PfmGrid:
         )
 
         # smoke color
-        self.grid_c = ti.Vector.field(3, float, (steps_shape[0], *res), needs_grad=needs_grad)
-        self.grid_c_hat = ti.Vector.field(3, float, (3, *res), needs_grad=needs_grad)
-        self.grid_c_goal = ti.Vector.field(3, float, (1, *res))
-        self.grid_c_auxiliary = ti.Vector.field(3, float, shape=res)
+        sample_factor = 2
+        self.c_dx = self.dx / sample_factor
+        self.c_res = [r * sample_factor for r in res]
 
-        # ckpt fields
-        self.mac_uprime_ckpt = MacField(dim, res, steps_shape[1], float, float, needs_grad=needs_grad)
-        self.grid_c_ckpt = ti.Vector.field(3, float, (steps_shape[1], *res), needs_grad=needs_grad)
+        self.ctr_c_X0 = ti.Vector.field(dim, float, shape=self.c_res)
+        self.grid_c = ti.Vector.field(3, float, (steps_shape[0], *self.c_res), needs_grad=needs_grad)
+        self.grid_c_hat = ti.Vector.field(3, float, (3, *self.c_res), needs_grad=needs_grad)
+        self.grid_c_goal = ti.Vector.field(3, float, (1, *self.c_res))
+        self.grid_c_auxiliary = ti.Vector.field(3, float, shape=self.c_res)
+        self.grid_c_ckpt = ti.Vector.field(3, float, (steps_shape[1], *self.c_res), needs_grad=needs_grad)

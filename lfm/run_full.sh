@@ -1,4 +1,4 @@
-CUDA_VISIBLE_DEVICES=0 python main_pfm.py \
+CUDA_VISIBLE_DEVICES=1 python main_pfm.py \
     --exp_name difflfm_full3D_diff \
     --use_fast_recover \
     --diy1 1.57

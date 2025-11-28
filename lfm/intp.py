@@ -732,7 +732,7 @@ class GridInterpolator:
     def interp_ctr2D(self, ctr_X, p, time_step, BL_x=0.5, BL_y=0.5):
         u_dim, v_dim = ctr_X.shape[1], ctr_X.shape[2]
 
-        inv_dx = 1.0 / self.dx
+        inv_dx = 1.0 / self.c_dx
         u, v = p * inv_dx
         u = u - BL_x
         v = v - BL_y
@@ -764,9 +764,8 @@ class GridInterpolator:
         interp_res = ti.Vector([0.0, 0.0, 0.0])
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
-                if sample2D(self.cell_type, iu + i, iv + j) == level_set_utils.FLUID:
-                    value = sample2D_with_time(ctr_X, iu + i, iv + j, time_step)
-                    interp_res += value * w_x[i] * w_y[j]
+                value = sample2D_with_time(ctr_X, iu + i, iv + j, time_step)
+                interp_res += value * w_x[i] * w_y[j]
 
         return interp_res
 
@@ -774,7 +773,7 @@ class GridInterpolator:
     def interp_ctr2D_adjoint(self, interped_adj, ctr_X, p, time_step, BL_x=0.5, BL_y=0.5, use_update_ctr=True):
         u_dim, v_dim = ctr_X.shape[1], ctr_X.shape[2]
 
-        inv_dx = 1.0 / self.dx
+        inv_dx = 1.0 / self.c_dx
         u, v = p * inv_dx
         u = u - BL_x
         v = v - BL_y
@@ -825,9 +824,7 @@ class GridInterpolator:
         for i in range(self.shape_min, self.shape_max):
             for j in range(self.shape_min, self.shape_max):
                 ii, jj = int(iu + i), int(iv + j)
-                if (
-                    1 <= ii < u_dim - 1 and 1 <= jj < v_dim - 1 and self.cell_type[ii, jj] == level_set_utils.FLUID
-                ):  # ! boundary stablility trick, which may cause inaccuraccy gradient in boundary
+                if 1 <= ii < u_dim - 1 and 1 <= jj < v_dim - 1:
                     value = ctr_X[time_step, ii, jj]
                     w_xy = w_x[i] * w_y[j]
                     w_dxy, w_xdy = dw_x[i] * w_y[j], w_x[i] * dw_y[j]
@@ -847,7 +844,7 @@ class GridInterpolator:
     def interp_ctr3D(self, ctr_X, p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5):
         u_dim, v_dim, w_dim = ctr_X.shape[1], ctr_X.shape[2], ctr_X.shape[3]
 
-        inv_dx = 1.0 / self.dx
+        inv_dx = 1.0 / self.c_dx
         u, v, w = p * inv_dx
         u = u - BL_x
         v = v - BL_y
@@ -889,16 +886,15 @@ class GridInterpolator:
         for i in ti.static(range(self.shape_min, self.shape_max)):
             for j in ti.static(range(self.shape_min, self.shape_max)):
                 for k in ti.static(range(self.shape_min, self.shape_max)):
-                    if sample3D(self.cell_type, iu + i, iv + j, iw + k) == level_set_utils.FLUID:
-                        value = sample3D_with_time(ctr_X, iu + i, iv + j, iw + k, time_step)
-                        interp_res += value * w_x[i] * w_y[j] * w_z[k]
+                    value = sample3D_with_time(ctr_X, iu + i, iv + j, iw + k, time_step)
+                    interp_res += value * w_x[i] * w_y[j] * w_z[k]
         return interp_res
 
     @ti.func
     def interp_ctr3D_adjoint(self, interped_adj, ctr_X, p, time_step, BL_x=0.5, BL_y=0.5, BL_z=0.5, use_update_ctr=True):
         u_dim, v_dim, w_dim = ctr_X.shape[1], ctr_X.shape[2], ctr_X.shape[3]
 
-        inv_dx = 1.0 / self.dx
+        inv_dx = 1.0 / self.c_dx
         u, v, w = p * inv_dx
         u = u - BL_x
         v = v - BL_y
@@ -969,7 +965,7 @@ class GridInterpolator:
             for j in range(self.shape_min, self.shape_max):
                 for k in range(self.shape_min, self.shape_max):
                     ii, jj, kk = int(iu + i), int(iv + j), int(iw + k)
-                    if 0 <= ii < u_dim and 0 <= jj < v_dim and 0 <= kk < w_dim and self.cell_type[ii, jj, kk] == level_set_utils.FLUID:
+                    if 0 <= ii < u_dim and 0 <= jj < v_dim and 0 <= kk < w_dim:
                         value = ctr_X[time_step, ii, jj, kk]
                         w_xyz = w_x[i] * w_y[j] * w_z[k]
                         w_dxyz, w_xdyz, w_xydz = (
@@ -1035,11 +1031,13 @@ class GridInterpolator:
         )
         return p_adj
 
-    def __init__(self, dim, dx, mac_alpha, cell_type):
+    def __init__(self, dim, dx, c_dx, mac_alpha, cell_type):
         self.dim = dim
         self.dx = dx
         self.mac_alpha = mac_alpha
         self.cell_type = cell_type
+
+        self.c_dx = c_dx
 
         self.intp_order = 3
         self.shape_min = 0

@@ -102,6 +102,7 @@ class PfmDynamics:
         self.grid_intp = GridInterpolator(
             dim=self.dim,
             dx=self.dx,
+            c_dx=self.pfm_grid.c_dx,
             mac_alpha=self.level_set.mac_alpha,
             cell_type=self.level_set.cell_type[0],
         )
@@ -150,6 +151,10 @@ class PfmDynamics:
             mac_coords_func2D_with_time(*self.pfm_grid.mac_psi.data, self.dx, self.N)
             reset_mac_identity2D_with_time(*self.pfm_grid.mac_T.data, self.N)
 
+            # ? debug: smoke
+            center_coords_func2D(self.pfm_grid.ctr_c_X0, self.pfm_grid.c_dx)
+
+
         elif self.dim == 3:
             # Initialize ctr_X0, mac_X0, mac_T0
             center_coords_func3D(self.pfm_grid.ctr_X0, self.dx)
@@ -161,6 +166,10 @@ class PfmDynamics:
             reset_mac_identity3D_with_time(*self.pfm_grid.mac_F.data, 0)
             mac_coords_func3D_with_time(*self.pfm_grid.mac_psi.data, self.dx, self.N)
             reset_mac_identity3D_with_time(*self.pfm_grid.mac_T.data, self.N)
+
+            # ? debug: smoke
+            center_coords_func3D(self.pfm_grid.ctr_c_X0, self.pfm_grid.c_dx)
+
 
     # Calculate the maximum speed of the velocity field
     @ti.kernel
@@ -2604,7 +2613,7 @@ class PfmDynamics:
         self.RK2_scalar_BFECC(
             self.pfm_grid.grid_c,
             self.pfm_grid.grid_c_hat,
-            self.pfm_grid.ctr_X0,
+            self.pfm_grid.ctr_c_X0,
             *self.pfm_grid.mac_uprime.data,
             dt=dt if tU >= 1 else 0.5 * dt,  # * dt/2 for i=0, dt for i=1
             tU=tU + 1,
@@ -2704,7 +2713,7 @@ class PfmDynamics:
         self.RK2_scalar_BFECC(
             self.pfm_grid.grid_c,
             self.pfm_grid.grid_c_hat,
-            self.pfm_grid.ctr_X0,
+            self.pfm_grid.ctr_c_X0,
             *self.pfm_grid.mac_uprime.data,
             dt=0.5 * dt,
             tU=N + 1,
@@ -2768,7 +2777,7 @@ class PfmDynamics:
         self.RK2_scalar_BFECC(
             self.pfm_grid.grid_c,
             self.pfm_grid.grid_c_hat,
-            self.pfm_grid.ctr_X0,
+            self.pfm_grid.ctr_c_X0,
             *self.pfm_grid.mac_uprime.data,
             dt=dt if tU >= 1 else 0.5 * dt,  # * dt/2 for i=0, dt for i=1
             tU=tU + 1,
@@ -2783,7 +2792,7 @@ class PfmDynamics:
         self.RK2_scalar_BFECC_adjoint(
             self.pfm_grid.grid_c,
             self.pfm_grid.grid_c_hat,
-            self.pfm_grid.ctr_X0,
+            self.pfm_grid.ctr_c_X0,
             *self.pfm_grid.mac_uprime.data,
             dt=dt if tU >= 1 else 0.5 * dt,  # * dt/2 for i=0, dt for i=1
             tU=tU + 1,
@@ -2867,7 +2876,7 @@ class PfmDynamics:
         self.RK2_scalar_BFECC(
             self.pfm_grid.grid_c,
             self.pfm_grid.grid_c_hat,
-            self.pfm_grid.ctr_X0,
+            self.pfm_grid.ctr_c_X0,
             *self.pfm_grid.mac_uprime.data,
             dt=0.5 * dt,
             tU=N + 1,
@@ -2882,7 +2891,7 @@ class PfmDynamics:
         self.RK2_scalar_BFECC_adjoint(
             self.pfm_grid.grid_c,
             self.pfm_grid.grid_c_hat,
-            self.pfm_grid.ctr_X0,
+            self.pfm_grid.ctr_c_X0,
             *self.pfm_grid.mac_uprime.data,
             dt=0.5 * dt,
             tU=N + 1,
@@ -2937,7 +2946,7 @@ class PfmDynamics:
             self.RK2_scalar_BFECC(
                 self.pfm_grid.grid_c,
                 self.pfm_grid.grid_c_hat,
-                self.pfm_grid.ctr_X0,
+                self.pfm_grid.ctr_c_X0,
                 *self.pfm_grid.mac_uprime.data,
                 dt=dt if idx >= 1 else 0.5 * dt,  # * dt/2 for i=0/N, dt for 1~N-1
                 tU=idx + 1,
@@ -2954,7 +2963,7 @@ class PfmDynamics:
                 self.RK2_scalar_BFECC_adjoint(
                     self.pfm_grid.grid_c,
                     self.pfm_grid.grid_c_hat,
-                    self.pfm_grid.ctr_X0,
+                    self.pfm_grid.ctr_c_X0,
                     *self.pfm_grid.mac_uprime.data,
                     dt=dt if idx >= 1 else 0.5 * dt,  # * dt/2 for i=0/N, dt for 1~N-1
                     tU=idx + 1,
@@ -2965,7 +2974,7 @@ class PfmDynamics:
                 self.RK2_scalar_BFECC_adjoint(
                     self.pfm_grid.grid_c,
                     self.pfm_grid.grid_c_hat,
-                    self.pfm_grid.ctr_X0,
+                    self.pfm_grid.ctr_c_X0,
                     *self.pfm_grid.mac_uprime.data,
                     dt=dt if idx >= 1 else 0.5 * dt,  # * dt/2 for i=0/N, dt for 1~N-1
                     tU=idx + 1,

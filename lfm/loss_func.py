@@ -69,10 +69,11 @@ class LossFunc:
         smoke_b: ti.template(),
         A_step: ti.i32,
         B_step: ti.i32,
+        loss_idx: ti.i32,
     ):
         # smoke
         for i, j, k in ti.ndrange(smoke_a.shape[1], smoke_a.shape[2], smoke_a.shape[3]):
-            self.U_sum[None] += (smoke_a[A_step, i, j, k] - smoke_b[B_step, i, j, k]).norm_sqr() * self.k_vel
+            self.D_sum[loss_idx] += (smoke_a[A_step, i, j, k] - smoke_b[B_step, i, j, k]).norm_sqr() * self.k_vel
 
     # Compute the loss for the velocity field
     @ti.kernel
@@ -345,6 +346,10 @@ class LossFunc:
 
     @ti.kernel
     def _compute_final_loss(self):
+        # ? debug: accumulate D_sum
+        for idx in ti.static(range(100)):
+            self.U_sum[None] += self.D_sum[idx]
+
         # ctr penalty
         self.loss[None] += self.U_sum[None] + self.param_sum[None]
 
@@ -368,22 +373,26 @@ class LossFunc:
 
         # print loss info
         if verbose:
-            print(
-                f"U_loss: {self.U_sum[None]:<10.4f} | ",
-                f"P_loss: {self.P_sum[0]:<10.4f} | ",
-                f"D_loss: {self.D_sum[0]:<10.4f} | ",
-                f"param_loss: {self.param_sum[None]:<10.4f} | ",
-                f"total_loss: {self.loss[None]:<10.4f}",
+            # loss_string = (
+            #     f"U_loss: {self.U_sum[None]:<10.4f} | "
+            #     f"P_loss: {self.P_sum[0]:<10.4f} | "
+            #     f"D_loss: {self.D_sum[0]:<10.4f} | "
+            #     f"param_loss: {self.param_sum[None]:<10.4f} | "
+            #     f"total_loss: {self.loss[None]:<10.4f}"
+            # )
+            loss_string = (
+                f"D_loss: {self.D_sum[0]:<10.4f} | "
+                f"D_loss: {self.D_sum[1]:<10.4f} | "
+                f"D_loss: {self.D_sum[2]:<10.4f} | "
+                f"D_loss: {self.D_sum[3]:<10.4f} | "
+                f"param_loss: {self.param_sum[None]:<10.4f} | "
+                f"total_loss: {self.loss[None]:<10.4f}"
             )
+
+            print(loss_string)
 
             if save_path is not None:
                 loss_file = os.path.join(save_path, "loss_history.txt")
                 with open(loss_file, "a") as f:
-                    f.write(
-                        f"U_loss: {self.U_sum[None]:<10.4f} | "
-                        f"P_loss: {self.P_sum[0]:<10.4f} | "
-                        f"D_loss: {self.D_sum[0]:<10.4f} | "
-                        f"param_loss: {self.param_sum[None]:<10.4f} | "
-                        f"total_loss: {self.loss[None]:<10.4f}\n"
-                    )
+                    f.write(loss_string + "\n")
                 print(f"Loss saved to: {loss_file}")
