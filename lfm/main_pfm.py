@@ -10,7 +10,7 @@ import argparse
 # pa
 ti.init(
     arch=ti.gpu,
-    device_memory_GB=50,
+    device_memory_GB=40,
     debug=False,
     # kernel_profiler=True,
 )
@@ -58,6 +58,13 @@ def main():
     config["diy1"] = args.diy1
     config["diy2"] = args.diy2
     config["diy3"] = args.diy3
+
+    # ? debug
+    config["res"] = [
+        64 * int(args.diy1 + eps),
+        16 * int(args.diy1 + eps),
+        16 * int(args.diy1 + eps),
+    ]
 
     build_directory(config)
 

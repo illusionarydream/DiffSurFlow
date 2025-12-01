@@ -3,6 +3,7 @@ import numpy as np
 import init_func
 from mac_field import MacField
 from taichi_utils import *
+from write_vtk import write_grid_vtk
 
 
 @ti.data_oriented
@@ -189,11 +190,12 @@ class PfmWind:
 
     def load_ckpts_low_res(self, ckpt_path):
         ckpt = np.load(ckpt_path)
+
         print("PfmWind low resolution control parameters loaded from", ckpt_path)
 
         # ! interpolate to high resolution
-        filed_low_res = ckpt["grid_init_u"]
-        field_high_res = init_func.resample_field(filed_low_res, self.grid_init_u.shape)
+        field_low_res = ckpt["grid_init_u"]
+        field_high_res = init_func.resample_field(field_low_res, self.grid_init_u.shape)
         self.grid_init_u.from_numpy(field_high_res)
 
         for i in range(self.delta_u_num):

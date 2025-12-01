@@ -13,14 +13,19 @@ class LossFunc:
 
         # for param normalization
         self.U_sum = ti.field(float, shape=(), needs_grad=True)
-        self.P_sum = ti.field(float, shape=(100), needs_grad=True)
         self.D_sum = ti.field(float, shape=(100), needs_grad=True)
+        self.P_sum = ti.field(float, shape=(100), needs_grad=True)
         self.V_sum = ti.Vector.field(dim, dtype=float, shape=(100, 100), needs_grad=True)  # TODO: need to be checked
         self.param_sum = ti.field(float, shape=(), needs_grad=True)
 
+        self.A_sum = ti.field(float, shape=(100), needs_grad=True)
+        self.B_sum = ti.field(float, shape=(100), needs_grad=True)
+        self.A_ctr_sum = ti.Vector.field(dim, float, shape=(100), needs_grad=True)
+        self.B_ctr_sum = ti.Vector.field(dim, float, shape=(100), needs_grad=True)
+
         # some weights
         self.k_vort = 1e-3
-        self.k_vel = 1e-2
+        self.k_vel = 1e3
         self.k_param = 1e3
 
     def reset(self):
@@ -30,12 +35,20 @@ class LossFunc:
         self.P_sum.fill(0.0)
         self.D_sum.fill(0.0)
         self.V_sum.fill(0.0)
+        self.A_sum.fill(0.0)
+        self.B_sum.fill(0.0)
+        self.A_ctr_sum.fill(0.0)
+        self.B_ctr_sum.fill(0.0)
         self.param_sum.fill(0.0)
 
         self.U_sum.grad.fill(0.0)
         self.P_sum.grad.fill(0.0)
         self.D_sum.grad.fill(0.0)
         self.V_sum.grad.fill(0.0)
+        self.A_sum.grad.fill(0.0)
+        self.B_sum.grad.fill(0.0)
+        self.A_ctr_sum.grad.fill(0.0)
+        self.B_ctr_sum.grad.fill(0.0)
         self.param_sum.grad.fill(0.0)
 
     # Compute the loss for the smoke field
@@ -73,7 +86,21 @@ class LossFunc:
     ):
         # smoke
         for i, j, k in ti.ndrange(smoke_a.shape[1], smoke_a.shape[2], smoke_a.shape[3]):
-            self.D_sum[loss_idx] += (smoke_a[A_step, i, j, k] - smoke_b[B_step, i, j, k]).norm_sqr() * self.k_vel
+            c_A = smoke_a[A_step, i, j, k]
+            c_B = smoke_b[B_step, i, j, k]
+            # summation
+            sum_A = c_A[0] + c_A[1] + c_A[2]
+            sum_B = c_B[0] + c_B[1] + c_B[2]
+
+            self.D_sum[loss_idx] += (c_A - c_B).norm_sqr() / (smoke_a.shape[1] * smoke_a.shape[2] * smoke_a.shape[3])
+
+            # A/B sum
+            self.A_sum[loss_idx] += sum_A
+            self.B_sum[loss_idx] += sum_B
+
+            # A/B center sum
+            self.A_ctr_sum[loss_idx] += sum_A * ti.Vector([i, j, k])
+            self.B_ctr_sum[loss_idx] += sum_B * ti.Vector([i, j, k])
 
     # Compute the loss for the velocity field
     @ti.kernel
@@ -331,16 +358,16 @@ class LossFunc:
         #     param_error += (param[34 + i] - mean_val) ** 2 * self.k_param
 
         # ? debug: city7
-        mean_val = 0.0
-        for i in ti.static(range(9)):
-            mean_val += param[11 + i] / 9.0
-        for i in ti.static(range(9)):
-            param_error += (param[11 + i] - mean_val) ** 2 * self.k_param
+        # mean_val = 0.0
+        # for i in ti.static(range(9)):
+        #     mean_val += param[11 + i] / 9.0
+        # for i in ti.static(range(9)):
+        #     param_error += (param[11 + i] - mean_val) ** 2 * self.k_param
 
-        for i in ti.static(range(11)):
-            mean_val += param[20 + i] / 11.0
-        for i in ti.static(range(11)):
-            param_error += (param[20 + i] - mean_val) ** 2 * self.k_param
+        # for i in ti.static(range(11)):
+        #     mean_val += param[20 + i] / 11.0
+        # for i in ti.static(range(11)):
+        #     param_error += (param[20 + i] - mean_val) ** 2 * self.k_param
 
         self.param_sum[None] = param_error
 
@@ -348,7 +375,12 @@ class LossFunc:
     def _compute_final_loss(self):
         # ? debug: accumulate D_sum
         for idx in ti.static(range(100)):
-            self.U_sum[None] += self.D_sum[idx]
+            # Difference between A and B
+            self.U_sum[None] += self.D_sum[idx] * self.k_vel
+            # ctr_Difference between A and B
+            ctr_A = self.A_ctr_sum[idx] / (self.A_sum[idx] + eps)
+            ctr_B = self.B_ctr_sum[idx] / (self.B_sum[idx] + eps)
+            self.U_sum[None] += (ctr_A - ctr_B).norm_sqr()
 
         # ctr penalty
         self.loss[None] += self.U_sum[None] + self.param_sum[None]
@@ -382,9 +414,8 @@ class LossFunc:
             # )
             loss_string = (
                 f"D_loss: {self.D_sum[0]:<10.4f} | "
-                f"D_loss: {self.D_sum[1]:<10.4f} | "
-                f"D_loss: {self.D_sum[2]:<10.4f} | "
-                f"D_loss: {self.D_sum[3]:<10.4f} | "
+                f"A_ctr: {self.A_ctr_sum[0] / (self.A_sum[0] + eps)} | "
+                f"B_ctr: {self.B_ctr_sum[0] / (self.B_sum[0] + eps)} | "
                 f"param_loss: {self.param_sum[None]:<10.4f} | "
                 f"total_loss: {self.loss[None]:<10.4f}"
             )

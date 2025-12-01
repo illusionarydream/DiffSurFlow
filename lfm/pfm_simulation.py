@@ -86,8 +86,12 @@ class Simulator:
         print("[LOAD] Loading the initial state")
         # * set initial velocity controller
         self.pfm_dyn.pfm_wind.init_control_params(ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0)
-        self.pfm_dyn.pfm_wind.load_ckpts("logs/difflfm_test3D_diff/checkpoints/ckpt_99.npz")
-        # self.pfm_dyn.pfm_wind.load_ckpts_low_res("logs/difflfm_test3D_diff_64^3/checkpoints/ckpt_99.npz")
+        # self.pfm_dyn.pfm_wind.load_ckpts("logs/difflfm_test3D_diff4/checkpoints/ckpt_60.npz")
+        # self.pfm_dyn.pfm_wind.load_ckpts_low_res("logs/difflfm_test3D_diff_32^3/checkpoints/ckpt_99.npz")
+
+        # ? debug
+        if self.file_path is not None:
+            self.pfm_dyn.pfm_wind.load_ckpts_low_res(self.file_path)
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
@@ -110,7 +114,7 @@ class Simulator:
         # * Initialize the smoke color
         init_func.load_smoke_from_numpy3D(
             self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            npy_path="dataset/G_bold.npy",
+            npy_path="dataset/SIG2SIG_0_color.npy",
         )
         copy3D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c, 0)
 
@@ -255,6 +259,13 @@ class Simulator:
                 },
                 self.griddir + "/smoke_" + str(frame_idx),
             )
+
+            # ? debug: for divergence free grid init u
+            # if frame_idx == -1:
+            #     np.savez(
+            #         os.path.join(self.griddir, "ckpt_-1.npz"),
+            #         grid_init_u=self.pfm_dyn.pfm_grid.grid_u.to_numpy(),
+            #     )
 
             # ? debug: smoke field at checkpoint times
             # write_grid_vtk(
@@ -437,8 +448,11 @@ class Simulator:
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
             # compute intermediate loss
-            if self.use_gradient_descent and self.use_intermediate_loss:
-                self.compute_intermediate_loss(episode_idx, True)
+            # if self.use_gradient_descent and self.use_intermediate_loss:
+            #     self.compute_intermediate_loss(episode_idx, True)
+
+            # ? debug
+            self.compute_intermediate_loss(episode_idx, True)
         else:
             # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
@@ -589,12 +603,12 @@ class Simulator:
             #     P_step=self.reinit_every // 2 + 1,
             #     loss_idx=self.intermediate_loss_idx,
             # )
-            letter_list = ["R", "A", "P", "H"]
+            file_path = "SIG2SIG_1_color"
             init_func.load_smoke_from_numpy3D(
                 self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-                npy_path=f"dataset/{letter_list[self.intermediate_loss_idx]}_bold.npy",
+                npy_path=f"dataset/{file_path}.npy",
             )
-            print(f"[LOSS] Load goal smoke {letter_list[self.intermediate_loss_idx]}.\n")
+            print(f"[LOSS] Load goal smoke {file_path}.\n")
             copy3D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c_goal, 0)
             self.loss_func.compute_smokeAB_MSE3D(
                 smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
@@ -605,12 +619,12 @@ class Simulator:
             )
 
             # ? debug: add grid_delta_u
-            add_central_vector3D_with_time(
-                self.pfm_dyn.pfm_wind.grid_delta_u[self.intermediate_loss_idx],
-                *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
-                factor=0.5,
-                t=episode_idx + 1,
-            )
+            # add_central_vector3D_with_time(
+            #     self.pfm_dyn.pfm_wind.grid_delta_u[self.intermediate_loss_idx],
+            #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+            #     factor=0.5,
+            #     t=episode_idx + 1,
+            # )
 
             self.intermediate_loss_idx += 1
             self.intermediate_loss_list.append(episode_idx)
@@ -622,12 +636,12 @@ class Simulator:
     def compute_intermediate_loss_grad(self, episode_idx: int, verbose: bool):
         if episode_idx in self.intermediate_loss_list:
             # ? debug: add grid_delta_u
-            add_central_vector3D_with_time_adjoint(
-                self.pfm_dyn.pfm_wind.grid_delta_u[self.intermediate_loss_list.index(episode_idx)],
-                *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
-                factor=0.5,
-                t=episode_idx + 1,
-            )
+            # add_central_vector3D_with_time_adjoint(
+            #     self.pfm_dyn.pfm_wind.grid_delta_u[self.intermediate_loss_list.index(episode_idx)],
+            #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+            #     factor=0.5,
+            #     t=episode_idx + 1,
+            # )
 
             # self.loss_func.compute_U_MSE3D.grad(
             #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
@@ -644,12 +658,12 @@ class Simulator:
             #     P_step=self.reinit_every // 2 + 1,
             #     loss_idx=self.intermediate_loss_list.index(episode_idx),
             # )
-            letter_list = ["R", "A", "P", "H"]
+            file_path = "SIG2SIG_1_color"
             init_func.load_smoke_from_numpy3D(
                 self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-                npy_path=f"dataset/{letter_list[self.intermediate_loss_list.index(episode_idx)]}_bold.npy",
+                npy_path=f"dataset/{file_path}.npy",
             )
-            print(f"[LOSS] Load goal smoke {letter_list[self.intermediate_loss_list.index(episode_idx)]}.\n")
+            print(f"[LOSS] Load goal smoke {file_path}.\n")
             copy3D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c_goal, 0)
             self.loss_func.compute_smokeAB_MSE3D.grad(
                 smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,

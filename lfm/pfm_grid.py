@@ -68,7 +68,12 @@ class PfmGrid:
         )
 
         # smoke color
-        sample_factor = 2
+        if min(self.res) < 32:
+            sample_factor = 2
+        elif min(self.res) < 64:
+            sample_factor = 2
+        else:
+            sample_factor = 2
         self.c_dx = self.dx / sample_factor
         self.c_res = [r * sample_factor for r in res]
 
