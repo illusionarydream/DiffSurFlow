@@ -68,14 +68,15 @@ class PfmGrid:
         )
 
         # smoke color
-        if min(self.res) < 32:
-            sample_factor = 2
-        elif min(self.res) < 64:
-            sample_factor = 2
-        else:
-            sample_factor = 2
+        # if min(self.res) < 32:
+        #     sample_factor = 2
+        # elif min(self.res) < 64:
+        #     sample_factor = 2
+        # else:
+        #     sample_factor = 2
+        sample_factor = 2
         self.c_dx = self.dx / sample_factor
-        self.c_res = [r * sample_factor for r in res]
+        self.c_res = [int(r * sample_factor) for r in res]
 
         self.ctr_c_X0 = ti.Vector.field(dim, float, shape=self.c_res)
         self.grid_c = ti.Vector.field(3, float, (steps_shape[0], *self.c_res), needs_grad=needs_grad)

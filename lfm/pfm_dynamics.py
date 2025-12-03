@@ -154,7 +154,6 @@ class PfmDynamics:
             # ? debug: smoke
             center_coords_func2D(self.pfm_grid.ctr_c_X0, self.pfm_grid.c_dx)
 
-
         elif self.dim == 3:
             # Initialize ctr_X0, mac_X0, mac_T0
             center_coords_func3D(self.pfm_grid.ctr_X0, self.dx)
@@ -169,7 +168,6 @@ class PfmDynamics:
 
             # ? debug: smoke
             center_coords_func3D(self.pfm_grid.ctr_c_X0, self.pfm_grid.c_dx)
-
 
     # Calculate the maximum speed of the velocity field
     @ti.kernel
@@ -2578,7 +2576,7 @@ class PfmDynamics:
         # mac_uprime tU -> mac_u tU+1, apply Leapfrog RK4 advection
         start_time = time.time()
         for d in range(self.dim):
-            self.RK4_advect(
+            self.RK2_advect(
                 self.pfm_grid.mac_u.data[d],
                 *self.pfm_grid.mac_uprime.data,
                 self.pfm_grid.mac_X0.data[d],
@@ -2819,7 +2817,7 @@ class PfmDynamics:
 
         start_time = time.time()
         for d in range(self.dim):
-            self.RK4_advect_adjoint(
+            self.RK2_advect_adjoint(
                 self.pfm_grid.mac_u.data[d],
                 *self.pfm_grid.mac_uprime.data,
                 self.pfm_grid.mac_X0.data[d],
@@ -3059,7 +3057,7 @@ class PfmDynamics:
             # Leapfrog RK4 advection gradient
             start_time = time.time()
             for d in range(self.dim):
-                self.RK4_advect_adjoint(
+                self.RK2_advect_adjoint(
                     self.pfm_grid.mac_u.data[d],
                     *self.pfm_grid.mac_uprime.data,
                     self.pfm_grid.mac_X0.data[d],

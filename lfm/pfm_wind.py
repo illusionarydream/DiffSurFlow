@@ -23,6 +23,11 @@ class PfmWind:
         self.delta_u_num = 4
         self.grid_delta_u = [ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.needs_grad) for _ in range(self.delta_u_num)]
 
+        # * Coarse grid control
+        self.coarse_scale = 4
+        self.coarse_res = [r // self.coarse_scale + 1 for r in res]
+        self.coarse_grid_control = ti.Vector.field(self.dim, float, shape=self.coarse_res, needs_grad=self.needs_grad)
+
     # * reset
     def reset(self):
         self.grid_init_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.needs_grad)
@@ -139,6 +144,14 @@ class PfmWind:
         # constant velocity initialization
         # init_func.constant_vel_func(self.grid_init_u, self.constant_velocity_control)
 
+        # * coarse grid control initialization
+        init_func.init_grid_u_from_coarse3D(
+            self.grid_init_u,
+            self.coarse_grid_control,
+            1 / self.res[2],  # NOTE: dx = 1 / res[2] as default
+            self.coarse_scale / self.res[2],
+        )
+
         pass
 
     def init_initial_velocity_grad(self, ctr_X0):
@@ -153,6 +166,14 @@ class PfmWind:
         # constant velocity initialization with gradient
         # init_func.constant_vel_func.grad(self.grid_init_u, self.constant_velocity_control)
 
+        # * coarse grid control initialization
+        init_func.init_grid_u_from_coarse3D.grad(
+            self.grid_init_u,
+            self.coarse_grid_control,
+            1 / self.res[2],
+            self.coarse_scale / self.res[2],
+        )
+
         pass
 
     # * gradient
@@ -165,26 +186,30 @@ class PfmWind:
         # controller
         self.vorticity_control.grad.fill(0.0)
         self.constant_velocity_control.grad.fill(0.0)
+        self.coarse_grid_control.grad.fill(0.0)
 
     def get_shape(self):
         # return [self.constant_velocity_control.shape]
         # return [self.grid_init_u.shape]
-        return [self.grid_init_u.shape, *[self.grid_delta_u[i].shape for i in range(self.delta_u_num)]]
+        # return [self.grid_init_u.shape, *[self.grid_delta_u[i].shape for i in range(self.delta_u_num)]]
+        return [self.coarse_grid_control.shape]
         # return [self.vorticity_control.shape]
 
     def get_parameter(self):
         # return [self.constant_velocity_control]
         # return [self.grid_init_u]
-        return [self.grid_init_u, *[self.grid_delta_u[i] for i in range(self.delta_u_num)]]
+        # return [self.grid_init_u, *[self.grid_delta_u[i] for i in range(self.delta_u_num)]]
+        return [self.coarse_grid_control]
         # return [self.vorticity_control]
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
         ckpt = np.load(ckpt_path)
         # self.vorticity_control.from_numpy(ckpt["vorticity_control"])
-        self.grid_init_u.from_numpy(ckpt["grid_init_u"])
-        for i in range(self.delta_u_num):
-            self.grid_delta_u[i].from_numpy(ckpt[f"grid_delta_u_{i}"])
+        # self.grid_init_u.from_numpy(ckpt["grid_init_u"])
+        # for i in range(self.delta_u_num):
+        #     self.grid_delta_u[i].from_numpy(ckpt[f"grid_delta_u_{i}"])
+        self.coarse_grid_control.from_numpy(ckpt["coarse_grid_control"])
         # self.constant_velocity_control.from_numpy(ckpt["constant_velocity_control"])
         print("PfmWind control parameters loaded from", ckpt_path)
 
@@ -194,24 +219,29 @@ class PfmWind:
         print("PfmWind low resolution control parameters loaded from", ckpt_path)
 
         # ! interpolate to high resolution
-        field_low_res = ckpt["grid_init_u"]
-        field_high_res = init_func.resample_field(field_low_res, self.grid_init_u.shape)
-        self.grid_init_u.from_numpy(field_high_res)
+        # field_low_res = ckpt["grid_init_u"]
+        # field_high_res = init_func.resample_field(field_low_res, self.grid_init_u.shape)
+        # self.grid_init_u.from_numpy(field_high_res)
 
-        for i in range(self.delta_u_num):
-            filed_low_res = ckpt[f"grid_delta_u_{i}"]
-            field_high_res = init_func.resample_field(filed_low_res, self.grid_delta_u[i].shape)
-            self.grid_delta_u[i].from_numpy(field_high_res)
+        # for i in range(self.delta_u_num):
+        #     filed_low_res = ckpt[f"grid_delta_u_{i}"]
+        #     field_high_res = init_func.resample_field(filed_low_res, self.grid_delta_u[i].shape)
+        #     self.grid_delta_u[i].from_numpy(field_high_res)
+
+        field_low_res = ckpt["coarse_grid_control"]
+        field_high_res = init_func.resample_field(field_low_res, self.coarse_grid_control.shape)
+        self.coarse_grid_control.from_numpy(field_high_res)
 
         print("PfmWind control parameters resampled to high resolution")
 
     def save_ckpts(self, ckpt_path):
         ckpt = {
             # "vorticity_control": self.vorticity_control.to_numpy(),
-            "grid_init_u": self.grid_init_u.to_numpy(),
+            # "grid_init_u": self.grid_init_u.to_numpy(),
+            "coarse_grid_control": self.coarse_grid_control.to_numpy(),
             # "constant_velocity_control": self.constant_velocity_control.to_numpy(),
         }
-        for i in range(self.delta_u_num):
-            ckpt[f"grid_delta_u_{i}"] = self.grid_delta_u[i].to_numpy()
+        # for i in range(self.delta_u_num):
+        #     ckpt[f"grid_delta_u_{i}"] = self.grid_delta_u[i].to_numpy()
         np.savez(ckpt_path, **ckpt)
         print("PfmWind control parameters saved to", ckpt_path)

@@ -137,6 +137,30 @@ def resample_field(field: np.ndarray, target_shape: tuple) -> np.ndarray:
     return field_new
 
 
+@ti.kernel
+def init_grid_u_from_coarse3D(field: ti.template(), coarse_field: ti.template(), dx: float, coarse_dx: float):
+    """
+    field grid locations: (I + 0.5) * dx
+    coarse_field grid locations: I * coarse_dx
+    """
+    for I in ti.grouped(field):
+        I_float = (I + 0.5) * dx / coarse_dx
+        coarse_I = ti.floor(I_float).cast(int)
+        d_I = I_float - coarse_I
+        # linear interpolation
+        res = ti.Vector([0.0, 0.0, 0.0])
+        for offset_i in ti.static(range(2)):
+            for offset_j in ti.static(range(2)):
+                for offset_k in ti.static(range(2)):
+                    wx = 1.0 - ti.abs(d_I.x - offset_i)
+                    wy = 1.0 - ti.abs(d_I.y - offset_j)
+                    wz = 1.0 - ti.abs(d_I.z - offset_k)
+                    weight = wx * wy * wz
+                    res += weight * coarse_field[coarse_I + ti.Vector([offset_i, offset_j, offset_k])]
+
+        field[I] = res
+
+
 # Velocity initialization functions
 
 

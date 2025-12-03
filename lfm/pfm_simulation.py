@@ -114,7 +114,7 @@ class Simulator:
         # * Initialize the smoke color
         init_func.load_smoke_from_numpy3D(
             self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            npy_path="dataset/SIG2SIG_0_color.npy",
+            npy_path="dataset/Dragon2SIGGRAPH_0_color.npy",
         )
         copy3D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c, 0)
 
@@ -603,7 +603,7 @@ class Simulator:
             #     P_step=self.reinit_every // 2 + 1,
             #     loss_idx=self.intermediate_loss_idx,
             # )
-            file_path = "SIG2SIG_1_color"
+            file_path = "Dragon2SIG2026_1_color"
             init_func.load_smoke_from_numpy3D(
                 self.pfm_dyn.pfm_grid.grid_c_auxiliary,
                 npy_path=f"dataset/{file_path}.npy",
@@ -658,7 +658,7 @@ class Simulator:
             #     P_step=self.reinit_every // 2 + 1,
             #     loss_idx=self.intermediate_loss_list.index(episode_idx),
             # )
-            file_path = "SIG2SIG_1_color"
+            file_path = "Dragon2SIG2026_1_color"
             init_func.load_smoke_from_numpy3D(
                 self.pfm_dyn.pfm_grid.grid_c_auxiliary,
                 npy_path=f"dataset/{file_path}.npy",

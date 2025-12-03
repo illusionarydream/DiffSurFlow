@@ -60,11 +60,11 @@ def main():
     config["diy3"] = args.diy3
 
     # ? debug
-    config["res"] = [
-        64 * int(args.diy1 + eps),
-        16 * int(args.diy1 + eps),
-        16 * int(args.diy1 + eps),
-    ]
+    # config["res"] = [
+    #     48 * int(args.diy1 + eps),
+    #     16 * int(args.diy1 + eps),
+    #     32 * int(args.diy1 + eps),
+    # ]
 
     build_directory(config)
 
