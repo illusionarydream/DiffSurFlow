@@ -9,8 +9,8 @@ def define_config(exp_name="diffpfm"):
         #
         # Simulation Hyperparameters
         "dim": 3,
-        "res": [144, 48, 96],
-        "total_steps": 261,
+        "res": [96, 64, 64],
+        "total_steps": 211,
         "reinit_every": 10,
         "use_extrapolation": False,
         "forward_verbose": False,
@@ -26,7 +26,7 @@ def define_config(exp_name="diffpfm"):
         #
         # Visualization Settings
         "use_visualization": True,
-        "visualize_every": 5,
+        "visualize_every": 10,
         "use_save_grid": True,
         "use_save_ckpt": True,
         "use_save_levelset": False,
@@ -38,7 +38,7 @@ def define_config(exp_name="diffpfm"):
         "N_iters": 100,
         "learning_rate": 2e-3,
         "use_intermediate_loss": True,
-        "intermediate_loss_start": 25,
+        "intermediate_loss_start": 20,
         "intermediate_loss_every": 10,
         "use_visualize_loss": True,
         "use_visualize_grad": False,

@@ -53,8 +53,7 @@ class PfmGrid:
         self.is_valid = MacField(dim, res, None, ti.i32, ti.i32)
 
         # coarsest z for mgpcg
-        # TODO: the shape should be the same as mgpcg coarsest_z
-        l = int(math.log2(min(self.res))) - 3  # TODO: base level is 3
+        l = int(math.log2(min(self.res))) - 3  # TODO: base level is 3, the shape should be the same as mgpcg coarsest_z
         self.coarsest_z = ti.field(float, shape=(steps_shape[0], 30, *[r // 2**l for r in res]))
         self.coarsest_z_ckpt = ti.field(float, shape=(steps_shape[1], *self.coarsest_z.shape))
         print("PfmGrid: coarsest_z shape:", self.coarsest_z.shape)
@@ -68,15 +67,9 @@ class PfmGrid:
         )
 
         # smoke color
-        # if min(self.res) < 32:
-        #     sample_factor = 2
-        # elif min(self.res) < 64:
-        #     sample_factor = 2
-        # else:
-        #     sample_factor = 2
-        sample_factor = 2
-        self.c_dx = self.dx / sample_factor
-        self.c_res = [int(r * sample_factor) for r in res]
+        self.c_sample_factor = 4
+        self.c_dx = self.dx / self.c_sample_factor
+        self.c_res = [int(r * self.c_sample_factor) for r in res]
 
         self.ctr_c_X0 = ti.Vector.field(dim, float, shape=self.c_res)
         self.grid_c = ti.Vector.field(3, float, (steps_shape[0], *self.c_res), needs_grad=needs_grad)
@@ -84,3 +77,23 @@ class PfmGrid:
         self.grid_c_goal = ti.Vector.field(3, float, (1, *self.c_res))
         self.grid_c_auxiliary = ti.Vector.field(3, float, shape=self.c_res)
         self.grid_c_ckpt = ti.Vector.field(3, float, (steps_shape[1], *self.c_res), needs_grad=needs_grad)
+
+        # adjoint INTP intermediate storage
+        self.interm_scalar_adj1 = ti.Vector.field(3, float, shape=self.c_res)
+
+        self.g_res = [max(self.res[d] + 1, self.c_res[d]) for d in range(dim)]
+        self.interm_x1 = ti.Vector.field(dim, float, shape=self.g_res)
+        self.interm_interp_adj1 = [ti.field(float, shape=self.g_res) for _ in range(dim)]
+        self.interm_partial_adj1 = [ti.Vector.field(dim, float, shape=self.g_res) for _ in range(dim)]
+
+        self.interm_x2 = ti.Vector.field(dim, float, shape=self.g_res)
+        self.interm_interp_adj2 = [ti.field(float, shape=self.g_res) for _ in range(dim)]
+        self.interm_partial_adj2 = [ti.Vector.field(dim, float, shape=self.g_res) for _ in range(dim)]
+
+        self.interm_x3 = ti.Vector.field(dim, float, shape=self.g_res)
+        self.interm_interp_adj3 = [ti.field(float, shape=self.g_res) for _ in range(dim)]
+        self.interm_partial_adj3 = [ti.Vector.field(dim, float, shape=self.g_res) for _ in range(dim)]
+
+        self.interm_x4 = ti.Vector.field(dim, float, shape=self.g_res)
+        self.interm_interp_adj4 = [ti.field(float, shape=self.g_res) for _ in range(dim)]
+        self.interm_partial_adj4 = [ti.Vector.field(dim, float, shape=self.g_res) for _ in range(dim)]

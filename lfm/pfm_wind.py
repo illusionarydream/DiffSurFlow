@@ -8,7 +8,7 @@ from write_vtk import write_grid_vtk
 
 @ti.data_oriented
 class PfmWind:
-    def __init__(self, dim, res, needs_grad=False):
+    def __init__(self, dim, res, coarse_scale=4, needs_grad=False):
         self.dim = dim
         self.res = tuple(res)
         self.needs_grad = needs_grad
@@ -24,7 +24,7 @@ class PfmWind:
         self.grid_delta_u = [ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.needs_grad) for _ in range(self.delta_u_num)]
 
         # * Coarse grid control
-        self.coarse_scale = 4
+        self.coarse_scale = coarse_scale
         self.coarse_res = [r // self.coarse_scale + 1 for r in res]
         self.coarse_grid_control = ti.Vector.field(self.dim, float, shape=self.coarse_res, needs_grad=self.needs_grad)
 
