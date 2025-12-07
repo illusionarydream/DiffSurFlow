@@ -1,6 +1,8 @@
 import taichi as ti
 import numpy as np
 import math
+from functools import reduce
+from operator import mul
 
 from taichi_utils import *
 from mac_field import MacField
@@ -67,7 +69,7 @@ class PfmGrid:
         )
 
         # smoke color
-        self.c_sample_factor = 4
+        self.c_sample_factor = 2
         self.c_dx = self.dx / self.c_sample_factor
         self.c_res = [int(r * self.c_sample_factor) for r in res]
 
@@ -97,3 +99,76 @@ class PfmGrid:
         self.interm_x4 = ti.Vector.field(dim, float, shape=self.g_res)
         self.interm_interp_adj4 = [ti.field(float, shape=self.g_res) for _ in range(dim)]
         self.interm_partial_adj4 = [ti.Vector.field(dim, float, shape=self.g_res) for _ in range(dim)]
+
+    # ----------------------------------------------------------------------
+    # Memory Reporting
+    # ----------------------------------------------------------------------
+    def get_field_size(self, field):
+        """
+        Compute memory size of a taichi field (in bytes).
+        Supports: scalar, vector, matrix fields.
+        """
+        np_data = field.to_numpy()
+        num_entries = reduce(mul, np_data.shape, 1)
+        dtype_size = np_data.dtype.itemsize
+
+        # judge whether field needs grad
+        channels = 1
+        if hasattr(field, "grad"):
+            channels = 2
+
+        return num_entries * dtype_size * channels
+
+    def memory_report(self, verbose=False):
+        """
+        Traverse all attributes of this class and sum memory usage
+        for every Taichi field (including fields inside MacField.data).
+        """
+        total = 0
+        details = []
+
+        for name, value in self.__dict__.items():
+
+            # Case 1: direct Taichi field
+            if isinstance(value, ti.Field):
+                size = self.get_field_size(value)
+                total += size
+                if verbose:
+                    details.append((name, size))
+
+            # Case 2: MacField-like object containing .data (a list of fields)
+            elif hasattr(value, "data"):
+                # iterate value.data list
+                for i, subfield in enumerate(value.data):
+                    if isinstance(subfield, ti.Field):
+                        size = self.get_field_size(subfield)
+                        total += size
+                        if verbose:
+                            details.append((f"{name}.data[{i}]", size))
+
+            # # Case 3: list/tuple of fields (e.g. interm_interp_adj1)
+            elif isinstance(value, (list, tuple)):
+                for i, item in enumerate(value):
+                    if isinstance(item, ti.Field):
+                        size = self.get_field_size(item)
+                        total += size
+                        if verbose:
+                            details.append((f"{name}[{i}]", size))
+
+        if verbose:
+            print("---- Memory Breakdown ----")
+            for n, s in details:
+                print(f"{n:40s} : {s/1024/1024:.3f} MB")
+
+        print(f"\nTotal memory = {total/1024/1024:.3f} MB")
+        return total
+
+
+if __name__ == "__main__":
+    ti.init(arch=ti.gpu)
+
+    dim = 3
+    res = [128, 128, 128]
+    steps_shape = [10, 5]
+    pfm_grid = PfmGrid(dim, res, steps_shape, needs_grad=True)
+    pfm_grid.memory_report(verbose=True)

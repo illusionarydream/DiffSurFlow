@@ -116,7 +116,7 @@ class Simulator:
         # * Initialize the smoke color
         init_func.load_smoke_from_numpy3D(
             self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            npy_path="dataset/Dragon2SIG2026_10_color.npy",
+            npy_path="dataset/Sphere2Armadillo_0_color.npy",
         )
         copy3D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c, 0)
 
@@ -605,7 +605,7 @@ class Simulator:
             #     P_step=self.reinit_every // 2 + 1,
             #     loss_idx=self.intermediate_loss_idx,
             # )
-            file_path = "Dragon2SIG2026_11_color"
+            file_path = "Sphere2Armadillo_1_color"
             init_func.load_smoke_from_numpy3D(
                 self.pfm_dyn.pfm_grid.grid_c_auxiliary,
                 npy_path=f"dataset/{file_path}.npy",
@@ -660,7 +660,7 @@ class Simulator:
             #     P_step=self.reinit_every // 2 + 1,
             #     loss_idx=self.intermediate_loss_list.index(episode_idx),
             # )
-            file_path = "Dragon2SIG2026_11_color"
+            file_path = "Sphere2Armadillo_1_color"
             init_func.load_smoke_from_numpy3D(
                 self.pfm_dyn.pfm_grid.grid_c_auxiliary,
                 npy_path=f"dataset/{file_path}.npy",
@@ -1118,3 +1118,117 @@ class Simulator:
             cursor += size
 
         print(f"\n✅ Hybrid BO finished. Best loss = {best_f:.6f}")
+
+    def test(self):
+        # basic fields
+        u_x0, u_y0, u_z0 = (
+            self.pfm_dyn.pfm_grid.mac_u.data[0],
+            self.pfm_dyn.pfm_grid.mac_u.data[1],
+            self.pfm_dyn.pfm_grid.mac_u.data[2],
+        )
+        psi_x = self.pfm_dyn.pfm_grid.mac_psi.data[0]
+        T_x = self.pfm_dyn.pfm_grid.mac_T.data[0]
+        dt = self.fixed_dt
+        tU_in = 0
+        tU_mid = 0
+        tU_out = 1
+
+        # timing
+        import tqdm
+
+        iters = 100
+
+        # * forward RK4_grid
+        self.pfm_dyn.RK4_grid(
+            psi_x,
+            T_x,
+            u_x0,
+            u_y0,
+            u_z0,
+            dt,
+            tU_in,
+            tU_mid,
+            tU_out,
+        )
+        ti.sync()
+        start_time = time.time()
+        for i in tqdm.tqdm(range(iters)):
+            self.pfm_dyn.RK4_grid(
+                psi_x,
+                T_x,
+                u_x0,
+                u_y0,
+                u_z0,
+                dt,
+                tU_in,
+                tU_mid,
+                tU_out,
+            )
+        ti.sync()
+        end_time = time.time()
+        avg_time1 = (end_time - start_time) / iters
+        print(f"[Test] RK4_grid average time over {iters} iterations: {avg_time1:.6f} seconds.\n")
+
+        # * backward RK4_grid
+        self.pfm_dyn.RK4_grid_adjoint(
+            psi_x,
+            T_x,
+            u_x0,
+            u_y0,
+            u_z0,
+            dt,
+            tU_in,
+            tU_mid,
+            tU_out,
+        )
+        ti.sync()
+        start_time = time.time()
+        for i in tqdm.tqdm(range(iters)):
+            self.pfm_dyn.RK4_grid_adjoint(
+                psi_x,
+                T_x,
+                u_x0,
+                u_y0,
+                u_z0,
+                dt,
+                tU_in,
+                tU_mid,
+                tU_out,
+            )
+        ti.sync()
+        end_time = time.time()
+        avg_time2 = (end_time - start_time) / iters
+        print(f"[Test] RK4_grid_adjoint average time over {iters} iterations: {avg_time2:.6f} seconds.\n")
+        print("Ratio (adjoint / forward): ", avg_time2 / avg_time1)
+
+        # * backward RK4_grid
+        self.pfm_dyn.RK4_grid_adjoint_reduced(
+            psi_x,
+            T_x,
+            u_x0,
+            u_y0,
+            u_z0,
+            dt,
+            tU_in,
+            tU_mid,
+            tU_out,
+        )
+        ti.sync()
+        start_time = time.time()
+        for i in tqdm.tqdm(range(iters)):
+            self.pfm_dyn.RK4_grid_adjoint_reduced(
+                psi_x,
+                T_x,
+                u_x0,
+                u_y0,
+                u_z0,
+                dt,
+                tU_in,
+                tU_mid,
+                tU_out,
+            )
+        ti.sync()
+        end_time = time.time()
+        avg_time3 = (end_time - start_time) / iters
+        print(f"[Test] RK4_grid_adjoint average time over {iters} iterations: {avg_time3:.6f} seconds.\n")
+        print("Ratio (adjoint / forward): ", avg_time3 / avg_time1)

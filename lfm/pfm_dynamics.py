@@ -4300,7 +4300,7 @@ class PfmDynamics:
         for i in range(N - 1, -1, -1):
             # mac_phi, mac_F i+1 -> mac_phi, mac_F i
             for d in range(self.dim):
-                self.RK4_grid_adjoint(
+                self.RK4_grid_adjoint_reduced(
                     self.pfm_grid.mac_phi.data[d],
                     self.pfm_grid.mac_F.data[d],
                     *self.pfm_grid.mac_uprime.data,
@@ -4313,7 +4313,7 @@ class PfmDynamics:
         for i in range(0, N, 1):
             # mac_psi, mac_T i -> mac_psi, mac_T i+1
             for d in range(self.dim):
-                self.RK4_grid_adjoint(
+                self.RK4_grid_adjoint_reduced(
                     self.pfm_grid.mac_psi.data[d],
                     self.pfm_grid.mac_T.data[d],
                     *self.pfm_grid.mac_uprime.data,
