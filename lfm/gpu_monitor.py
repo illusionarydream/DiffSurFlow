@@ -38,11 +38,11 @@ class GPUMemoryMonitor:
     def _run(self):
         """Internal loop executed by the background thread."""
         while not self.stop_flag:
-            used_gb = self.query_gpu_memory()
+            used_mb = self.query_gpu_memory()
 
             self.records.append({
                 "time": time.time(),
-                "memory_GB": used_gb
+                "memory_MB": used_mb   # <-- modified
             })
 
             time.sleep(self.interval)
@@ -50,7 +50,7 @@ class GPUMemoryMonitor:
     def query_gpu_memory(self):
         """
         Query GPU memory using `nvidia-smi`.
-        Returns the used memory (GB) for the specified device.
+        Returns the used memory (MB) for the specified device.
         """
         try:
             # Query memory.used (in MiB) for a specific GPU id
@@ -64,9 +64,8 @@ class GPUMemoryMonitor:
                 encoding="utf-8"
             )
 
-            used_mb = int(result.strip())
-            used_gb = round(used_mb / 1024, 2)  # Convert to GB
-            return used_gb
+            used_mb = int(result.strip())  # <-- keep MB directly
+            return used_mb
 
         except Exception as e:
             print("Error running nvidia-smi:", e)
