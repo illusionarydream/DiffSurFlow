@@ -117,7 +117,7 @@ class NeuralLevelSet2D:
             y = I[1] * self.dx - center[1]
             r0 = radius[0] / k[0]
             r1 = radius[0] * k[0]
-            self.phi[I] = ti.min(self.phi[I], (x / r0) ** 2 + (y / r1) ** 2 - 1)
+            self.phi[I] = (x / r0) ** 2 + (y / r1) ** 2 - 1
 
     @ti.kernel
     def init_amplifier_phi(self, control: ti.template()):
@@ -131,19 +131,22 @@ class NeuralLevelSet2D:
             d2b = y - taichi_utils.interp_cubic_bezier(c_b, x)[1]
             d2t = taichi_utils.interp_cubic_bezier(c_t, x)[1] - y
 
-            self.phi[I] = ti.min(self.phi[I], ti.min(d2b, d2t))
+            self.phi[I] = ti.min(d2b, d2t)
 
     @ti.kernel
     def init_phi(self, center: ti.template()):
         for I in ti.grouped(self.phi):
+            min_sdf = 1e12
             for i in ti.static(range(self.polar_num)):
                 x, y = I[0] * self.dx - center[2 * i], I[1] * self.dx - center[2 * i + 1]
                 theta = ti.atan2(y, x)
                 radius = ti.sqrt(x**2 + y**2)
-                self.phi[I] = ti.min(
-                    self.phi[I],
+                min_sdf = ti.min(
+                    min_sdf,
                     self.polar_controllers[i].get_phi(theta, radius),
                 )
+
+            self.phi[I] = min_sdf
 
     @ti.kernel
     def init_plate_phi(self, control: ti.template()):
@@ -180,7 +183,7 @@ class NeuralLevelSet2D:
                 dist = level_set_utils.dist_to_seg(ax, ay, bx, by, x, y)
 
                 # Update level set: negative value means inside the plate
-                self.phi[I] = ti.min(self.phi[I], dist - d * 0.5)
+                self.phi[I] = dist - d * 0.5
 
     # * Initialization from SDF
     @ti.kernel
@@ -327,17 +330,15 @@ class NeuralLevelSet2D:
     ############################
     ############################
 
-    def init_control_params(self, radius=0.1, k=1.0):
+    def init_control_params(self, diy1=0.08):
         # ellipse parameters
-        self.radius.fill(radius)
-        self.k.fill(k)
+        self.radius.fill(diy1)
+        self.k.fill(1.0)
         self.center.from_numpy(np.array([0.5, 0.5]).astype(np.float32))
 
         # polar controller
         for i in range(self.polar_num):
             self.polar_controllers[i].init_weights()
-
-        # self.polar_centers.from_numpy(generate_positions(0.2, 1.0, 0.1, 0.9, 4, 4).astype(np.float32))
         self.polar_centers.from_numpy(np.array([0.25, 0.5]).astype(np.float32))
 
         # amplifier parameters
@@ -373,7 +374,7 @@ class NeuralLevelSet2D:
 
         # ellipse init: phi -> ellipse
         # self.init_ellipse_phi(
-        #     center=ti.Vector([0.5, 0.5]),
+        #     center=ti.Vector([0.25, 0.5]),
         #     radius=self.radius,
         #     k=self.k,
         # )
@@ -406,7 +407,7 @@ class NeuralLevelSet2D:
         # self.init_amplifier_phi.grad(self.amplifier_p1_p2_p3y)
 
         # self.init_ellipse_phi.grad(
-        #     center=ti.Vector([0.5, 0.5]),
+        #     center=ti.Vector([0.25, 0.5]),
         #     radius=self.radius,
         #     k=self.k,
         # )
@@ -428,23 +429,23 @@ class NeuralLevelSet2D:
     def get_shape(self):
         # return [self.radius.shape]
         # return [self.k.shape]
-        return sum([self.polar_controllers[i].get_shape() for i in range(self.polar_num)], [])
+        # return sum([self.polar_controllers[i].get_shape() for i in range(self.polar_num)], [])
         # return sum(
         # [self.polar_controllers[i].get_shape() for i in range(self.polar_num)],
         # [self.polar_centers.shape],
         # )
-        # return [self.amplifier_p1_p2_p3y.shape]
+        return [self.amplifier_p1_p2_p3y.shape]
         # return [self.plate_params.shape]
 
     def get_parameter(self):
         # return [self.radius]
         # return [self.k]
-        return sum([self.polar_controllers[i].get_parameter() for i in range(self.polar_num)], [])
+        # return sum([self.polar_controllers[i].get_parameter() for i in range(self.polar_num)], [])
         # return sum(
         # [self.polar_controllers[i] for i in range(self.polar_num)],
         # [self.polar_centers],
         # )
-        # return [self.amplifier_p1_p2_p3y]
+        return [self.amplifier_p1_p2_p3y]
         # return [self.plate_params]
 
     # * load and save control parameters

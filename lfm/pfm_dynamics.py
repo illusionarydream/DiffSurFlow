@@ -43,6 +43,7 @@ class PfmDynamics:
             "Smoke Adjoint": [],
         }
         self.mem_dict = {}
+        self.mem_dict["Before Init"], _ = print_gpu_memory("Before Init")
 
         # * Initialize the grid
         # Create grid
@@ -58,8 +59,8 @@ class PfmDynamics:
 
         # * Define function dimension
         if self.dim == 2:
-            # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
-            self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
+            self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
+            # self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
             level_set_cls = NeuralLevelSet2D
             MGPCG_cls = MGPCG_2
             self.calc_max_speed = self.calc_max_speed2D
@@ -3566,6 +3567,7 @@ class PfmDynamics:
         is_valid: ti.template(),
         u_x: ti.template(),
         alpha_x: ti.template(),
+        damping_ratio: float,
         level: int,
         tU: int,
         use_update_velocity: int,
@@ -3601,8 +3603,83 @@ class PfmDynamics:
                 if count > 0:
                     if use_update_velocity == 1:
                         w_extrap = self.diffuse_weight(alpha_x[i, j])
-                        u_x[tU, i, j] = w_extrap * sum_u / count + (1 - w_extrap) * u_x[tU, i, j]  # blend with original value
+                        damping_factor = ti.exp(-damping_ratio * (1.0 - alpha_x[i, j]))
+                        u_x[tU, i, j] = (
+                            w_extrap * sum_u / count + (1 - w_extrap) * u_x[tU, i, j]
+                        ) * damping_factor  # blend with original value and apply damping
                     is_valid[i, j] = level
+
+    @ti.kernel
+    def diffuse_velocity2D_fastmarching(
+        self,
+        is_valid: ti.template(),
+        u_x: ti.template(),
+        alpha_x: ti.template(),
+        radius: float,
+        tU: int,
+    ):
+        """
+        Apply soft fast marching method to extrapolate velocity in 3D.
+        """
+        for i, j in ti.ndrange(u_x.shape[1], u_x.shape[2]):
+            if is_valid[i, j] != level_set_utils.FLUID:
+                R = int(radius)
+                min_d = 1e6
+                min_u = 1e6
+                for di, dj in ti.ndrange((-R, R + 1), (-R, R + 1)):
+                    ni, nj = i + di, j + dj
+                    dist2 = di * di + dj * dj + eps
+                    if 0 <= ni < u_x.shape[1] and 0 <= nj < u_x.shape[2]:
+                        if dist2 < min_d and is_valid[ni, nj] == level_set_utils.FLUID:
+                            min_d = dist2
+                            min_u = u_x[tU, ni, nj]
+
+                if min_d < 1e6:
+                    u_x[tU, i, j] = min_u
+
+    @ti.kernel
+    def diffuse_velocity2D_adjoint(
+        self,
+        is_valid: ti.template(),
+        u_x: ti.template(),
+        alpha_x: ti.template(),
+        damping_ratio: float,
+        level: int,
+        tU: int,
+    ):
+        """
+        Coloring method has better differentiability.
+        extraplated velocity backpropagate level by level.
+        """
+        for i, j in ti.ndrange(u_x.shape[1], u_x.shape[2]):
+            if is_valid[i, j] == level:  # extraplated at this level
+                # recover the former u_x
+                count = 0
+                sum_u = 0.0
+                for di, dj in ti.ndrange((-1, 2), (-1, 2)):
+                    ni, nj = i + di, j + dj
+                    if 0 <= ni < u_x.shape[1] and 0 <= nj < u_x.shape[2]:
+                        if is_valid[ni, nj] == level_set_utils.FLUID or level < is_valid[ni, nj] < 0:  # fluid or extraplated
+                            count += 1
+                            sum_u += u_x[tU, ni, nj]
+
+                damping_factor = ti.exp(-damping_ratio * (1.0 - alpha_x[i, j]))
+                u_x[tU, i, j] = (u_x[tU, i, j] / damping_factor - (1 - alpha_x[i, j]) * sum_u / count) / (alpha_x[i, j] + eps)
+
+                # backpropagate
+                sum_u_adj = u_x.grad[tU, i, j] * (1 - alpha_x[i, j]) / count * damping_factor
+                damping_factor_adj = u_x.grad[tU, i, j] * ((1 - alpha_x[i, j]) * sum_u / count + alpha_x[i, j] * u_x[tU, i, j])
+
+                alpha_x.grad[i, j] += (
+                    u_x.grad[tU, i, j] * (u_x[tU, i, j] - sum_u / count) * damping_factor + damping_ratio * damping_factor * damping_factor_adj
+                )
+                u_x.grad[tU, i, j] *= alpha_x[i, j] * damping_factor
+
+                for di, dj in ti.ndrange((-1, 2), (-1, 2)):
+                    ni, nj = i + di, j + dj
+                    if 0 <= ni < u_x.shape[1] and 0 <= nj < u_x.shape[2]:
+                        if is_valid[ni, nj] == level_set_utils.FLUID or level < is_valid[ni, nj] < 0:  # fluid or extraplated
+                            u_x.grad[tU, ni, nj] += sum_u_adj
 
     @ti.kernel
     def diffuse_velocity3D(
@@ -3610,6 +3687,7 @@ class PfmDynamics:
         is_valid: ti.template(),
         u_x: ti.template(),
         alpha_x: ti.template(),
+        damping_ratio: float,
         level: int,
         tU: int,
         use_update_velocity: int,
@@ -3648,7 +3726,10 @@ class PfmDynamics:
 
                     if use_update_velocity == 1:
                         w_extrap = self.diffuse_weight(alpha_x[i, j, k])
-                        u_x[tU, i, j, k] = w_extrap * sum_u / count + (1 - w_extrap) * u_x[tU, i, j, k]  # blend with original value
+                        damping_factor = ti.exp(-damping_ratio * (1.0 - alpha_x[i, j, k]))
+                        u_x[tU, i, j, k] = (
+                            w_extrap * sum_u / count + (1 - w_extrap) * u_x[tU, i, j, k]
+                        ) * damping_factor  # blend with original value and apply damping
                     is_valid[i, j, k] = level
 
     @ti.kernel
@@ -3797,6 +3878,7 @@ class PfmDynamics:
         is_valid: ti.template(),
         u_x: ti.template(),
         alpha_x: ti.template(),
+        damping_ratio: float,
         level: int,
         tU: int,
     ):
@@ -3809,18 +3891,19 @@ class PfmDynamics:
                 # recover
                 count = 0
                 sum_u = 0.0
+                damping_factor = ti.exp(-damping_ratio * (1.0 - alpha_x[i, j, k]))
                 for di, dj, dk in ti.ndrange((-1, 2), (-1, 2), (-1, 2)):
                     ni, nj, nk = i + di, j + dj, k + dk
                     if 0 <= ni < u_x.shape[1] and 0 <= nj < u_x.shape[2] and 0 <= nk < u_x.shape[3]:
                         if is_valid[ni, nj, nk] == level_set_utils.FLUID or level < is_valid[ni, nj, nk] < 0:  # fluid or extraplated
                             count += 1
                             sum_u += u_x[tU, ni, nj, nk]
-                u_x[tU, i, j, k] = (u_x[tU, i, j, k] - (1 - alpha_x[i, j, k]) * sum_u / count) / (alpha_x[i, j, k] + eps)
+                u_x[tU, i, j, k] = (u_x[tU, i, j, k] / damping_factor - (1 - alpha_x[i, j, k]) * sum_u / count) / (alpha_x[i, j, k] + eps)
 
                 # backpropagate
-                sum_u_adj = u_x.grad[tU, i, j, k] * (1 - alpha_x[i, j, k]) / count
-                alpha_x.grad[i, j, k] += u_x.grad[tU, i, j, k] * (u_x[tU, i, j, k] - sum_u / count)
-                u_x.grad[tU, i, j, k] *= alpha_x[i, j, k]
+                sum_u_adj = u_x.grad[tU, i, j, k] * (1 - alpha_x[i, j, k]) / count * damping_factor
+                alpha_x.grad[i, j, k] += u_x.grad[tU, i, j, k] * (u_x[tU, i, j, k] - sum_u / count) * damping_factor
+                u_x.grad[tU, i, j, k] *= alpha_x[i, j, k] * damping_factor
 
                 for di, dj, dk in ti.ndrange((-1, 2), (-1, 2), (-1, 2)):
                     ni, nj, nk = i + di, j + dj, k + dk
@@ -3840,16 +3923,17 @@ class PfmDynamics:
 
                 # extraplation loop
                 for level in range(num_iters):
-                    self.diffuse_velocity3D(
+                    self.diffuse_velocity(
                         self.pfm_grid.is_valid.data[d],
                         mac_u_extrap.data[d],
                         self.level_set.mac_alpha[0].data[d],
-                        -level - 1,
-                        tU,
+                        damping_ratio=2.0,
+                        level=-level - 1,
+                        tU=tU,
                         use_update_velocity=1,
                     )
 
-                # self.diffuse_velocity3D_fastmarching(
+                # self.diffuse_velocity2D_fastmarching(
                 #     self.pfm_grid.is_valid.data[d],
                 #     mac_u_extrap.data[d],
                 #     self.level_set.mac_alpha[0].data[d],
@@ -3879,8 +3963,9 @@ class PfmDynamics:
                         self.pfm_grid.is_valid.data[d],
                         mac_u_extrap.data[d],
                         self.level_set.mac_alpha[0].data[d],
-                        -level - 1,
-                        tU,
+                        damping_ratio=2.0,
+                        level=-level - 1,
+                        tU=tU,
                         use_update_velocity=0,  # only recover is_valid
                     )
 
@@ -3890,8 +3975,9 @@ class PfmDynamics:
                         self.pfm_grid.is_valid.data[d],
                         mac_u_extrap.data[d],
                         self.level_set.mac_alpha[0].data[d],
-                        -level - 1,
-                        tU,
+                        damping_ratio=2.0,
+                        level=-level - 1,
+                        tU=tU,
                     )
 
     # Scalar interpolation
@@ -4084,7 +4170,7 @@ class PfmDynamics:
         dt: float,
         tU: int,
         tS: int,
-        use_update_velocity: int,
+        use_update: int,
     ):
         """
         BFECC advection using RK2 (midpoint) for 2D scalar (or RGB) field
@@ -4111,12 +4197,12 @@ class PfmDynamics:
             u_mid_adj = psi_c_adj * (-dt)
 
             psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_mid_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, psi_mid, tU, use_update_velocity
+                u_mid_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, psi_mid, tU, use_update, use_update
             )
             u0_adj = psi_mid_adj * 0.5 * (-dt)
 
             scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u0_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, scalar_X[i, j], tU, use_update_velocity
+                u0_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, scalar_X[i, j], tU, use_update, use_update
             )
 
         # --- BFECC correction ---
@@ -4137,12 +4223,12 @@ class PfmDynamics:
             u_mid_adj = psi_c_adj * dt
 
             psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_mid_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, psi_mid, tU, use_update_velocity
+                u_mid_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, psi_mid, tU, use_update, use_update
             )
             u0_adj = psi_mid_adj * 0.5 * dt
 
             scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u0_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, scalar_X[i, j], tU, use_update_velocity
+                u0_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, scalar_X[i, j], tU, use_update, use_update
             )
 
         # --- Forward advection ---
@@ -4158,12 +4244,12 @@ class PfmDynamics:
             u_mid_adj = psi_c_adj * (-dt)
 
             psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u_mid_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, psi_mid, tU, use_update_velocity
+                u_mid_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, psi_mid, tU, use_update, use_update
             )
             u0_adj = psi_mid_adj * 0.5 * (-dt)
 
             scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
-                u0_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, scalar_X[i, j], tU, use_update_velocity
+                u0_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, scalar_X[i, j], tU, use_update, use_update
             )
 
     @ti.kernel
@@ -4272,12 +4358,12 @@ class PfmDynamics:
         BFECC advection using RK2 (midpoint) for 2D scalar (or RGB) field
         """
         # --- BFECC correction ---
-        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
             scalar_field.grad[tS, i, j] += scalar_field_hat.grad[2, i, j] * 1.5
             scalar_field_hat.grad[1, i, j] += scalar_field_hat.grad[2, i, j] * (-0.5)
 
         # --- Backward advection ---
-        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
             u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, scalar_X[i, j], tU)
             psi_mid = scalar_X[i, j] + 0.5 * dt * u0
             u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU)

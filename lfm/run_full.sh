@@ -1,41 +1,13 @@
-# CUDA_VISIBLE_DEVICES=0 python main_pfm.py \
-#     --exp_name difflfm_full3D_diff \
-#     --use_fast_recover \
-#     --diy1 1 \
-#     --file_path logs/log0/12082013/difflfm_test3D_diff4/checkpoints/ckpt_49.npz
-
-CUDA_VISIBLE_DEVICES=0 python main_pfm.py \
-    --exp_name difflfm_test3D_diff \
+CUDA_VISIBLE_DEVICES=3 python main_pfm.py \
+    --exp_name difflfm_full2D \
     --use_fast_recover \
-    --use_trick \
-    --diy1 1 \
-    --file_path logs/log0/12082013/difflfm_test3D_diff4/checkpoints/ckpt_49.npz
+    --diy1 1
+    # --file_path logs/difflfm_full3D_32res/checkpoints/ckpt_29.npz
 
-# CUDA_VISIBLE_DEVICES=0 python main_pfm.py \
-#     --exp_name difflfm_full3D_diff1 \
-#     --use_fast_recover \
-#     --diy2 1e-3 \
-#     --diy1 4 
-    # --file_path None
-
-# CUDA_VISIBLE_DEVICES=0 python main_pfm.py \
-#     --exp_name difflfm_full3D_diff2 \
-#     --use_fast_recover \
-#     --diy2 5e-4 \
-#     --diy1 2 \
-#     --file_path logs/difflfm_full3D_diff1/checkpoints/ckpt_49.npz
-
-# CUDA_VISIBLE_DEVICES=0 python main_pfm.py \
-#     --exp_name difflfm_full3D_diff4 \
-#     --use_fast_recover \
-#     --diy2 2e-4 \
-#     --diy1 1 \
-#     --file_path logs/difflfm_full3D_diff2/checkpoints/ckpt_49.npz
-
-# for random_seed in 2.28 5.14
+# for diy1 in 1 5 10 20 50
 # do
 #     CUDA_VISIBLE_DEVICES=1 python main_pfm.py \
-#         --exp_name "difflfm_full3D_${random_seed}" \
+#         --exp_name "difflfm_full2D_${diy1}_forward_11272119" \
 #         --use_fast_recover \
-#         --diy1 ${random_seed}
+#         --diy1 ${diy1}
 # done

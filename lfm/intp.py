@@ -806,7 +806,7 @@ class GridInterpolator:
 
                     if use_update_ctr:
                         ctr_X.grad[time_step, ii, jj] += interped_adj * w_xy
-                    p_adj += interped_adj * value * ti.Vector([w_dxy, w_xdy])
+                    p_adj += interped_adj.dot(value) * ti.Vector([w_dxy, w_xdy])
 
         # p_adj still [ds.adj, dt.adj] -> p.adj
         p_adj[0] = p_adj[0] if eps < u < u_upper else 0
@@ -989,7 +989,7 @@ class GridInterpolator:
                         )
                         if use_update_ctr:
                             ctr_X.grad[time_step, ii, jj, kk] += interped_adj * w_xyz
-                        p_adj += interped_adj * value * ti.Vector([w_dxyz, w_xdyz, w_xydz])
+                        p_adj += interped_adj.dot(value) * ti.Vector([w_dxyz, w_xdyz, w_xydz])
 
         # p_adj still [ds.adj, dt.adj] -> p.adj
         p_adj[0] = p_adj[0] if eps < u < u_upper else 0

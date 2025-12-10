@@ -132,8 +132,9 @@ def write_particles(img, outdir, i, particles_pos, vmin=0, vmax=1):
 
 
 def print_gpu_memory(description=""):
+    device_id = int(os.environ.get("CUDA_VISIBLE_DEVICES", "0"))
     result = subprocess.check_output(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"], encoding="utf-8")
-    used, total = map(int, result.strip().split("\n")[0].split(","))
+    used, total = map(int, result.strip().split("\n")[device_id].split(","))
     print(f"{description} memory: {used} MiB / {total} MiB")
 
     return used, total

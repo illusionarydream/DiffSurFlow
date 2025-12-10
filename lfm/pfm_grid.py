@@ -390,6 +390,7 @@ class PfmGrid:
         mem_dict = {
             "Runtime Forward": 0.0,
             "Runtime Backward": 0.0,
+            "Before Init": 0.0,
             "After Init": 0.0,
             "Practical Mem": 0.0,
             "Theoretical Forward": forward_mem / 1024**2,

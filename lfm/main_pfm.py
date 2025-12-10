@@ -8,6 +8,8 @@ import argparse
 
 # os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
+
+
 # pa
 ti.init(
     arch=ti.gpu,
@@ -64,6 +66,7 @@ def main():
     config["learning_rate"] = args.diy2
 
     build_directory(config)
+    
 
     # create simulation objects
     sim = Simulator(config)

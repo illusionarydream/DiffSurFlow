@@ -293,19 +293,18 @@ def add_central_vector2D_with_time(central: ti.template(), horizontal: ti.templa
     for i, j in ti.ndrange(horizontal.shape[1], horizontal.shape[2]):
         _r = sample2D(central, i, j)
         _l = sample2D(central, i - 1, j)
-        horizontal[t, i, j] += 0.5 * (_r.x + _l.x) * factor
+        horizontal[t, i, j] = 0.5 * (_r.x + _l.x) * factor + horizontal[t, i, j] * (1 - factor)
     for i, j in ti.ndrange(vertical.shape[1], vertical.shape[2]):
         _t = sample2D(central, i, j)
         _b = sample2D(central, i, j - 1)
-        vertical[t, i, j] += 0.5 * (_t.y + _b.y) * factor
-
+        vertical[t, i, j] = 0.5 * (_t.y + _b.y) * factor + vertical[t, i, j] * (1 - factor)
 
 @ti.kernel
 def add_central_vector2D_with_time_adjoint(central: ti.template(), horizontal: ti.template(), vertical: ti.template(), factor: float, t: int):
     for i, j in ti.ndrange(horizontal.shape[1], horizontal.shape[2]):
         _r = sample2D(central, i, j)
         _l = sample2D(central, i - 1, j)
-        horizontal[t, i, j] -= 0.5 * (_r.x + _l.x) * factor
+        horizontal[t, i, j] = (horizontal[t, i, j] - 0.5 * (_r.x + _l.x) * factor) / (1 - factor)
 
         ii = ti.max(0, ti.min(i, central.shape[0] - 1))
         ii_1 = ti.max(0, ti.min(i - 1, central.shape[0] - 1))
@@ -314,10 +313,12 @@ def add_central_vector2D_with_time_adjoint(central: ti.template(), horizontal: t
         central.grad[ii, j].x += 0.5 * horizontal_grad * factor
         central.grad[ii_1, j].x += 0.5 * horizontal_grad * factor
 
+        horizontal.grad[t, i, j] = horizontal.grad[t, i, j] * (1 - factor)
+
     for i, j in ti.ndrange(vertical.shape[1], vertical.shape[2]):
         _t = sample2D(central, i, j)
         _b = sample2D(central, i, j - 1)
-        vertical[t, i, j] -= 0.5 * (_t.y + _b.y) * factor
+        vertical[t, i, j] = (vertical[t, i, j] - 0.5 * (_t.y + _b.y) * factor) / (1 - factor)
 
         jj = ti.max(0, ti.min(j, central.shape[1] - 1))
         jj_1 = ti.max(0, ti.min(j - 1, central.shape[1] - 1))
@@ -325,6 +326,8 @@ def add_central_vector2D_with_time_adjoint(central: ti.template(), horizontal: t
         vertical_grad = vertical.grad[t, i, j]
         central.grad[i, jj].y += 0.5 * vertical_grad * factor
         central.grad[i, jj_1].y += 0.5 * vertical_grad * factor
+
+        vertical.grad[t, i, j] = vertical.grad[t, i, j] * (1 - factor)
 
 
 @ti.kernel

@@ -70,10 +70,25 @@ class LossFunc:
         smoke_b: ti.template(),
         A_step: ti.i32,
         B_step: ti.i32,
+        loss_idx: ti.i32
     ):
         # smoke
         for i, j in ti.ndrange(smoke_a.shape[1], smoke_a.shape[2]):
-            self.U_sum[None] += (smoke_a[A_step, i, j] - smoke_b[B_step, i, j]).norm_sqr() * self.k_vel
+            c_A = smoke_a[A_step, i, j]
+            c_B = smoke_b[B_step, i, j]
+            # summation
+            sum_A = c_A[0] + c_A[1] + c_A[2]
+            sum_B = c_B[0] + c_B[1] + c_B[2]
+
+            self.D_sum[loss_idx] += (c_A - c_B).norm_sqr() / (smoke_a.shape[1] * smoke_a.shape[2])
+
+            # A/B sum
+            self.A_sum[loss_idx] += sum_A
+            self.B_sum[loss_idx] += sum_B
+
+            # A/B center sum
+            self.A_ctr_sum[loss_idx] += sum_A * ti.Vector([i, j])
+            self.B_ctr_sum[loss_idx] += sum_B * ti.Vector([i, j])
 
     @ti.kernel
     def compute_smokeAB_MSE3D(
@@ -116,9 +131,10 @@ class LossFunc:
         for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
             # self.U_sum[None] += (ux[time_step, i, j] ** 2 + uy[time_step, i, j] ** 2) * self.k_vel
             # if i >= ux.shape[1] // 2:
-            self.U_sum[None] += (((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2) * self.k_vel
-        # if i >= ux.shape[1] - 10:  # only compute the loss on the right edge
-        #     self.U_sum[None] += ((ux[time_step, i, j] - 0.2 * 3) * ux_alpha[i, j]) ** 2 * self.k_vel
+            # self.U_sum[None] += (((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2) * self.k_vel
+            # self.U_sum[None] += (((ux[time_step, i, j] - 0.0) * ux_alpha[i, j]) ** 2) * self.k_vel
+            if i >= ux.shape[1] - 10:  # only compute the loss on the right edge
+                self.U_sum[None] += ((ux[time_step, i, j] - 0.2 * 3) * ux_alpha[i, j]) ** 2 * self.k_vel
 
         # vorticity
         # for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
@@ -190,6 +206,34 @@ class LossFunc:
             duy = uy[u_step, i, j, k] - vy[v_step, i, j, k]
             duz = uz[u_step, i, j, k] - vz[v_step, i, j, k]
             self.U_sum[None] += (dux**2 + duy**2 + duz**2) * self.k_vel
+    @ti.kernel
+    def compute_pressure2D(
+        self,
+        p: ti.template(),
+        ux_alpha: ti.template(),
+        uy_alpha: ti.template(),
+        ux_type: ti.template(),
+        uy_type: ti.template(),
+        delta_t: ti.f32,
+        P_step: ti.i32,
+        loss_idx: ti.i32,
+    ):
+        """
+        fluid = 0
+        air = 1
+        solid = 2
+
+        p_real = p / delta_t, because in MGPCG we ignore the factor delta_t
+        """
+        # lift force
+        # for i, j in ti.ndrange(p.shape[1], p.shape[2]):
+        #     if 5 < i < p.shape[2] - 5:
+        #         self.D_sum[loss_idx] += p[P_step, i, j] / delta_t * (uy_alpha[i, j] - uy_alpha[i, j + 1])
+
+        # drag force
+        for i, j in ti.ndrange(p.shape[1], p.shape[2]):
+            if 5 < i < p.shape[1] - 5:
+                self.D_sum[loss_idx] += p[P_step, i, j] / delta_t * (ux_alpha[i, j] - ux_alpha[i + 1, j])
 
     @ti.kernel
     def compute_pressure3D(
