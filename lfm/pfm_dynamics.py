@@ -22,6 +22,28 @@ class PfmDynamics:
         for key, value in config.items():
             setattr(self, key, value)
 
+        # * Time List and Memory Dict
+        self.time_list = {
+            # forward
+            "Forward": [],
+            "Advection": [],
+            "Pressure": [],
+            "Flowmap": [],
+            "BFECC": [],
+            "Smoke": [],
+            # recover
+            "Recover": [],
+            "Pressure Recover": [],
+            # backward
+            "Backward": [],
+            "Advection Adjoint": [],
+            "Pressure Adjoint": [],
+            "Flowmap Adjoint": [],
+            "BFECC Adjoint": [],
+            "Smoke Adjoint": [],
+        }
+        self.mem_dict = {}
+
         # * Initialize the grid
         # Create grid
         self.pfm_grid = PfmGrid(
@@ -32,6 +54,7 @@ class PfmDynamics:
         )
         self.dx = self.pfm_grid.dx
         self.reset_grid()
+        self.mem_dict = self.pfm_grid.mem_info
 
         # * Define function dimension
         if self.dim == 2:
@@ -57,10 +80,11 @@ class PfmDynamics:
             self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC2D_adjoint
             self.apply_smoke_boundary = self.apply_smoke_boundary2D
 
-            self.BFECC_adjoint_reduced = None
-            self.RK4_grid_adjoint_reduced = None
-            self.RK2_advect_adjoint_reduced = None
-            self.RK2_scalar_BFECC_adjoint_reduced = None
+            if self.use_gathering:
+                self.BFECC_adjoint = self.BFECC2D_adjoint_reduced
+                self.RK4_grid_adjoint = self.RK4_grid2D_adjoint_reduced
+                self.RK2_advect_adjoint = self.RK2_advect2D_adjoint_reduced
+                self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC2D_adjoint_reduced
 
         elif self.dim == 3:
             self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
@@ -85,10 +109,11 @@ class PfmDynamics:
             self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC3D_adjoint
             self.apply_smoke_boundary = self.apply_smoke_boundary3D
 
-            self.BFECC_adjoint_reduced = self.BFECC3D_adjoint_reduced
-            self.RK4_grid_adjoint_reduced = self.RK4_grid3D_adjoint_reduced
-            self.RK2_advect_adjoint_reduced = self.RK2_advect3D_adjoint_reduced
-            self.RK2_scalar_BFECC_adjoint_reduced = self.RK2_scalar_BFECC3D_adjoint_reduced
+            if self.use_gathering:
+                self.BFECC_adjoint = self.BFECC3D_adjoint_reduced
+                self.RK4_grid_adjoint = self.RK4_grid3D_adjoint_reduced
+                self.RK2_advect_adjoint = self.RK2_advect3D_adjoint_reduced
+                self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC3D_adjoint_reduced
 
         # * Initialize level set
         self.level_set = level_set_cls(
@@ -116,6 +141,7 @@ class PfmDynamics:
             c_dx=self.pfm_grid.c_dx,
             mac_alpha=self.level_set.mac_alpha,
             cell_type=self.level_set.cell_type[0],
+            use_update_alpha=self.use_update_alpha,
         )
 
         # Solver setup
@@ -127,6 +153,7 @@ class PfmDynamics:
             mac_usolid=self.level_set.mac_usolid,
             N=self.res,
             base_level=3,
+            use_update_alpha=self.use_update_alpha,
         )
 
         # CFL related
@@ -134,19 +161,7 @@ class PfmDynamics:
         self.curr_dt = ti.field(float, shape=(self.steps_shape[1],))
         self.accumulated_dt = 0.0
 
-        # time list
-        self.time_list = {
-            "Advection": [],
-            "Pressure": [],
-            "Flowmap": [],
-            "BFECC": [],
-            "Smoke": [],
-            "Advection Adjoint": [],
-            "Pressure Adjoint": [],
-            "Flowmap Adjoint": [],
-            "BFECC Adjoint": [],
-            "Smoke Adjoint": [],
-        }
+        self.mem_dict["After Init"], _ = print_gpu_memory("After Init")
 
     # Reset the grid field
     def reset_grid(self):
@@ -418,6 +433,275 @@ class PfmDynamics:
             )
             psi_x.grad[tU_in, i, j] += psi_x0_adj
             T_x.grad[tU_in, i, j] += T_x0_adj
+
+    @ti.kernel
+    def RK4_grid2D_adjoint_reduced_forward(
+        self,
+        psi_x: ti.template(),
+        T_x: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        tU_in: int,
+        tU_mid: int,
+        tU_out: int,
+    ):
+        for i, j in ti.ndrange(psi_x.shape[1], psi_x.shape[2]):
+            neg_dt = -1 * dt  # travel back in time
+            # * Recover intermediate results.
+            # first
+            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x[tU_in, i, j],
+                tU_mid,
+            )
+            dT_x_dt1 = grad_u_at_psi1 @ T_x[tU_in, i, j]  # time derivative of T
+            # prepare second
+            psi_x1 = psi_x[tU_in, i, j] + 0.5 * neg_dt * u1  # advance 0.5 steps
+            T_x1 = T_x[tU_in, i, j] + 0.5 * neg_dt * dT_x_dt1
+            # second
+            u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x1,
+                tU_mid,
+            )
+            dT_x_dt2 = grad_u_at_psi2 @ T_x1  # time derivative of T
+            # prepare third
+            psi_x2 = psi_x[tU_in, i, j] + 0.5 * neg_dt * u2  # advance 0.5 again
+            T_x2 = T_x[tU_in, i, j] + 0.5 * neg_dt * dT_x_dt2
+            # third
+            u3, grad_u_at_psi3 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x2,
+                tU_mid,
+            )
+            dT_x_dt3 = grad_u_at_psi3 @ T_x2  # time derivative of T
+            # prepare fourth
+            psi_x3 = psi_x[tU_in, i, j] + 1.0 * neg_dt * u3
+            T_x3 = T_x[tU_in, i, j] + 1.0 * neg_dt * dT_x_dt3  # advance 1.0
+            # fourth
+            u4, grad_u_at_psi4 = self.grid_intp.interp_u_MAC_grad(
+                u_x0,
+                u_y0,
+                psi_x3,
+                tU_mid,
+            )
+            dT_x_dt4 = grad_u_at_psi4 @ T_x3  # time derivative of T
+
+            # * Backpropagate the adjoint.
+            psi_x_out_adj = psi_x.grad[tU_out, i, j]  # adjoint of the output
+            T_x_out_adj = T_x.grad[tU_out, i, j]  # adjoint of the output
+            psi_x.grad[tU_in, i, j] += psi_x_out_adj  # accumulate adjoint
+            T_x.grad[tU_in, i, j] += T_x_out_adj
+
+            # psi_x_out_adj -> u1.adj~u4.adj
+            # T_x_out.adj -> dT_x_dt1.adj~dT_x_dt4.adj
+            u1_adj, u2_adj, u3_adj, u4_adj = (
+                psi_x_out_adj * neg_dt * (1.0 / 6),
+                psi_x_out_adj * neg_dt * (2.0 / 6),
+                psi_x_out_adj * neg_dt * (2.0 / 6),
+                psi_x_out_adj * neg_dt * (1.0 / 6),
+            )
+            dT_x_dt1_adj, dT_x_dt2_adj, dT_x_dt3_adj, dT_x_dt4_adj = (
+                T_x_out_adj * neg_dt * (1.0 / 6),
+                T_x_out_adj * neg_dt * (2.0 / 6),
+                T_x_out_adj * neg_dt * (2.0 / 6),
+                T_x_out_adj * neg_dt * (1.0 / 6),
+            )
+
+            # fourth order adjoint
+            T_x3_adj = grad_u_at_psi4.transpose() @ dT_x_dt4_adj
+            grad_u_at_psi4_adj = dT_x_dt4_adj.outer_product(T_x3)
+            psi_x3_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u4_adj, grad_u_at_psi4_adj, u_x0, u_y0, psi_x3, tU_mid, use_update_alpha=False, use_update_vf=False
+            )
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj1[d][i, j] = u4_adj[d]
+                self.pfm_grid.interm_partial_adj1[d][i, j] = grad_u_at_psi4_adj[d, :]
+            self.pfm_grid.interm_x1[i, j] = psi_x3
+            # prepare fourth adjoint
+            psi_x.grad[tU_in, i, j] += psi_x3_adj
+            T_x.grad[tU_in, i, j] += T_x3_adj
+            u3_adj += neg_dt * psi_x3_adj
+            dT_x_dt3_adj += neg_dt * T_x3_adj
+            # third order adjoint
+            T_x2_adj = grad_u_at_psi3.transpose() @ dT_x_dt3_adj
+            grad_u_at_psi3_adj = dT_x_dt3_adj.outer_product(T_x2)
+            psi_x2_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u3_adj, grad_u_at_psi3_adj, u_x0, u_y0, psi_x2, tU_mid, use_update_alpha=False, use_update_vf=False
+            )
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj2[d][i, j] = u3_adj[d]
+                self.pfm_grid.interm_partial_adj2[d][i, j] = grad_u_at_psi3_adj[d, :]
+            self.pfm_grid.interm_x2[i, j] = psi_x2
+            # prepare third adjoint
+            psi_x.grad[tU_in, i, j] += psi_x2_adj
+            T_x.grad[tU_in, i, j] += T_x2_adj
+            u2_adj += 0.5 * neg_dt * psi_x2_adj
+            dT_x_dt2_adj += 0.5 * neg_dt * T_x2_adj
+            # second order adjoint
+            T_x1_adj = grad_u_at_psi2.transpose() @ dT_x_dt2_adj
+            grad_u_at_psi2_adj = dT_x_dt2_adj.outer_product(T_x1)
+            psi_x1_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u2_adj, grad_u_at_psi2_adj, u_x0, u_y0, psi_x1, tU_mid, use_update_alpha=False, use_update_vf=False
+            )
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj3[d][i, j] = u2_adj[d]
+                self.pfm_grid.interm_partial_adj3[d][i, j] = grad_u_at_psi2_adj[d, :]
+            self.pfm_grid.interm_x3[i, j] = psi_x1
+            # prepare second adjoint
+            psi_x.grad[tU_in, i, j] += psi_x1_adj
+            T_x.grad[tU_in, i, j] += T_x1_adj
+            u1_adj += 0.5 * neg_dt * psi_x1_adj
+            dT_x_dt1_adj += 0.5 * neg_dt * T_x1_adj
+            # first order adjoint
+            T_x0_adj = grad_u_at_psi1.transpose() @ dT_x_dt1_adj
+            grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x[tU_in, i, j])
+            psi_x0_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u1_adj, grad_u_at_psi1_adj, u_x0, u_y0, psi_x[tU_in, i, j], tU_mid, use_update_alpha=False, use_update_vf=False
+            )
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj4[d][i, j] = u1_adj[d]
+                self.pfm_grid.interm_partial_adj4[d][i, j] = grad_u_at_psi1_adj[d, :]
+            self.pfm_grid.interm_x4[i, j] = psi_x[tU_in, i, j]
+            psi_x.grad[tU_in, i, j] += psi_x0_adj
+            T_x.grad[tU_in, i, j] += T_x0_adj
+
+    @ti.kernel
+    def RK4_grid2D_adjoint_reduced_vf_alpha(
+        self,
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        tU_mid: int,
+    ):
+        # ? debug: accumulate intermediate adjoints to vf and alpha
+        for i, j in ti.ndrange(u_x0.shape[1], u_x0.shape[2]):
+            # adj[0] -> vf[0], alpha[0]
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj1[0],
+                self.pfm_grid.interm_partial_adj1[0],
+                self.pfm_grid.interm_x1,
+                ti.Vector([i, j]),
+                u_x0,
+                self.level_set.mac_alpha[0].data[0],
+                time_step=tU_mid,
+                BL_x=0.0,
+                BL_y=0.5,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj2[0],
+                self.pfm_grid.interm_partial_adj2[0],
+                self.pfm_grid.interm_x2,
+                ti.Vector([i, j]),
+                u_x0,
+                self.level_set.mac_alpha[0].data[0],
+                time_step=tU_mid,
+                BL_x=0.0,
+                BL_y=0.5,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj3[0],
+                self.pfm_grid.interm_partial_adj3[0],
+                self.pfm_grid.interm_x3,
+                ti.Vector([i, j]),
+                u_x0,
+                self.level_set.mac_alpha[0].data[0],
+                time_step=tU_mid,
+                BL_x=0.0,
+                BL_y=0.5,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj4[0],
+                self.pfm_grid.interm_partial_adj4[0],
+                self.pfm_grid.interm_x4,
+                ti.Vector([i, j]),
+                u_x0,
+                self.level_set.mac_alpha[0].data[0],
+                time_step=tU_mid,
+                BL_x=0.0,
+                BL_y=0.5,
+            )
+        for i, j in ti.ndrange(u_y0.shape[1], u_y0.shape[2]):
+            # adj[1] -> vf[1], alpha[1]
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj1[1],
+                self.pfm_grid.interm_partial_adj1[1],
+                self.pfm_grid.interm_x1,
+                ti.Vector([i, j]),
+                u_y0,
+                self.level_set.mac_alpha[0].data[1],
+                time_step=tU_mid,
+                BL_x=0.5,
+                BL_y=0.0,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj2[1],
+                self.pfm_grid.interm_partial_adj2[1],
+                self.pfm_grid.interm_x2,
+                ti.Vector([i, j]),
+                u_y0,
+                self.level_set.mac_alpha[0].data[1],
+                time_step=tU_mid,
+                BL_x=0.5,
+                BL_y=0.0,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj3[1],
+                self.pfm_grid.interm_partial_adj3[1],
+                self.pfm_grid.interm_x3,
+                ti.Vector([i, j]),
+                u_y0,
+                self.level_set.mac_alpha[0].data[1],
+                time_step=tU_mid,
+                BL_x=0.5,
+                BL_y=0.0,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj4[1],
+                self.pfm_grid.interm_partial_adj4[1],
+                self.pfm_grid.interm_x4,
+                ti.Vector([i, j]),
+                u_y0,
+                self.level_set.mac_alpha[0].data[1],
+                time_step=tU_mid,
+                BL_x=0.5,
+                BL_y=0.0,
+            )
+
+    def RK4_grid2D_adjoint_reduced(
+        self,
+        psi_x: ti.template(),
+        T_x: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        tU_in: int,
+        tU_mid: int,
+        tU_out: int,
+    ):
+        for d in ti.static(range(self.dim)):
+            self.pfm_grid.interm_interp_adj1[d].fill(0.0)
+            self.pfm_grid.interm_partial_adj1[d].fill(0.0)
+
+            self.pfm_grid.interm_interp_adj2[d].fill(0.0)
+            self.pfm_grid.interm_partial_adj2[d].fill(0.0)
+
+            self.pfm_grid.interm_interp_adj3[d].fill(0.0)
+            self.pfm_grid.interm_partial_adj3[d].fill(0.0)
+
+            self.pfm_grid.interm_interp_adj4[d].fill(0.0)
+            self.pfm_grid.interm_partial_adj4[d].fill(0.0)
+
+        self.RK4_grid2D_adjoint_reduced_forward(psi_x, T_x, u_x0, u_y0, dt, tU_in, tU_mid, tU_out)
+
+        self.RK4_grid2D_adjoint_reduced_vf_alpha(u_x0, u_y0, tU_mid)
 
     @ti.kernel
     def RK4_grid3D(
@@ -1515,6 +1799,213 @@ class PfmDynamics:
             )
 
     @ti.kernel
+    def RK2_advect2D_adjoint_reduced_forward(
+        self,
+        u_x1: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        psi_x0: ti.template(),
+        T_x0: ti.template(),
+        dt: float,
+        tU_in: int,
+        tU_mid: int,
+        tU_out: int,
+    ):
+        """
+        Leapfrog midpoint RK2 adjoint for 3D fields.
+        """
+        for i, j in ti.ndrange(u_x1.shape[1], u_x1.shape[2]):
+            neg_dt = -1 * dt
+
+            # * Recover intermediate results.
+            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x0[i, j], tU_mid)
+            dT_x_dt1 = grad_u_at_psi1 @ T_x0[i, j]
+
+            psi_mid = psi_x0[i, j] + 0.5 * neg_dt * u1
+            T_mid = T_x0[i, j] + 0.5 * neg_dt * dT_x_dt1
+
+            u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU_mid)
+            dT_x_dt2 = grad_u_at_psi2 @ T_mid
+
+            psi_x_out = psi_x0[i, j] + neg_dt * u2
+            T_x_out = T_x0[i, j] + neg_dt * dT_x_dt2
+
+            u_x_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x_out, tU_in)
+
+            # * Backpropagate the adjoint.
+            T_x_out_adj = u_x1.grad[tU_out, i, j] * u_x_out
+            u_x_out_adj = u_x1.grad[tU_out, i, j] * T_x_out
+
+            psi_x_out_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                u_x_out_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_x_out,
+                tU_in,
+                use_update_alpha=False,
+                use_update_vf=False,
+            )
+
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj1[d][i, j] = u_x_out_adj[d]
+                self.pfm_grid.interm_partial_adj1[d][i, j] = ti.Vector.zero(ti.f32, 2)
+            self.pfm_grid.interm_x1[i, j] = psi_x_out
+
+            # RK2 adjoint propagation
+            u2_adj = neg_dt * psi_x_out_adj
+            dT_x_dt2_adj = neg_dt * T_x_out_adj
+
+            # midpoint step adjoint
+            T_mid_adj = grad_u_at_psi2.transpose() @ dT_x_dt2_adj
+            grad_u_at_psi2_adj = dT_x_dt2_adj.outer_product(T_mid)
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                u2_adj,
+                grad_u_at_psi2_adj,
+                u_x0,
+                u_y0,
+                psi_mid,
+                tU_mid,
+                use_update_alpha=False,
+                use_update_vf=False,
+            )
+
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj2[d][i, j] = u2_adj[d]
+                self.pfm_grid.interm_partial_adj2[d][i, j] = grad_u_at_psi2_adj[d, :]
+            self.pfm_grid.interm_x2[i, j] = psi_mid
+
+            u1_adj = 0.5 * neg_dt * psi_mid_adj
+            dT_x_dt1_adj = 0.5 * neg_dt * T_mid_adj
+
+            # first step adjoint
+            grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x0[i, j])
+            psi_x0_adj = self.grid_intp.interp_u_MAC_grad2D_adjoint(
+                u1_adj,
+                grad_u_at_psi1_adj,
+                u_x0,
+                u_y0,
+                psi_x0[i, j],
+                tU_mid,
+                use_update_alpha=False,
+                use_update_vf=False,
+            )
+
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj3[d][i, j] = u1_adj[d]
+                self.pfm_grid.interm_partial_adj3[d][i, j] = grad_u_at_psi1_adj[d, :]
+            self.pfm_grid.interm_x3[i, j] = psi_x0[i, j]
+
+    @ti.kernel
+    def RK2_advect2D_adjoint_reduced_vf_alpha(
+        self,
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        tU_in: int,
+        tU_mid: int,
+    ):
+        # ? debug: accumulate intermediate adjoints to vf and alpha
+        for i, j in ti.ndrange(u_x0.shape[1], u_x0.shape[2]):
+            # adj[0] -> vf[0], alpha[0]
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj1[0],
+                self.pfm_grid.interm_partial_adj1[0],
+                self.pfm_grid.interm_x1,
+                ti.Vector([i, j]),
+                u_x0,
+                self.level_set.mac_alpha[0].data[0],
+                time_step=tU_in,
+                BL_x=0.0,
+                BL_y=0.5,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj2[0],
+                self.pfm_grid.interm_partial_adj2[0],
+                self.pfm_grid.interm_x2,
+                ti.Vector([i, j]),
+                u_x0,
+                self.level_set.mac_alpha[0].data[0],
+                time_step=tU_mid,
+                BL_x=0.0,
+                BL_y=0.5,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj3[0],
+                self.pfm_grid.interm_partial_adj3[0],
+                self.pfm_grid.interm_x3,
+                ti.Vector([i, j]),
+                u_x0,
+                self.level_set.mac_alpha[0].data[0],
+                time_step=tU_mid,
+                BL_x=0.0,
+                BL_y=0.5,
+            )
+        for i, j in ti.ndrange(u_y0.shape[1], u_y0.shape[2]):
+            # adj[1] -> vf[1], alpha[1]
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj1[1],
+                self.pfm_grid.interm_partial_adj1[1],
+                self.pfm_grid.interm_x1,
+                ti.Vector([i, j]),
+                u_y0,
+                self.level_set.mac_alpha[0].data[1],
+                time_step=tU_in,
+                BL_x=0.5,
+                BL_y=0.0,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj2[1],
+                self.pfm_grid.interm_partial_adj2[1],
+                self.pfm_grid.interm_x2,
+                ti.Vector([i, j]),
+                u_y0,
+                self.level_set.mac_alpha[0].data[1],
+                time_step=tU_mid,
+                BL_x=0.5,
+                BL_y=0.0,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj3[1],
+                self.pfm_grid.interm_partial_adj3[1],
+                self.pfm_grid.interm_x3,
+                ti.Vector([i, j]),
+                u_y0,
+                self.level_set.mac_alpha[0].data[1],
+                time_step=tU_mid,
+                BL_x=0.5,
+                BL_y=0.0,
+            )
+
+    def RK2_advect2D_adjoint_reduced(
+        self,
+        u_x1: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        psi_x0: ti.template(),
+        T_x0: ti.template(),
+        dt: float,
+        tU_in: int,
+        tU_mid: int,
+        tU_out: int,
+    ):
+        for d in ti.static(range(self.dim)):
+            self.pfm_grid.interm_interp_adj1[d].fill(0.0)
+            self.pfm_grid.interm_partial_adj1[d].fill(0.0)
+
+            self.pfm_grid.interm_interp_adj2[d].fill(0.0)
+            self.pfm_grid.interm_partial_adj2[d].fill(0.0)
+
+            self.pfm_grid.interm_interp_adj3[d].fill(0.0)
+            self.pfm_grid.interm_partial_adj3[d].fill(0.0)
+
+        self.RK2_advect2D_adjoint_reduced_forward(u_x1, u_x0, u_y0, psi_x0, T_x0, dt, tU_in, tU_mid, tU_out)
+
+        self.RK2_advect2D_adjoint_reduced_vf_alpha(u_x0, u_y0, tU_in, tU_mid)
+
+    @ti.kernel
     def RK2_advect3D(
         self,
         u_x1: ti.template(),
@@ -2029,6 +2520,306 @@ class PfmDynamics:
             mac_psi_y.grad[0, i, j] += self.grid_intp.interp_u_MAC_grad_adjoint(
                 u_out_adj, ti.Matrix.zero(ti.f32, 2, 2), u_x0, u_y0, mac_psi_y[0, i, j], 0
             )
+
+    @ti.kernel
+    def BFECC2D_adjoint_reduced_final(
+        self,
+        u_x1: ti.template(),
+        u_y1: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_x_hat: ti.template(),
+        u_y_hat: ti.template(),
+        mac_phi_x: ti.template(),
+        mac_phi_y: ti.template(),
+        mac_F_x: ti.template(),
+        mac_F_y: ti.template(),
+        mac_psi_x: ti.template(),
+        mac_psi_y: ti.template(),
+        mac_T_x: ti.template(),
+        mac_T_y: ti.template(),
+        N: int,
+    ):
+        # Step 4: u1[N+1] = u_hat[0] - T[0]^T * u_hat[2](interp at psi[0])
+        for i, j in ti.ndrange(u_x0.shape[1], u_x0.shape[2]):
+            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, mac_psi_x[0, i, j], 2)
+            u_x_hat.grad[0, i, j] += u_x1.grad[N + 1, i, j]
+            mac_T_x.grad[0, i, j] += -u_x1.grad[N + 1, i, j] * u_out
+            u_out_adj = -u_x1.grad[N + 1, i, j] * mac_T_x[0, i, j]
+            mac_psi_x.grad[0, i, j] += self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_out_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x_hat,
+                u_y_hat,
+                mac_psi_x[0, i, j],
+                2,
+                use_update_alpha=False,
+                use_update_vf=False,
+            )
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj1[d][i, j] = u_out_adj[d]
+                self.pfm_grid.interm_partial_adj1[d][i, j] = ti.Vector.zero(ti.f32, 2)
+            self.pfm_grid.interm_x1[i, j] = mac_psi_x[0, i, j]
+
+        for i, j in ti.ndrange(u_y0.shape[1], u_y0.shape[2]):
+            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, mac_psi_y[0, i, j], 2)
+            u_y_hat.grad[0, i, j] += u_y1.grad[N + 1, i, j]
+            mac_T_y.grad[0, i, j] += -u_y1.grad[N + 1, i, j] * u_out
+            u_out_adj = -u_y1.grad[N + 1, i, j] * mac_T_y[0, i, j]
+            mac_psi_y.grad[0, i, j] += self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_out_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x_hat,
+                u_y_hat,
+                mac_psi_y[0, i, j],
+                2,
+                use_update_alpha=False,
+                use_update_vf=False,
+            )
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj2[d][i, j] = u_out_adj[d]
+                self.pfm_grid.interm_partial_adj2[d][i, j] = ti.Vector.zero(ti.f32, 2)
+            self.pfm_grid.interm_x2[i, j] = mac_psi_y[0, i, j]
+
+    @ti.kernel
+    def BFECC2D_adjoint_reduced_backward(
+        self,
+        u_x1: ti.template(),
+        u_y1: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_x_hat: ti.template(),
+        u_y_hat: ti.template(),
+        mac_phi_x: ti.template(),
+        mac_phi_y: ti.template(),
+        mac_F_x: ti.template(),
+        mac_F_y: ti.template(),
+        mac_psi_x: ti.template(),
+        mac_psi_y: ti.template(),
+        mac_T_x: ti.template(),
+        mac_T_y: ti.template(),
+        N: int,
+    ):
+        # Step 3: u_hat[2] = 0.5*(u_hat[1] - u0[0])
+        for i, j in ti.ndrange(u_x0.shape[1], u_x0.shape[2]):
+            u_x_hat.grad[1, i, j] += 0.5 * u_x_hat.grad[2, i, j]
+            u_x0.grad[0, i, j] += -0.5 * u_x_hat.grad[2, i, j]
+        for i, j in ti.ndrange(u_y0.shape[1], u_y0.shape[2]):
+            u_y_hat.grad[1, i, j] += 0.5 * u_y_hat.grad[2, i, j]
+            u_y0.grad[0, i, j] += -0.5 * u_y_hat.grad[2, i, j]
+
+        # Step 2: u_hat[1] = F[N]^T * u_hat[0](interp at phi[N])
+        for i, j in ti.ndrange(u_x0.shape[1], u_x0.shape[2]):
+            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, mac_phi_x[N, i, j], 0)
+            mac_F_x.grad[N, i, j] += u_x_hat.grad[1, i, j] * u_out
+            u_out_adj = u_x_hat.grad[1, i, j] * mac_F_x[N, i, j]
+            mac_phi_x.grad[N, i, j] += self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_out_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x_hat,
+                u_y_hat,
+                mac_phi_x[N, i, j],
+                0,
+                use_update_alpha=False,
+                use_update_vf=False,
+            )
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj1[d][i, j] = u_out_adj[d]
+                self.pfm_grid.interm_partial_adj1[d][i, j] = ti.Vector.zero(ti.f32, 2)
+            self.pfm_grid.interm_x1[i, j] = mac_phi_x[0, i, j]
+
+        for i, j in ti.ndrange(u_y0.shape[1], u_y0.shape[2]):
+            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x_hat, u_y_hat, mac_phi_y[N, i, j], 0)
+            mac_F_y.grad[N, i, j] += u_y_hat.grad[1, i, j] * u_out
+            u_out_adj = u_y_hat.grad[1, i, j] * mac_F_y[N, i, j]
+            mac_phi_y.grad[N, i, j] += self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_out_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x_hat,
+                u_y_hat,
+                mac_phi_y[N, i, j],
+                0,
+                use_update_alpha=False,
+                use_update_vf=False,
+            )
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj2[d][i, j] = u_out_adj[d]
+                self.pfm_grid.interm_partial_adj2[d][i, j] = ti.Vector.zero(ti.f32, 2)
+            self.pfm_grid.interm_x2[i, j] = mac_phi_y[0, i, j]
+
+    @ti.kernel
+    def BFECC2D_adjoint_reduced_forward(
+        self,
+        u_x1: ti.template(),
+        u_y1: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_x_hat: ti.template(),
+        u_y_hat: ti.template(),
+        mac_phi_x: ti.template(),
+        mac_phi_y: ti.template(),
+        mac_F_x: ti.template(),
+        mac_F_y: ti.template(),
+        mac_psi_x: ti.template(),
+        mac_psi_y: ti.template(),
+        mac_T_x: ti.template(),
+        mac_T_y: ti.template(),
+        N: int,
+    ):
+        # Step 1: u_hat[0] = T[0]^T * u0[0](interp at psi[0])
+        for i, j in ti.ndrange(u_x0.shape[1], u_x0.shape[2]):
+            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, mac_psi_x[0, i, j], 0)
+            mac_T_x.grad[0, i, j] += u_x_hat.grad[0, i, j] * u_out
+            u_out_adj = u_x_hat.grad[0, i, j] * mac_T_x[0, i, j]
+            mac_psi_x.grad[0, i, j] += self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_out_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                mac_psi_x[0, i, j],
+                0,
+                use_update_alpha=False,
+                use_update_vf=False,
+            )
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj1[d][i, j] = u_out_adj[d]
+                self.pfm_grid.interm_partial_adj1[d][i, j] = ti.Vector.zero(ti.f32, 2)
+            self.pfm_grid.interm_x1[i, j] = mac_psi_x[0, i, j]
+
+        for i, j in ti.ndrange(u_y0.shape[1], u_y0.shape[2]):
+            u_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, mac_psi_y[0, i, j], 0)
+            mac_T_y.grad[0, i, j] += u_y_hat.grad[0, i, j] * u_out
+            u_out_adj = u_y_hat.grad[0, i, j] * mac_T_y[0, i, j]
+            mac_psi_y.grad[0, i, j] += self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_out_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                mac_psi_y[0, i, j],
+                0,
+                use_update_alpha=False,
+                use_update_vf=False,
+            )
+            # ? debug: store intermediate adjoints
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj2[d][i, j] = u_out_adj[d]
+                self.pfm_grid.interm_partial_adj2[d][i, j] = ti.Vector.zero(ti.f32, 2)
+            self.pfm_grid.interm_x2[i, j] = mac_psi_y[0, i, j]
+
+    @ti.kernel
+    def BFECC2D_adjoint_reduced_vf_alpha(
+        self,
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        tU_mid: int,
+    ):
+        # ? debug: accumulate intermediate adjoints to vf and alpha
+        for i, j in ti.ndrange(u_x0.shape[1], u_x0.shape[2]):
+            # adj[0] -> vf[0], alpha[0]
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj1[0],
+                self.pfm_grid.interm_partial_adj1[0],
+                self.pfm_grid.interm_x1,
+                ti.Vector([i, j]),
+                u_x0,
+                self.level_set.mac_alpha[0].data[0],
+                time_step=tU_mid,
+                BL_x=0.0,
+                BL_y=0.5,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj2[0],
+                self.pfm_grid.interm_partial_adj2[0],
+                self.pfm_grid.interm_x2,
+                ti.Vector([i, j]),
+                u_x0,
+                self.level_set.mac_alpha[0].data[0],
+                time_step=tU_mid,
+                BL_x=0.0,
+                BL_y=0.5,
+            )
+        for i, j in ti.ndrange(u_y0.shape[1], u_y0.shape[2]):
+            # adj[1] -> vf[1], alpha[1]
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj1[1],
+                self.pfm_grid.interm_partial_adj1[1],
+                self.pfm_grid.interm_x1,
+                ti.Vector([i, j]),
+                u_y0,
+                self.level_set.mac_alpha[0].data[1],
+                time_step=tU_mid,
+                BL_x=0.5,
+                BL_y=0.0,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj2[1],
+                self.pfm_grid.interm_partial_adj2[1],
+                self.pfm_grid.interm_x2,
+                ti.Vector([i, j]),
+                u_y0,
+                self.level_set.mac_alpha[0].data[1],
+                time_step=tU_mid,
+                BL_x=0.5,
+                BL_y=0.0,
+            )
+
+    def BFECC2D_adjoint_reduced(
+        self,
+        u_x1: ti.template(),
+        u_y1: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        u_x_hat: ti.template(),
+        u_y_hat: ti.template(),
+        mac_phi_x: ti.template(),
+        mac_phi_y: ti.template(),
+        mac_F_x: ti.template(),
+        mac_F_y: ti.template(),
+        mac_psi_x: ti.template(),
+        mac_psi_y: ti.template(),
+        mac_T_x: ti.template(),
+        mac_T_y: ti.template(),
+        N: int,
+    ):
+        for d in ti.static(range(self.dim)):
+            self.pfm_grid.interm_interp_adj1[d].fill(0.0)
+            self.pfm_grid.interm_partial_adj1[d].fill(0.0)
+
+            self.pfm_grid.interm_interp_adj2[d].fill(0.0)
+            self.pfm_grid.interm_partial_adj2[d].fill(0.0)
+
+            self.pfm_grid.interm_interp_adj3[d].fill(0.0)
+            self.pfm_grid.interm_partial_adj3[d].fill(0.0)
+
+        args = {
+            "u_x1": u_x1,
+            "u_y1": u_y1,
+            "u_x0": u_x0,
+            "u_y0": u_y0,
+            "u_x_hat": u_x_hat,
+            "u_y_hat": u_y_hat,
+            "mac_phi_x": mac_phi_x,
+            "mac_phi_y": mac_phi_y,
+            "mac_F_x": mac_F_x,
+            "mac_F_y": mac_F_y,
+            "mac_psi_x": mac_psi_x,
+            "mac_psi_y": mac_psi_y,
+            "mac_T_x": mac_T_x,
+            "mac_T_y": mac_T_y,
+            "N": N,
+        }
+
+        self.BFECC2D_adjoint_reduced_final(**args)
+        self.BFECC2D_adjoint_reduced_vf_alpha(u_x_hat, u_y_hat, tU_mid=2)
+        self.BFECC2D_adjoint_reduced_backward(**args)
+        self.BFECC2D_adjoint_reduced_vf_alpha(u_x_hat, u_y_hat, tU_mid=0)
+        self.BFECC2D_adjoint_reduced_forward(**args)
+        self.BFECC2D_adjoint_reduced_vf_alpha(u_x0, u_y0, tU_mid=0)
 
     @ti.kernel
     def BFECC_stablize2D(self, u_x1: ti.template(), u_y1: ti.template(), tU: int):
@@ -3376,6 +4167,349 @@ class PfmDynamics:
             )
 
     @ti.kernel
+    def RK2_scalar_BFECC2D_adjoint_reduced_final(
+        self,
+        scalar_field: ti.template(),
+        scalar_field_hat: ti.template(),
+        scalar_X: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        tU: int,
+        tS: int,
+    ):
+        """
+        BFECC advection using RK2 (midpoint) for 2D scalar (or RGB) field
+        """
+        # --- Final update ---
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            # RK2 backward step on corrected field
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, scalar_X[i, j], tU)
+            psi_mid = scalar_X[i, j] + 0.5 * (-dt) * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU)
+            psi_c = scalar_X[i, j] + (-dt) * u_mid
+            scalar_out = self.grid_intp.interp_ctr(scalar_field_hat, psi_c, 2)
+
+            # backpropagation
+            scalar_out_adj = ti.Vector(
+                [
+                    scalar_field.grad[tS + 1, i, j][0] if 0.0 <= scalar_out[0] <= 1.0 else 0.0,
+                    scalar_field.grad[tS + 1, i, j][1] if 0.0 <= scalar_out[1] <= 1.0 else 0.0,
+                    scalar_field.grad[tS + 1, i, j][2] if 0.0 <= scalar_out[2] <= 1.0 else 0.0,
+                ]
+            )
+
+            psi_c_adj = self.grid_intp.interp_ctr_adjoint(
+                scalar_out_adj,
+                scalar_field_hat,
+                psi_c,
+                2,
+                use_update_ctr=False,
+            )
+
+            # ? debug: store intermediate adjoint values
+            self.pfm_grid.interm_x1[i, j] = psi_c
+            self.pfm_grid.interm_scalar_adj1[i, j] = scalar_out_adj
+
+            u_mid_adj = psi_c_adj * (-dt)
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_mid_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_mid,
+                tU,
+                use_update_vf=False,
+                use_update_alpha=False,
+            )
+            # ? debug: store intermediate adjoint values
+            self.pfm_grid.interm_x2[i, j] = psi_mid
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj2[d][i, j] = u_mid_adj[d]
+                self.pfm_grid.interm_partial_adj2[d][i, j] = ti.Vector([0.0, 0.0])
+
+            u0_adj = psi_mid_adj * 0.5 * (-dt)
+            scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u0_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                scalar_X[i, j],
+                tU,
+                use_update_vf=False,
+                use_update_alpha=False,
+            )
+            # ? debug: store intermediate adjoint values
+            self.pfm_grid.interm_x3[i, j] = scalar_X[i, j]
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj3[d][i, j] = u0_adj[d]
+                self.pfm_grid.interm_partial_adj3[d][i, j] = ti.Vector([0.0, 0.0])
+
+        # ? debug: accumulate intermediate adjoints to scalar
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            self.grid_intp.interp_ctr2D_adjoint_scalar(
+                self.pfm_grid.interm_scalar_adj1,
+                self.pfm_grid.interm_x1,
+                ti.Vector([i, j]),
+                scalar_field_hat,
+                2,
+                scale=self.pfm_grid.c_sample_factor,
+            )
+
+    @ti.kernel
+    def RK2_scalar_BFECC2D_adjoint_reduced_backward(
+        self,
+        scalar_field: ti.template(),
+        scalar_field_hat: ti.template(),
+        scalar_X: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        tU: int,
+        tS: int,
+    ):
+        """
+        BFECC advection using RK2 (midpoint) for 2D scalar (or RGB) field
+        """
+        # --- BFECC correction ---
+        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            scalar_field.grad[tS, i, j] += scalar_field_hat.grad[2, i, j] * 1.5
+            scalar_field_hat.grad[1, i, j] += scalar_field_hat.grad[2, i, j] * (-0.5)
+
+        # --- Backward advection ---
+        for i, j, k in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, scalar_X[i, j], tU)
+            psi_mid = scalar_X[i, j] + 0.5 * dt * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU)
+            psi_c = scalar_X[i, j] + dt * u_mid
+
+            # backpropagation
+            scalar_out_adj = scalar_field_hat.grad[1, i, j]
+            psi_c_adj = self.grid_intp.interp_ctr_adjoint(
+                scalar_out_adj,
+                scalar_field_hat,
+                psi_c,
+                0,
+                use_update_ctr=False,
+            )
+            # ? debug: store intermediate adjoint values
+            self.pfm_grid.interm_x1[i, j] = psi_c
+            self.pfm_grid.interm_scalar_adj1[i, j] = scalar_out_adj
+
+            u_mid_adj = psi_c_adj * dt
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_mid_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_mid,
+                tU,
+                use_update_vf=False,
+                use_update_alpha=False,
+            )
+            # ? debug: store intermediate adjoint values
+            self.pfm_grid.interm_x2[i, j] = psi_mid
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj2[d][i, j] = u_mid_adj[d]
+                self.pfm_grid.interm_partial_adj2[d][i, j] = ti.Vector([0.0, 0.0])
+
+            u0_adj = psi_mid_adj * 0.5 * dt
+            scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u0_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                scalar_X[i, j],
+                tU,
+                use_update_vf=False,
+                use_update_alpha=False,
+            )
+            # ? debug: store intermediate adjoint values
+            self.pfm_grid.interm_x3[i, j] = scalar_X[i, j]
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj3[d][i, j] = u0_adj[d]
+                self.pfm_grid.interm_partial_adj3[d][i, j] = ti.Vector([0.0, 0.0])
+
+        # ? debug: accumulate intermediate adjoints to scalar
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            self.grid_intp.interp_ctr2D_adjoint_scalar(
+                self.pfm_grid.interm_scalar_adj1,
+                self.pfm_grid.interm_x1,
+                ti.Vector([i, j]),
+                scalar_field_hat,
+                0,
+                scale=self.pfm_grid.c_sample_factor,
+            )
+
+    @ti.kernel
+    def RK2_scalar_BFECC2D_adjoint_reduced_forward(
+        self,
+        scalar_field: ti.template(),
+        scalar_field_hat: ti.template(),
+        scalar_X: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        tU: int,
+        tS: int,
+    ):
+        """
+        BFECC advection using RK2 (midpoint) for 2D scalar (or RGB) field
+        """
+        # --- Forward advection ---
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            u0, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, scalar_X[i, j], tU)
+            psi_mid = scalar_X[i, j] + 0.5 * (-dt) * u0
+            u_mid, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU)
+            psi_c = scalar_X[i, j] + (-dt) * u_mid
+
+            # backpropagation
+            scalar_out_adj = scalar_field_hat.grad[0, i, j]
+            psi_c_adj = self.grid_intp.interp_ctr_adjoint(
+                scalar_out_adj,
+                scalar_field,
+                psi_c,
+                tS,
+                use_update_ctr=False,
+            )
+            # ? debug: store intermediate adjoint values
+            self.pfm_grid.interm_x1[i, j] = psi_c
+            self.pfm_grid.interm_scalar_adj1[i, j] = scalar_out_adj
+
+            u_mid_adj = psi_c_adj * (-dt)
+            psi_mid_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u_mid_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                psi_mid,
+                tU,
+                use_update_vf=False,
+                use_update_alpha=False,
+            )
+            # ? debug: store intermediate adjoint values
+            self.pfm_grid.interm_x2[i, j] = psi_mid
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj2[d][i, j] = u_mid_adj[d]
+                self.pfm_grid.interm_partial_adj2[d][i, j] = ti.Vector([0.0, 0.0])
+
+            u0_adj = psi_mid_adj * 0.5 * (-dt)
+            scalar_X_adj = self.grid_intp.interp_u_MAC_grad_adjoint(
+                u0_adj,
+                ti.Matrix.zero(ti.f32, 2, 2),
+                u_x0,
+                u_y0,
+                scalar_X[i, j],
+                tU,
+                use_update_vf=False,
+                use_update_alpha=False,
+            )
+            # ? debug: store intermediate adjoint values
+            self.pfm_grid.interm_x3[i, j] = scalar_X[i, j]
+            for d in ti.static(range(self.dim)):
+                self.pfm_grid.interm_interp_adj3[d][i, j] = u0_adj[d]
+                self.pfm_grid.interm_partial_adj3[d][i, j] = ti.Vector([0.0, 0.0])
+
+        # ? debug: accumulate intermediate adjoints to scalar
+        for i, j in ti.ndrange(scalar_field.shape[1], scalar_field.shape[2]):
+            self.grid_intp.interp_ctr2D_adjoint_scalar(
+                self.pfm_grid.interm_scalar_adj1,
+                self.pfm_grid.interm_x1,
+                ti.Vector([i, j]),
+                scalar_field,
+                tS,
+                scale=self.pfm_grid.c_sample_factor,
+            )
+
+    @ti.kernel
+    def RK2_scalar_BFECC2D_adjoint_reduced_vf_alpha(
+        self,
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        tU: int,
+    ):
+        """
+        BFECC advection using RK2 (midpoint) for 2D scalar (or RGB) field
+        """
+        # ! Scale for different grid resolutions
+        c_scale = self.pfm_grid.c_sample_factor
+        # ? debug: accumulate intermediate adjoints to vf and alpha
+        for i, j in ti.ndrange(u_x0.shape[1], u_x0.shape[2]):
+            # adj[0] -> vf[0], alpha[0]
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj2[0],
+                self.pfm_grid.interm_partial_adj2[0],
+                self.pfm_grid.interm_x2,
+                ti.Vector([i, j]),
+                u_x0,
+                self.level_set.mac_alpha[0].data[0],
+                time_step=tU,
+                BL_x=0.0,
+                BL_y=0.5,
+                scale=c_scale,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj3[0],
+                self.pfm_grid.interm_partial_adj3[0],
+                self.pfm_grid.interm_x3,
+                ti.Vector([i, j]),
+                u_x0,
+                self.level_set.mac_alpha[0].data[0],
+                time_step=tU,
+                BL_x=0.0,
+                BL_y=0.5,
+                scale=c_scale,
+            )
+        for i, j in ti.ndrange(u_y0.shape[1], u_y0.shape[2]):
+            # adj[1] -> vf[1], alpha[1]
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj2[1],
+                self.pfm_grid.interm_partial_adj2[1],
+                self.pfm_grid.interm_x2,
+                ti.Vector([i, j]),
+                u_y0,
+                self.level_set.mac_alpha[0].data[1],
+                time_step=tU,
+                BL_x=0.5,
+                BL_y=0.0,
+                scale=c_scale,
+            )
+            self.grid_intp.interp_macu_2_grad2D_adjoint_vf_alpha(
+                self.pfm_grid.interm_interp_adj3[1],
+                self.pfm_grid.interm_partial_adj3[1],
+                self.pfm_grid.interm_x3,
+                ti.Vector([i, j]),
+                u_y0,
+                self.level_set.mac_alpha[0].data[1],
+                time_step=tU,
+                BL_x=0.5,
+                BL_y=0.0,
+                scale=c_scale,
+            )
+
+    def RK2_scalar_BFECC2D_adjoint_reduced(
+        self,
+        scalar_field: ti.template(),
+        scalar_field_hat: ti.template(),
+        scalar_X: ti.template(),
+        u_x0: ti.template(),
+        u_y0: ti.template(),
+        dt: float,
+        tU: int,
+        tS: int,
+        use_update: int,
+    ):
+        self.RK2_scalar_BFECC2D_adjoint_reduced_final(scalar_field, scalar_field_hat, scalar_X, u_x0, u_y0, dt, tU, tS)
+        if use_update:
+            self.RK2_scalar_BFECC2D_adjoint_reduced_vf_alpha(u_x0, u_y0, tU)
+        self.RK2_scalar_BFECC2D_adjoint_reduced_backward(scalar_field, scalar_field_hat, scalar_X, u_x0, u_y0, dt, tU, tS)
+        if use_update:
+            self.RK2_scalar_BFECC2D_adjoint_reduced_vf_alpha(u_x0, u_y0, tU)
+        self.RK2_scalar_BFECC2D_adjoint_reduced_forward(scalar_field, scalar_field_hat, scalar_X, u_x0, u_y0, dt, tU, tS)
+        if use_update:
+            self.RK2_scalar_BFECC2D_adjoint_reduced_vf_alpha(u_x0, u_y0, tU)
+
+    @ti.kernel
     def advect_scalar3D(
         self,
         scalar_field: ti.template(),
@@ -4067,7 +5201,10 @@ class PfmDynamics:
         self.extrap_velocity(self.pfm_grid.mac_uprime, tU + 1)
         ti.sync()
         end_time = time.time()
-        self.time_list["Pressure"].append(end_time - start_time)
+        if not use_fast_recover:
+            self.time_list["Pressure"].append(end_time - start_time)
+        else:
+            self.time_list["Pressure Recover"].append(end_time - start_time)
 
         # ? debug: advect smoke
         start_time = time.time()
@@ -4125,7 +5262,7 @@ class PfmDynamics:
 
         ti.sync()
         end_time = time.time()
-        self.time_list["Flowmap"].append(end_time - start_time)
+        self.time_list["Flowmap"].append((end_time - start_time) / N)
 
     # * MAIN FUNCTION: BFECC error correction
     def BFECC(self, dt: float, N: int, use_fast_recover: bool = False):
@@ -4167,7 +5304,10 @@ class PfmDynamics:
         self.extrap_velocity(self.pfm_grid.mac_uprime, N + 1)
         ti.sync()
         end_time = time.time()
-        self.time_list["Pressure"].append(end_time - start_time)
+        if not use_fast_recover:
+            self.time_list["Pressure"].append(end_time - start_time)
+        else:
+            self.time_list["Pressure Recover"].append(end_time - start_time)
 
         # ? debug: advect smoke
         start_time = time.time()
@@ -4250,7 +5390,7 @@ class PfmDynamics:
         #     value=ti.Vector([1.0, 1.0, 1.0]),
         #     tU=tU + 1,
         # )
-        self.RK2_scalar_BFECC_adjoint_reduced(
+        self.RK2_scalar_BFECC_adjoint(
             self.pfm_grid.grid_c,
             self.pfm_grid.grid_c_hat,
             self.pfm_grid.ctr_c_X0,
@@ -4280,7 +5420,7 @@ class PfmDynamics:
 
         start_time = time.time()
         for d in range(self.dim):
-            self.RK2_advect_adjoint_reduced(
+            self.RK2_advect_adjoint(
                 self.pfm_grid.mac_u.data[d],
                 *self.pfm_grid.mac_uprime.data,
                 self.pfm_grid.mac_X0.data[d],
@@ -4300,7 +5440,7 @@ class PfmDynamics:
         for i in range(N - 1, -1, -1):
             # mac_phi, mac_F i+1 -> mac_phi, mac_F i
             for d in range(self.dim):
-                self.RK4_grid_adjoint_reduced(
+                self.RK4_grid_adjoint(
                     self.pfm_grid.mac_phi.data[d],
                     self.pfm_grid.mac_F.data[d],
                     *self.pfm_grid.mac_uprime.data,
@@ -4313,7 +5453,7 @@ class PfmDynamics:
         for i in range(0, N, 1):
             # mac_psi, mac_T i -> mac_psi, mac_T i+1
             for d in range(self.dim):
-                self.RK4_grid_adjoint_reduced(
+                self.RK4_grid_adjoint(
                     self.pfm_grid.mac_psi.data[d],
                     self.pfm_grid.mac_T.data[d],
                     *self.pfm_grid.mac_uprime.data,
@@ -4325,7 +5465,7 @@ class PfmDynamics:
 
         ti.sync()
         end_time = time.time()
-        self.time_list["Flowmap Adjoint"].append(end_time - start_time)
+        self.time_list["Flowmap Adjoint"].append((end_time - start_time) / N)
 
     # * MAIN FUNCTION: BFECC error correction
     def BFECC_grad(self, dt: float, N: int):
@@ -4349,7 +5489,7 @@ class PfmDynamics:
         #     value=ti.Vector([1.0, 1.0, 1.0]),
         #     tU=N + 1,
         # )
-        self.RK2_scalar_BFECC_adjoint_reduced(
+        self.RK2_scalar_BFECC_adjoint(
             self.pfm_grid.grid_c,
             self.pfm_grid.grid_c_hat,
             self.pfm_grid.ctr_c_X0,
@@ -4420,7 +5560,7 @@ class PfmDynamics:
             #     tU=idx + 1,
             # )
             if idx + 1 == truncated_num:
-                self.RK2_scalar_BFECC_adjoint_reduced(
+                self.RK2_scalar_BFECC_adjoint(
                     self.pfm_grid.grid_c,
                     self.pfm_grid.grid_c_hat,
                     self.pfm_grid.ctr_c_X0,
@@ -4431,7 +5571,7 @@ class PfmDynamics:
                     use_update=1,
                 )
             else:
-                self.RK2_scalar_BFECC_adjoint_reduced(
+                self.RK2_scalar_BFECC_adjoint(
                     self.pfm_grid.grid_c,
                     self.pfm_grid.grid_c_hat,
                     self.pfm_grid.ctr_c_X0,
@@ -4443,7 +5583,7 @@ class PfmDynamics:
                 )
         ti.sync()
         end_time = time.time()
-        self.time_list["Smoke Adjoint"].append(end_time - start_time)
+        self.time_list["Smoke Adjoint"].append((end_time - start_time) / N)
 
         # * mac_phi, mac_F advect gradient
         start_time = time.time()
@@ -4480,7 +5620,7 @@ class PfmDynamics:
 
         ti.sync()
         end_time = time.time()
-        self.time_list["Flowmap Adjoint"].append(end_time - start_time)
+        self.time_list["Flowmap Adjoint"].append((end_time - start_time) / len(idx_list_phiF))
 
         # * Poisson solve gradient and mac_u advect gradient
         # (tU_in, tU_out, dt, use_Poisson, use_Leapfrog, tU_mid)
@@ -4499,8 +5639,8 @@ class PfmDynamics:
         ]
         for idx in idx_list_mac_u:
             # Poisson solve gradient/ Copy mac_uprime
-            start_time = time.time()
             if idx[3]:
+                start_time = time.time()
                 self.extrap_velocity_adjoint(self.pfm_grid.mac_uprime, idx[1])  # NOTE: ignore
                 self.solver.Poisson_adjoint(
                     self.pfm_grid.mac_uprime,
@@ -4509,17 +5649,17 @@ class PfmDynamics:
                     t=idx[1],  # tU_out
                     use_update_alpha=True,  # TODO: whether update alpha?
                 )
+                ti.sync()
+                end_time = time.time()
+                self.time_list["Pressure Adjoint"].append(end_time - start_time)
             else:
                 for d in range(self.dim):
                     self.copy_with_time.grad(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], idx[1], idx[1])
-            ti.sync()
-            end_time = time.time()
-            self.time_list["Pressure Adjoint"].append(end_time - start_time)
 
             # Leapfrog RK4 advection gradient
             start_time = time.time()
             for d in range(self.dim):
-                self.RK2_advect_adjoint_reduced(
+                self.RK2_advect_adjoint(
                     self.pfm_grid.mac_u.data[d],
                     *self.pfm_grid.mac_uprime.data,
                     self.pfm_grid.mac_X0.data[d],

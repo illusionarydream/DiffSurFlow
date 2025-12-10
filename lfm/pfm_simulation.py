@@ -49,6 +49,8 @@ class Simulator:
                 "steps_shape": self.steps_shape,
                 "use_gradient_descent": self.use_gradient_descent,
                 "use_extrapolation": self.use_extrapolation,
+                "use_gathering": self.use_gathering,
+                "use_update_alpha": self.use_update_alpha,
                 # ? debug
                 "coarse_scale": self.coarse_scale,
             }
@@ -422,6 +424,7 @@ class Simulator:
             self.pfm_dyn.curr_dt[episode_idx] = dt
             return dt
 
+        start_time = time.time()
         # Load the checkpoint: mac_uprime_ckpt episode_idx -> mac_uprime 0(0)
         self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx)
 
@@ -450,14 +453,16 @@ class Simulator:
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
             # compute intermediate loss
-            # if self.use_gradient_descent and self.use_intermediate_loss:
-            #     self.compute_intermediate_loss(episode_idx, True)
-
-            # ? debug
-            self.compute_intermediate_loss(episode_idx, True)
+            if self.use_gradient_descent and self.use_intermediate_loss:
+                self.compute_intermediate_loss(episode_idx, True)
         else:
             # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
+
+        ti.sync()
+        end_time = time.time()
+        print(f"[Forward] Episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
+        self.pfm_dyn.time_list["Forward"].append((end_time - start_time) / inner_steps)
 
     @ti.ad.grad_for(one_episode)
     def one_episode_grad(self, episode_idx: int, frame_idx: list):
@@ -483,6 +488,7 @@ class Simulator:
         ti.sync()
         end_time = time.time()
         print(f"[Backprop] Recover episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
+        self.pfm_dyn.time_list["Recover"].append((end_time - start_time) / inner_steps)
 
         # * Backpropagation of the dynamics
         start_time = time.time()
@@ -519,6 +525,7 @@ class Simulator:
         ti.sync()
         end_time = time.time()
         print(f"[Backprop] Episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
+        self.pfm_dyn.time_list["Backward"].append((end_time - start_time) / inner_steps)
 
         # * Clear the temporary gradient of dynamics
         self.pfm_dyn.clear_temporary_grad()
@@ -539,15 +546,10 @@ class Simulator:
         if not self.use_total_time:
             for episode_idx in range(self.episodes_num):
                 # * Run several steps of the simulation
-                start_time = time.time()
                 self.one_episode(
                     episode_idx,
                     frame_idx,
                 )
-
-                ti.sync()
-                end_time = time.time()
-                print(f"[Forward] Episode {episode_idx} took {end_time - start_time:.2f} seconds.\n")
 
             # * compute loss
             if self.use_gradient_descent:
@@ -558,16 +560,11 @@ class Simulator:
             episode_idx = 0
             while self.pfm_dyn.accumulated_dt < self.total_time:
                 # * Run several steps of the simulation
-                start_time = time.time()
                 self.one_episode(
                     episode_idx,
                     frame_idx,
                 )
                 episode_idx += 1
-
-                ti.sync()
-                end_time = time.time()
-                print(f"[Forward] Extra episode took {end_time - start_time:.2f} seconds.\n")
 
             # * compute loss
             if self.use_gradient_descent:
@@ -777,6 +774,11 @@ class Simulator:
         time_path = os.path.join(self.logsdir, "time_list.json")
         with open(time_path, "w", encoding="utf-8") as f:
             json.dump(self.pfm_dyn.time_list, f, indent=4, ensure_ascii=False)
+
+        # ? debug: save mem
+        mem_path = os.path.join(self.logsdir, "mem_list.json")
+        with open(mem_path, "w", encoding="utf-8") as f:
+            json.dump(self.pfm_dyn.mem_dict, f, indent=4, ensure_ascii=False)
 
     def sim_fn(self, params_list: list[np.ndarray], mode: str = "0-order"):
         # * Initialize the scene
@@ -1126,8 +1128,8 @@ class Simulator:
             self.pfm_dyn.pfm_grid.mac_u.data[1],
             self.pfm_dyn.pfm_grid.mac_u.data[2],
         )
-        psi_x = self.pfm_dyn.pfm_grid.mac_psi.data[0]
-        T_x = self.pfm_dyn.pfm_grid.mac_T.data[0]
+        psi_x = self.pfm_dyn.pfm_grid.mac_phi.data[0]
+        T_x = self.pfm_dyn.pfm_grid.mac_F.data[0]
         dt = self.fixed_dt
         tU_in = 0
         tU_mid = 0

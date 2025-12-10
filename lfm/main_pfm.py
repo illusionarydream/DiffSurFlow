@@ -1,5 +1,6 @@
 from hyperparameters import *
 from pfm_simulation import *
+from gpu_monitor import GPUMemoryMonitor
 
 import os
 import json
@@ -10,8 +11,8 @@ import argparse
 # pa
 ti.init(
     arch=ti.gpu,
-    device_memory_GB=45,
-    debug=False,
+    # device_memory_GB=45,
+    # debug=False,
     # kernel_profiler=True,
 )
 
@@ -67,6 +68,14 @@ def main():
     # create simulation objects
     sim = Simulator(config)
 
+    # GPU memory monitor
+    monitor = GPUMemoryMonitor(
+        device_id=int(os.environ.get("CUDA_VISIBLE_DEVICES")),
+        interval=1.0,
+        log_path=os.path.join(config["logsdir"], "runtime_memory.json"),
+    )
+    monitor.start()
+
     # start simulation
     sim.run()
     # sim.run_grid()
@@ -74,6 +83,8 @@ def main():
     # sim.run_cma_es()
     # sim.run_bo()
     # sim.test()
+
+    monitor.stop()
 
 
 if __name__ == "__main__":
