@@ -24,7 +24,7 @@ class PfmGrid:
         self.dx = 1.0 / res[1] if dim == 2 else 1.0 / res[2]
 
         # TODO: super sampling for smoke
-        self.c_sample_factor = 2
+        self.c_sample_factor = 1
         self.c_dx = self.dx / self.c_sample_factor
         self.c_res = [int(r * self.c_sample_factor) for r in res]
 

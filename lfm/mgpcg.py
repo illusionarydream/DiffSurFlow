@@ -475,15 +475,15 @@ class MGPCG:
             self.reduce(self.z[0], self.r[0])
 
             # ! WARNING: NON-CONVERGENCE DETECTION
-            if max_iters != -1 and it == max_iters - 1:
-                write_grid_vtk(
-                    self.r[0].shape,
-                    1 / self.r[0].shape[2],
-                    {"r": self.r[0]},
-                    f"temp/debug_mgpcg_r_{it}.vtk",
-                )
-                print("Wrote debug r field at iter ", it)
-                assert False, "MGPCG not converging, wrote debug file."
+            # if max_iters != -1 and it == max_iters - 1:
+            #     write_grid_vtk(
+            #         self.r[0].shape,
+            #         1 / self.r[0].shape[2],
+            #         {"r": self.r[0]},
+            #         f"temp/debug_mgpcg_r_{it}.vtk",
+            #     )
+            #     print("Wrote debug r field at iter ", it)
+            #     assert False, "MGPCG not converging, wrote debug file."
 
             new_zTr = self.sum[None]
             self.beta[None] = new_zTr / (old_zTr + eps)

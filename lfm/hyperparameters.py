@@ -9,14 +9,14 @@ def define_config(exp_name="diffpfm"):
         #
         # Simulation Hyperparameters
         "dim": 2,
-        "res": [256, 256],
-        "total_steps": 211,
+        "res": [1024, 1024],
+        "total_steps": 311,
         "reinit_every": 10,
         "use_extrapolation": False,
         "forward_verbose": False,
         #
         # Time Step and CFL Settings
-        "fixed_dt": 0.02,
+        "fixed_dt": 0.01,
         "use_CFL": False,  # LFM seems to have problems with CFL
         "CFL": 0.5,  # LFM should use 2dt
         #
@@ -34,14 +34,14 @@ def define_config(exp_name="diffpfm"):
         "dpi_vor": 512 if False else 512 // 8,
         #
         # Backpropagation and Optimization Settings
-        "use_gradient_descent": False,
-        "N_iters": 50,
-        "learning_rate": 2e-3,
+        "use_gradient_descent": True,
+        "N_iters": 2,
+        "learning_rate": 5e-4,
         "use_gathering": False,
         "use_update_alpha": False,
         "use_intermediate_loss": True,
-        "intermediate_loss_start": 20,
-        "intermediate_loss_every": 10,
+        "intermediate_loss_start": 15,
+        "intermediate_loss_every": 15,
         "use_visualize_loss": True,
         "use_visualize_grad": False,
         "backward_verbose": False,

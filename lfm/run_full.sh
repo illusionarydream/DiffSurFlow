@@ -2,22 +2,22 @@ CUDA_VISIBLE_DEVICES=3 python main_pfm.py \
     --exp_name difflfm_full2D \
     --use_fast_recover \
     --diy1 1 \
-    --file_path logs/difflfm_full3D_diff4/checkpoints/ckpt_49.npz
+    --file_path logs/logs1/12112137/difflfm_test2D_diff_1024/checkpoints/ckpt_49.npz
 
 # CUDA_VISIBLE_DEVICES=3 python main_pfm.py \
-#     --exp_name difflfm_full3D_diff1 \
+#     --exp_name difflfm_full2D_diff1 \
 #     --use_fast_recover \
 #     --diy1 4 \
 #     # --file_path None
 
 # CUDA_VISIBLE_DEVICES=3 python main_pfm.py \
-#     --exp_name difflfm_full3D_diff2 \
+#     --exp_name difflfm_full2D_diff2 \
 #     --use_fast_recover \
 #     --diy1 2 \
-#     --file_path logs/difflfm_full3D_diff1/checkpoints/ckpt_49.npz
+#     --file_path logs/difflfm_full2D_diff1/checkpoints/ckpt_49.npz
 
 # CUDA_VISIBLE_DEVICES=3 python main_pfm.py \
-#     --exp_name difflfm_full3D_diff4 \
+#     --exp_name difflfm_full2D_diff4 \
 #     --use_fast_recover \
 #     --diy1 1 \
-#     --file_path logs/difflfm_full3D_diff2/checkpoints/ckpt_49.npz
+#     --file_path logs/difflfm_full2D_diff2/checkpoints/ckpt_49.npz
