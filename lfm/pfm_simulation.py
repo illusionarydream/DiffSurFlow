@@ -118,7 +118,7 @@ class Simulator:
         # * Initialize the smoke color
         init_func.load_smoke_from_image(
             self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            img_path="dataset/character_transform/blobby0.png",
+            img_path="dataset/character_transform/jellyfish0.png",
         )
         copy2D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c, 0)
 
@@ -280,7 +280,7 @@ class Simulator:
             #         grid_init_u=self.pfm_dyn.pfm_grid.grid_u.to_numpy(),
             #     )
 
-            # # ? debug: smoke field at checkpoint times
+            # ? debug: smoke field at checkpoint times
             # write_grid_vtk(
             #     self.pfm_dyn.pfm_grid.c_res,
             #     self.pfm_dyn.pfm_grid.c_dx,
@@ -616,7 +616,7 @@ class Simulator:
             #     self.pfm_dyn.pfm_grid.grid_c_auxiliary,
             #     img_path=f"dataset/character_transform/{file_path}.png",
             # )
-            file_path_list = ["blobby1", "blobby2"]
+            file_path_list = ["jellyfish1", "jellyfish2"]
             file_path = file_path_list[self.intermediate_loss_idx]
             init_func.load_smoke_from_image(
                 self.pfm_dyn.pfm_grid.grid_c_auxiliary,
@@ -677,7 +677,7 @@ class Simulator:
             #     self.pfm_dyn.pfm_grid.grid_c_auxiliary,
             #     img_path=f"dataset/character_transform/{file_path}.png",
             # )
-            file_path_list = ["blobby1", "blobby2"]
+            file_path_list = ["jellyfish1", "jellyfish2"]
             file_path = file_path_list[self.intermediate_loss_list.index(episode_idx)]
             init_func.load_smoke_from_image(
                 self.pfm_dyn.pfm_grid.grid_c_auxiliary,
