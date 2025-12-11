@@ -118,7 +118,7 @@ class Simulator:
         # * Initialize the smoke color
         init_func.load_smoke_from_image(
             self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            img_path="dataset/character_transform/G_bold.png",
+            img_path="dataset/character_transform/dragon0.png",
         )
         copy2D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c, 0)
 
@@ -282,17 +282,17 @@ class Simulator:
             #     )
 
             # ? debug: smoke field at checkpoint times
-            write_grid_vtk(
-                self.pfm_dyn.pfm_grid.c_res,
-                self.pfm_dyn.pfm_grid.c_dx,
-                {
-                    "c_100": self.pfm_dyn.pfm_grid.grid_c_ckpt.to_numpy()[11],
-                    "c_200": self.pfm_dyn.pfm_grid.grid_c_ckpt.to_numpy()[21],
-                    "c_300": self.pfm_dyn.pfm_grid.grid_c_ckpt.to_numpy()[31],
-                    "c_400": self.pfm_dyn.pfm_grid.grid_c_ckpt.to_numpy()[41],
-                },
-                self.griddir + "/smoke_ckpt_" + str(frame_idx),
-            )
+            # write_grid_vtk(
+            #     self.pfm_dyn.pfm_grid.c_res,
+            #     self.pfm_dyn.pfm_grid.c_dx,
+            #     {
+            #         "c_100": self.pfm_dyn.pfm_grid.grid_c_ckpt.to_numpy()[11],
+            #         "c_200": self.pfm_dyn.pfm_grid.grid_c_ckpt.to_numpy()[21],
+            #         "c_300": self.pfm_dyn.pfm_grid.grid_c_ckpt.to_numpy()[31],
+            #         "c_400": self.pfm_dyn.pfm_grid.grid_c_ckpt.to_numpy()[41],
+            #     },
+            #     self.griddir + "/smoke_ckpt_" + str(frame_idx),
+            # )
 
             # ? debug: grid_init_u and grid_delta_u
             # write_grid_vtk(
@@ -465,6 +465,8 @@ class Simulator:
             # compute intermediate loss
             if self.use_gradient_descent and self.use_intermediate_loss:
                 self.compute_intermediate_loss(episode_idx, True)
+            # TODO: when use grid_delta_u
+            # self.compute_intermediate_loss(episode_idx, True)
         else:
             # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
@@ -612,17 +614,17 @@ class Simulator:
             #     P_step=self.reinit_every // 2 + 1,
             #     loss_idx=self.intermediate_loss_idx,
             # )
-            # file_path = "R_bold"
-            # init_func.load_smoke_from_image(
-            #     self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            #     img_path=f"dataset/character_transform/{file_path}.png",
-            # )
-            file_path_list = ["R_bold", "A_bold", "P_bold", "H_bold"]
-            file_path = file_path_list[self.intermediate_loss_idx]
+            file_path = "dragon1"
             init_func.load_smoke_from_image(
                 self.pfm_dyn.pfm_grid.grid_c_auxiliary,
                 img_path=f"dataset/character_transform/{file_path}.png",
             )
+            # file_path_list = ["R_bold", "A_bold", "P_bold", "H_bold"]
+            # file_path = file_path_list[self.intermediate_loss_idx]
+            # init_func.load_smoke_from_image(
+            #     self.pfm_dyn.pfm_grid.grid_c_auxiliary,
+            #     img_path=f"dataset/character_transform/{file_path}.png",
+            # )
             print(f"[LOSS] Load goal smoke {file_path}.\n")
             copy2D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c_goal, 0)
             self.loss_func.compute_smokeAB_MSE2D(
@@ -673,17 +675,17 @@ class Simulator:
             #     P_step=self.reinit_every // 2 + 1,
             #     loss_idx=self.intermediate_loss_list.index(episode_idx),
             # )
-            # file_path = "R_bold"
-            # init_func.load_smoke_from_image(
-            #     self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            #     img_path=f"dataset/character_transform/{file_path}.png",
-            # )
-            file_path_list = ["R_bold", "A_bold", "P_bold", "H_bold"]
-            file_path = file_path_list[self.intermediate_loss_list.index(episode_idx)]
+            file_path = "dragon1"
             init_func.load_smoke_from_image(
                 self.pfm_dyn.pfm_grid.grid_c_auxiliary,
                 img_path=f"dataset/character_transform/{file_path}.png",
             )
+            # file_path_list = ["R_bold", "A_bold", "P_bold", "H_bold"]
+            # file_path = file_path_list[self.intermediate_loss_list.index(episode_idx)]
+            # init_func.load_smoke_from_image(
+            #     self.pfm_dyn.pfm_grid.grid_c_auxiliary,
+            #     img_path=f"dataset/character_transform/{file_path}.png",
+            # )
             print(f"[LOSS] Load goal smoke {file_path}.\n")
             copy2D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c_goal, 0)
             self.loss_func.compute_smokeAB_MSE2D.grad(
