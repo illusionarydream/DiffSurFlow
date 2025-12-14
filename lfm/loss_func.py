@@ -24,8 +24,8 @@ class LossFunc:
         self.B_ctr_sum = ti.Vector.field(dim, float, shape=(100), needs_grad=True)
 
         # some weights
-        self.k_vort = 1e-3
-        self.k_vel = 1e3
+        self.k_vort = 1e0
+        self.k_vel = 1e0
         self.k_param = 1e3
 
     def reset(self):
@@ -64,14 +64,7 @@ class LossFunc:
                 self.U_sum[None] += (smoke[time_step, i, j] - ti.Vector([0.25, 0.25, 0.0])).norm_sqr() * self.k_vel
 
     @ti.kernel
-    def compute_smokeAB_MSE2D(
-        self,
-        smoke_a: ti.template(),
-        smoke_b: ti.template(),
-        A_step: ti.i32,
-        B_step: ti.i32,
-        loss_idx: ti.i32
-    ):
+    def compute_smokeAB_MSE2D(self, smoke_a: ti.template(), smoke_b: ti.template(), A_step: ti.i32, B_step: ti.i32, loss_idx: ti.i32):
         # smoke
         for i, j in ti.ndrange(smoke_a.shape[1], smoke_a.shape[2]):
             c_A = smoke_a[A_step, i, j]
@@ -189,6 +182,17 @@ class LossFunc:
             self.U_sum[None] += ((ux[u_step, i, j] - vx[v_step, i, j]) ** 2 + (uy[u_step, i, j] - vy[v_step, i, j]) ** 2) * self.k_vel
 
     @ti.kernel
+    def compute_vort_ctr_MSE2D(
+        self,
+        vort_ctrA: ti.template(),
+        vort_ctrB: ti.template(),
+        time_step: ti.i32,
+    ):
+        # vorticity
+        for i in range(vort_ctrA.shape[1]):
+            self.U_sum[None] += (vort_ctrA[time_step, i] - vort_ctrB[i]).norm_sqr() * self.k_vort
+
+    @ti.kernel
     def compute_UV_MSE3D(
         self,
         ux: ti.template(),
@@ -206,6 +210,7 @@ class LossFunc:
             duy = uy[u_step, i, j, k] - vy[v_step, i, j, k]
             duz = uz[u_step, i, j, k] - vz[v_step, i, j, k]
             self.U_sum[None] += (dux**2 + duy**2 + duz**2) * self.k_vel
+
     @ti.kernel
     def compute_pressure2D(
         self,
@@ -418,13 +423,13 @@ class LossFunc:
     @ti.kernel
     def _compute_final_loss(self):
         # ? debug: accumulate D_sum
-        for idx in ti.static(range(100)):
-            # Difference between A and B
-            self.U_sum[None] += self.D_sum[idx] * self.k_vel
-            # ctr_Difference between A and B
-            ctr_A = self.A_ctr_sum[idx] / (self.A_sum[idx] + eps)
-            ctr_B = self.B_ctr_sum[idx] / (self.B_sum[idx] + eps)
-            self.U_sum[None] += (ctr_A - ctr_B).norm_sqr()
+        # for idx in ti.static(range(100)):
+        #     # Difference between A and B
+        #     self.U_sum[None] += self.D_sum[idx] * self.k_vel
+        #     # ctr_Difference between A and B
+        #     ctr_A = self.A_ctr_sum[idx] / (self.A_sum[idx] + eps)
+        #     ctr_B = self.B_ctr_sum[idx] / (self.B_sum[idx] + eps)
+        #     self.U_sum[None] += (ctr_A - ctr_B).norm_sqr()
 
         # ctr penalty
         self.loss[None] += self.U_sum[None] + self.param_sum[None]
@@ -449,20 +454,20 @@ class LossFunc:
 
         # print loss info
         if verbose:
-            # loss_string = (
-            #     f"U_loss: {self.U_sum[None]:<10.4f} | "
-            #     f"P_loss: {self.P_sum[0]:<10.4f} | "
-            #     f"D_loss: {self.D_sum[0]:<10.4f} | "
-            #     f"param_loss: {self.param_sum[None]:<10.4f} | "
-            #     f"total_loss: {self.loss[None]:<10.4f}"
-            # )
             loss_string = (
+                f"U_loss: {self.U_sum[None]:<10.4f} | "
+                f"P_loss: {self.P_sum[0]:<10.4f} | "
                 f"D_loss: {self.D_sum[0]:<10.4f} | "
-                f"A_ctr: {self.A_ctr_sum[0] / (self.A_sum[0] + eps)} | "
-                f"B_ctr: {self.B_ctr_sum[0] / (self.B_sum[0] + eps)} | "
                 f"param_loss: {self.param_sum[None]:<10.4f} | "
                 f"total_loss: {self.loss[None]:<10.4f}"
             )
+            # loss_string = (
+            #     f"D_loss: {self.D_sum[0]:<10.4f} | "
+            #     f"A_ctr: {self.A_ctr_sum[0] / (self.A_sum[0] + eps)} | "
+            #     f"B_ctr: {self.B_ctr_sum[0] / (self.B_sum[0] + eps)} | "
+            #     f"param_loss: {self.param_sum[None]:<10.4f} | "
+            #     f"total_loss: {self.loss[None]:<10.4f}"
+            # )
 
             print(loss_string)
 

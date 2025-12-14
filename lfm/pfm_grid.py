@@ -103,6 +103,10 @@ class PfmGrid:
         self.interm_interp_adj4 = [ti.field(float, shape=self.g_res) for _ in range(dim)]
         self.interm_partial_adj4 = [ti.Vector.field(dim, float, shape=self.g_res) for _ in range(dim)]
 
+        # ? debug: track the location of vortices cores
+        self.vortex_locations = ti.Vector.field(dim, float, shape=(steps_shape[1], 4), needs_grad=needs_grad)
+        self.vortex_locations_viz = ti.Vector.field(dim, float, shape=4)
+
         # get practial memory
         self.mem_info["Practical Mem"] = self.memory_report() / 1024**2
         print("Memory Report (in MB):", self.mem_info)

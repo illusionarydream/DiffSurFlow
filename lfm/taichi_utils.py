@@ -299,6 +299,7 @@ def add_central_vector2D_with_time(central: ti.template(), horizontal: ti.templa
         _b = sample2D(central, i, j - 1)
         vertical[t, i, j] = 0.5 * (_t.y + _b.y) * factor + vertical[t, i, j] * (1 - factor)
 
+
 @ti.kernel
 def add_central_vector2D_with_time_adjoint(central: ti.template(), horizontal: ti.template(), vertical: ti.template(), factor: float, t: int):
     for i, j in ti.ndrange(horizontal.shape[1], horizontal.shape[2]):

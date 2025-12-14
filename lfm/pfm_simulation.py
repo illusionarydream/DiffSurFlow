@@ -90,22 +90,12 @@ class Simulator:
         print("[LOAD] Loading the initial state")
         # * set initial velocity controller
         self.pfm_dyn.pfm_wind.init_control_params(ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0)
-        # self.pfm_dyn.pfm_wind.load_ckpts("logs/difflfm_test3D_diff4/checkpoints/ckpt_60.npz")
-        # self.pfm_dyn.pfm_wind.load_ckpts_low_res("logs/difflfm_test3D_diff_32^3/checkpoints/ckpt_99.npz")
-
         # ? debug
         if self.file_path is not None:
-            self.pfm_dyn.pfm_wind.load_ckpts_low_res(self.file_path)
+            self.pfm_dyn.pfm_wind.load_ckpts(self.file_path)
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
-
-        # * set goal smoke color
-        # init_func.load_smoke_from_image(
-        #     self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-        #     npy_path="dataset/R_bold.npy",
-        # )
-        # copy3D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c_goal, 0)
 
         print("[LOAD] Done\n")
 
@@ -115,12 +105,26 @@ class Simulator:
         # * Initialize the levelset
         self.pfm_dyn.level_set.init_levelset()
 
-        # * Initialize the smoke color
-        init_func.load_smoke_from_image(
-            self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            img_path="dataset/character_transform/jellyfish0.png",
+        #  ? ensure the goal velocity field is divergence-free
+        split_central_vector2D_with_time(
+            self.pfm_dyn.pfm_wind.grid_goal_u,
+            *self.pfm_dyn.pfm_wind.mac_goal_u.data,
+            t=0,
         )
-        copy2D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c, 0)
+        self.pfm_dyn.solver.Poisson(
+            mac_u=self.pfm_dyn.pfm_wind.mac_goal_u,
+            pressure=self.pfm_dyn.pfm_grid.grid_p,
+            t=0,
+        )
+
+        # ? init vortex locations
+        self.pfm_dyn.init_location_from_vortex_control(
+            vortex_location=self.pfm_dyn.pfm_grid.vortex_locations,
+            vortex_control=self.pfm_dyn.pfm_wind.vorticity_control,
+            control_num=self.pfm_dyn.pfm_wind.vorticity_control.shape[0] // 4,
+            tC=0,
+        )
+        copy1D_with_src_time(self.pfm_dyn.pfm_grid.vortex_locations, self.pfm_dyn.pfm_grid.vortex_locations_viz, 0)
 
         # * Initialize the velocity
         # init grid_init_u
@@ -134,7 +138,6 @@ class Simulator:
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
-
         # Poisson solver to get mac_uprime 0(0)
         for d in range(self.dim):
             copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
@@ -202,10 +205,17 @@ class Simulator:
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
-
         # grid_init_u.grad 0(0) -> controller.grad
         self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
+        )
+
+        # ? init vortex locations
+        self.pfm_dyn.init_location_from_vortex_control.grad(
+            vortex_location=self.pfm_dyn.pfm_grid.vortex_locations,
+            vortex_control=self.pfm_dyn.pfm_wind.vorticity_control,
+            control_num=self.pfm_dyn.pfm_wind.vorticity_control.shape[0] // 4,
+            tC=0,
         )
 
         # ? case2: karman vortex street optimization
@@ -263,59 +273,30 @@ class Simulator:
                 self.griddir + "/cell_" + str(frame_idx),
             )
 
-            # smoke filed
-            write_grid_vtk(
-                self.pfm_dyn.pfm_grid.c_res,
-                self.pfm_dyn.pfm_grid.c_dx,
+            write_particle_vtk(
+                self.pfm_dyn.pfm_grid.vortex_locations_viz,
                 {
-                    "c": self.pfm_dyn.pfm_grid.grid_c.to_numpy()[inner_idx],
+                    "solid": self.pfm_dyn.pfm_grid.vortex_locations_viz,
                 },
-                self.griddir + "/smoke_" + str(frame_idx),
+                self.griddir + "/particles_" + str(frame_idx),
             )
 
-            # ? debug: for divergence free grid init u
-            # if frame_idx == -1:
-            #     np.savez(
-            #         os.path.join(self.griddir, "ckpt_-1.npz"),
-            #         grid_init_u=self.pfm_dyn.pfm_grid.grid_u.to_numpy(),
-            #     )
-
-            # ? debug: smoke field at checkpoint times
-            # write_grid_vtk(
-            #     self.pfm_dyn.pfm_grid.c_res,
-            #     self.pfm_dyn.pfm_grid.c_dx,
-            #     {
-            #         "c_150": self.pfm_dyn.pfm_grid.grid_c_ckpt.to_numpy()[16],
-            #         "c_300": self.pfm_dyn.pfm_grid.grid_c_ckpt.to_numpy()[31],
-            #     },
-            #     self.griddir + "/smoke_ckpt_" + str(frame_idx),
+            # ? debug: save the initial velocity field
+            # get_central_vector2D_with_time_and_alpha(
+            #     *self.pfm_dyn.pfm_wind.mac_init_u.data,
+            #     self.pfm_dyn.pfm_grid.grid_u,
+            #     *self.pfm_dyn.level_set.mac_alpha[0].data,
+            #     t=0,
             # )
-
-            # ? debug: grid_init_u and grid_delta_u
+            # curl2D(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
             # write_grid_vtk(
             #     self.pfm_dyn.pfm_grid.res,
             #     self.pfm_dyn.pfm_grid.dx,
             #     {
-            #         "grid_init_u": self.pfm_dyn.pfm_wind.grid_init_u.to_numpy(),
-            #         "grid_delta_u0": self.pfm_dyn.pfm_wind.grid_delta_u[0].to_numpy(),
-            #         "grid_delta_u1": self.pfm_dyn.pfm_wind.grid_delta_u[1].to_numpy(),
-            #         "grid_delta_u2": self.pfm_dyn.pfm_wind.grid_delta_u[2].to_numpy(),
+            #         "u": self.pfm_dyn.pfm_grid.grid_u,
+            #         "vort": self.pfm_dyn.pfm_grid.grid_w,
             #     },
-            #     self.griddir + "/grid_u_" + str(frame_idx),
-            # )
-
-            # mac velocity
-            # write_mac_grid_vtk(
-            #     self.pfm_dyn.pfm_grid.res,
-            #     self.pfm_dyn.pfm_grid.dx,
-            #     [
-            #         {
-            #             "mac_u": self.pfm_dyn.pfm_grid.mac_u.data[d].to_numpy()[inner_idx],
-            #             "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].to_numpy()[inner_idx],
-            #         }
-            #         for d in range(self.dim)
-            #     ],
-            #     [self.griddir + f"/mac{d}_" + str(frame_idx) for d in range(self.dim)],
+            #     self.griddir + "/grid_init_u_" + str(frame_idx),
             # )
 
         # * output the checkpoint: mac velocity
@@ -456,14 +437,22 @@ class Simulator:
 
             self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every)
 
+            # ? debug: track the vortices
+            self.pfm_dyn.track_vortex_through_flow_map2D(
+                self.pfm_dyn.pfm_grid.vortex_locations,
+                *self.pfm_dyn.pfm_grid.mac_phi.data,
+                *self.pfm_dyn.pfm_grid.mac_psi.data,
+                tC=episode_idx,
+                N=self.reinit_every,
+            )
+            copy1D_with_src_time(self.pfm_dyn.pfm_grid.vortex_locations, self.pfm_dyn.pfm_grid.vortex_locations_viz, episode_idx + 1)
+
             # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
             # compute intermediate loss
-            # if self.use_gradient_descent and self.use_intermediate_loss:
-            #     self.compute_intermediate_loss(episode_idx, True)
-            # TODO: when use grid_delta_u
-            self.compute_intermediate_loss(episode_idx, True)
+            if self.use_gradient_descent and self.use_intermediate_loss:
+                self.compute_intermediate_loss(episode_idx, True)
         else:
             # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
@@ -510,6 +499,15 @@ class Simulator:
 
             # mac_uprime_ckpt.grad episode_idx+1 -> mac_uprime n(n+1)
             self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
+
+            # ? debug: track the vortices
+            self.pfm_dyn.track_vortex_through_flow_map2D.grad(
+                self.pfm_dyn.pfm_grid.vortex_locations,
+                *self.pfm_dyn.pfm_grid.mac_phi.data,
+                *self.pfm_dyn.pfm_grid.mac_psi.data,
+                tC=episode_idx,
+                N=self.reinit_every,
+            )
 
             self.pfm_dyn.BFECC_grad(dt=dt, N=self.reinit_every)
 
@@ -596,6 +594,11 @@ class Simulator:
                 flag = True
 
         if flag:
+            self.loss_func.compute_vort_ctr_MSE2D(
+                self.pfm_dyn.pfm_grid.vortex_locations,
+                self.pfm_dyn.pfm_wind.vortex_locations_goal,
+                time_step=episode_idx + 1,
+            )
             # self.loss_func.compute_U_MSE3D(
             #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
@@ -611,35 +614,6 @@ class Simulator:
             #     P_step=self.reinit_every // 2 + 1,
             #     loss_idx=self.intermediate_loss_idx,
             # )
-            # file_path = "dragon1"
-            # init_func.load_smoke_from_image(
-            #     self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            #     img_path=f"dataset/character_transform/{file_path}.png",
-            # )
-            file_path_list = ["jellyfish1", "jellyfish2"]
-            file_path = file_path_list[self.intermediate_loss_idx]
-            init_func.load_smoke_from_image(
-                self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-                img_path=f"dataset/character_transform/{file_path}.png",
-            )
-            print(f"[LOSS] Load goal smoke {file_path}.\n")
-            copy2D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c_goal, 0)
-            self.loss_func.compute_smokeAB_MSE2D(
-                smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-                smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
-                A_step=episode_idx + 1,
-                B_step=0,
-                loss_idx=self.intermediate_loss_idx,
-            )
-
-            # ? debug: add grid_delta_u
-            add_central_vector2D_with_time(
-                self.pfm_dyn.pfm_wind.grid_delta_u[self.intermediate_loss_idx],
-                *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
-                factor=0.5,
-                t=episode_idx + 1,
-            )
-
             self.intermediate_loss_idx += 1
             self.intermediate_loss_list.append(episode_idx)
             if verbose:
@@ -649,14 +623,11 @@ class Simulator:
 
     def compute_intermediate_loss_grad(self, episode_idx: int, verbose: bool):
         if episode_idx in self.intermediate_loss_list:
-            # ? debug: add grid_delta_u
-            add_central_vector2D_with_time_adjoint(
-                self.pfm_dyn.pfm_wind.grid_delta_u[self.intermediate_loss_list.index(episode_idx)],
-                *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
-                factor=0.5,
-                t=episode_idx + 1,
+            self.loss_func.compute_vort_ctr_MSE2D.grad(
+                self.pfm_dyn.pfm_grid.vortex_locations,
+                self.pfm_dyn.pfm_wind.vortex_locations_goal,
+                time_step=episode_idx + 1,
             )
-
             # self.loss_func.compute_U_MSE3D.grad(
             #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
@@ -672,27 +643,6 @@ class Simulator:
             #     P_step=self.reinit_every // 2 + 1,
             #     loss_idx=self.intermediate_loss_list.index(episode_idx),
             # )
-            # file_path = "dragon1"
-            # init_func.load_smoke_from_image(
-            #     self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-            #     img_path=f"dataset/character_transform/{file_path}.png",
-            # )
-            file_path_list = ["jellyfish1", "jellyfish2"]
-            file_path = file_path_list[self.intermediate_loss_list.index(episode_idx)]
-            init_func.load_smoke_from_image(
-                self.pfm_dyn.pfm_grid.grid_c_auxiliary,
-                img_path=f"dataset/character_transform/{file_path}.png",
-            )
-            print(f"[LOSS] Load goal smoke {file_path}.\n")
-            copy2D_with_dst_time(self.pfm_dyn.pfm_grid.grid_c_auxiliary, self.pfm_dyn.pfm_grid.grid_c_goal, 0)
-            self.loss_func.compute_smokeAB_MSE2D.grad(
-                smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-                smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
-                A_step=episode_idx + 1,
-                B_step=0,
-                loss_idx=self.intermediate_loss_list.index(episode_idx),
-            )
-
             if verbose:
                 print(f"[Backprop] Compute intermediate loss grad at episode {episode_idx}.\n")
 
@@ -712,7 +662,12 @@ class Simulator:
         #     *self.pfm_dyn.level_set.mac_alpha[0].data
         #     time_step=episode_idx,
         # )
-        # self.loss_func.compute_UV_MSE3D(
+        self.loss_func.compute_vort_ctr_MSE2D(
+            self.pfm_dyn.pfm_grid.vortex_locations,
+            self.pfm_dyn.pfm_wind.vortex_locations_goal,
+            time_step=episode_idx,
+        )
+        # self.loss_func.compute_UV_MSE2D(
         #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
         #     *self.pfm_dyn.pfm_wind.mac_goal_u.data,
         #     u_step=episode_idx,

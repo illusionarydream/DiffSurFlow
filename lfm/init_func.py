@@ -136,11 +136,9 @@ def resample_field(field: np.ndarray, target_shape: tuple) -> np.ndarray:
     field_new = zoom(field, zoom_factors, order=3)  # cubic
     return field_new
 
+
 @ti.kernel
-def init_grid_u_from_coarse2D(field: ti.template(),
-                              coarse_field: ti.template(),
-                              dx: float,
-                              coarse_dx: float):
+def init_grid_u_from_coarse2D(field: ti.template(), coarse_field: ti.template(), dx: float, coarse_dx: float):
     """
     2D version of init_grid_u_from_coarse3D
 
@@ -163,11 +161,10 @@ def init_grid_u_from_coarse2D(field: ti.template(),
                 wy = 1.0 - ti.abs(d_I.y - offset_j)
                 weight = wx * wy
 
-                res += weight * coarse_field[
-                    coarse_I + ti.Vector([offset_i, offset_j])
-                ]
+                res += weight * coarse_field[coarse_I + ti.Vector([offset_i, offset_j])]
 
         field[I] = res
+
 
 @ti.kernel
 def init_grid_u_from_coarse3D(field: ti.template(), coarse_field: ti.template(), dx: float, coarse_dx: float):
@@ -191,7 +188,6 @@ def init_grid_u_from_coarse3D(field: ti.template(), coarse_field: ti.template(),
                     res += weight * coarse_field[coarse_I + ti.Vector([offset_i, offset_j, offset_k])]
 
         field[I] = res
-
 
 
 # Velocity initialization functions
@@ -219,11 +215,40 @@ def leapfrog_vel_func(vf: ti.template(), pf: ti.template(), control: ti.template
     for i, j in vf:
         # transform control to vector
         sum = ti.Vector([0.0, 0.0])
-        # for k in ti.static(range(control_num)): # static range
-        for k in range(control_num):  # dynamic range
+        for k in ti.static(range(control_num)):  # static range
             cs = ti.Vector([control[k * 4], control[k * 4 + 1]])
             ws = control[k * 4 + 2]
             ds = ti.exp(control[k * 4 + 3])
+
+            p = pf[i, j] - cs
+            r = ti.sqrt(p.x * p.x + p.y * p.y)
+            addition = angular_vel_func(r, ds, -0.01) * ws * ti.Vector([-p.y, p.x])
+            sum += addition
+
+        vf[i, j] = sum
+
+
+@ti.kernel
+def leapfrog_vel_func_modified(
+    vf: ti.template(), pf: ti.template(), control: ti.template(), constant_control: ti.template(), control_num: ti.template()
+):
+    """
+    Each vortex core is defined as 4-dim vector:
+    cs: [x, y].
+    ws: [angular velocity].
+    ds: [decay rate].
+
+    Input control is a 4K-dim vector, where K is the number of vortex cores.
+    """
+    for i, j in vf:
+        # transform control to vector
+        sum = ti.Vector([0.0, 0.0])
+        for k in ti.static(range(control_num)):  # static range
+            cs = ti.Vector([control[k * 4], control[k * 4 + 1]])
+
+            # ? use both learned control and constant control
+            ws = constant_control[k * 4 + 2]
+            ds = ti.exp(constant_control[k * 4 + 3])
 
             p = pf[i, j] - cs
             r = ti.sqrt(p.x * p.x + p.y * p.y)
