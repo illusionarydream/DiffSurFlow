@@ -5264,8 +5264,8 @@ class PfmDynamics:
         """
         for i in range(vortex_location.shape[1]):
             # first forward
+            x1, y1 = vortex_location[tC, i]
             x0, y0 = vortex_location[tC, i] / self.dx
-            x1, y1 = 0.0, 0.0
 
             x_i, x_j = int(x0), int(y0 - 0.5)
             y_i, y_j = int(x0 - 0.5), int(y0)
@@ -5275,14 +5275,14 @@ class PfmDynamics:
                 for dj in ti.static(range(2)):
                     weight_x = (1 - abs(di - x_si)) * (1 - abs(dj - x_sj))
                     weight_y = (1 - abs(di - y_si)) * (1 - abs(dj - y_sj))
-                    pos_x = sample2D_with_time(mac_phi_x, x_i + di, x_j + dj, N)
-                    pos_y = sample2D_with_time(mac_phi_y, y_i + di, y_j + dj, N)
-                    x1 += weight_x * pos_x[0] * 0.5 + weight_y * pos_y[0] * 0.5
-                    y1 += weight_x * pos_x[1] * 0.5 + weight_y * pos_y[1] * 0.5
+                    offset_x = sample2D_with_time(mac_phi_x, x_i + di, x_j + dj, N) - sample2D_with_time(mac_phi_x, x_i + di, x_j + dj, 0)
+                    offset_y = sample2D_with_time(mac_phi_y, y_i + di, y_j + dj, N) - sample2D_with_time(mac_phi_y, y_i + di, y_j + dj, 0)
+                    x1 += weight_x * offset_x[0] * 0.5 + weight_y * offset_y[0] * 0.5
+                    y1 += weight_x * offset_x[1] * 0.5 + weight_y * offset_y[1] * 0.5
 
             # # second backward
+            x2, y2 = x1, y1
             x1, y1 = x1 / self.dx, y1 / self.dx
-            x2, y2 = 0.0, 0.0
 
             x_i, x_j = int(x1), int(y1 - 0.5)
             y_i, y_j = int(x1 - 0.5), int(y1)
@@ -5292,17 +5292,17 @@ class PfmDynamics:
                 for dj in ti.static(range(2)):
                     weight_x = (1 - abs(di - x_si)) * (1 - abs(dj - x_sj))
                     weight_y = (1 - abs(di - y_si)) * (1 - abs(dj - y_sj))
-                    pos_x = sample2D_with_time(mac_psi_x, x_i + di, x_j + dj, 0)
-                    pos_y = sample2D_with_time(mac_psi_y, y_i + di, y_j + dj, 0)
-                    x2 += weight_x * pos_x[0] * 0.5 + weight_y * pos_y[0] * 0.5
-                    y2 += weight_x * pos_x[1] * 0.5 + weight_y * pos_y[1] * 0.5
+                    offset_x = sample2D_with_time(mac_psi_x, x_i + di, x_j + dj, 0) - sample2D_with_time(mac_psi_x, x_i + di, x_j + dj, N)
+                    offset_y = sample2D_with_time(mac_psi_y, y_i + di, y_j + dj, 0) - sample2D_with_time(mac_psi_y, y_i + di, y_j + dj, N)
+                    x2 += weight_x * offset_x[0] * 0.5 + weight_y * offset_y[0] * 0.5
+                    y2 += weight_x * offset_x[1] * 0.5 + weight_y * offset_y[1] * 0.5
 
             # third correction
             x2, y2 = x2 / self.dx, y2 / self.dx
             x3, y3 = 0.5 * (x0 + x2), 0.5 * (y0 + y2)
 
             # fourth forward
-            x4, y4 = 0.0, 0.0
+            x4, y4 = vortex_location[tC, i]
 
             x_i, x_j = int(x3), int(y3 - 0.5)
             y_i, y_j = int(x3 - 0.5), int(y3)
@@ -5312,12 +5312,13 @@ class PfmDynamics:
                 for dj in ti.static(range(2)):
                     weight_x = (1 - abs(di - x_si)) * (1 - abs(dj - x_sj))
                     weight_y = (1 - abs(di - y_si)) * (1 - abs(dj - y_sj))
-                    pos_x = sample2D_with_time(mac_phi_x, x_i + di, x_j + dj, N)
-                    pos_y = sample2D_with_time(mac_phi_y, y_i + di, y_j + dj, N)
-                    x4 += weight_x * pos_x[0] * 0.5 + weight_y * pos_y[0] * 0.5
-                    y4 += weight_x * pos_x[1] * 0.5 + weight_y * pos_y[1] * 0.5
+                    offset_x = sample2D_with_time(mac_phi_x, x_i + di, x_j + dj, N) - sample2D_with_time(mac_phi_x, x_i + di, x_j + dj, 0)
+                    offset_y = sample2D_with_time(mac_phi_y, y_i + di, y_j + dj, N) - sample2D_with_time(mac_phi_y, y_i + di, y_j + dj, 0)
+                    x4 += weight_x * offset_x[0] * 0.5 + weight_y * offset_y[0] * 0.5
+                    y4 += weight_x * offset_x[1] * 0.5 + weight_y * offset_y[1] * 0.5
 
             vortex_location[tC + 1, i] = ti.Vector([x4, y4])
+
 
     #######################################################
     ################## FORWARD VERSION ####################

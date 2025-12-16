@@ -66,7 +66,7 @@ class Simulator:
             # params_list=self.pfm_dyn.level_set.get_parameter(),  # TODO: Need to be set each time
             params_list=self.pfm_dyn.pfm_wind.get_parameter(),
             lr=self.learning_rate,
-            betas=(0.9, 0.999),
+            betas=(0.5, 0.999),
             warmup_steps=self.N_iters * 0.1,
             smoothing_K=0,
             sigma=0.001,
@@ -273,12 +273,21 @@ class Simulator:
                 self.griddir + "/cell_" + str(frame_idx),
             )
 
+            # ? debug: save the vortex locations
+            # write_particle_vtk(
+            #     self.pfm_dyn.pfm_grid.vortex_locations_viz,
+            #     {
+            #         "solid": self.pfm_dyn.pfm_grid.vortex_locations_viz,
+            #     },
+            #     self.griddir + "/particles_" + str(frame_idx),
+            # )
+
             write_particle_vtk(
-                self.pfm_dyn.pfm_grid.vortex_locations_viz,
+                self.pfm_dyn.pfm_wind.vortex_locations_goal,
                 {
-                    "solid": self.pfm_dyn.pfm_grid.vortex_locations_viz,
+                    "solid": self.pfm_dyn.pfm_wind.vortex_locations_goal,
                 },
-                self.griddir + "/particles_" + str(frame_idx),
+                self.griddir + "/particles0_" + str(frame_idx),
             )
 
             # ? debug: save the initial velocity field
@@ -346,14 +355,14 @@ class Simulator:
             [self.backdir + f"/mac_grad{d}_" + str(i) for d in range(self.dim)],
         )
 
-        write_grid_vtk(
-            self.pfm_dyn.pfm_grid.c_res,
-            self.pfm_dyn.pfm_grid.c_dx,
-            {
-                "c": self.pfm_dyn.pfm_grid.grid_c.grad.to_numpy()[inner_idx],
-            },
-            self.backdir + "/smoke_grad_" + str(i),
-        )
+        # write_grid_vtk(
+        #     self.pfm_dyn.pfm_grid.c_res,
+        #     self.pfm_dyn.pfm_grid.c_dx,
+        #     {
+        #         "c": self.pfm_dyn.pfm_grid.grid_c.grad.to_numpy()[inner_idx],
+        #     },
+        #     self.backdir + "/smoke_grad_" + str(i),
+        # )
 
         print(f"[Grad] Output gradient of frame {i}.\n")
 

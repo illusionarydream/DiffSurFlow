@@ -24,7 +24,7 @@ class LossFunc:
         self.B_ctr_sum = ti.Vector.field(dim, float, shape=(100), needs_grad=True)
 
         # some weights
-        self.k_vort = 1e0
+        self.k_vort = 1e2
         self.k_vel = 1e0
         self.k_param = 1e3
 
@@ -191,6 +191,7 @@ class LossFunc:
         # vorticity
         for i in range(vort_ctrA.shape[1]):
             self.U_sum[None] += (vort_ctrA[time_step, i] - vort_ctrB[i]).norm_sqr() * self.k_vort
+            print("vort_ctrA:", vort_ctrA[time_step, i], "vort_ctrB:", vort_ctrB[i])
 
     @ti.kernel
     def compute_UV_MSE3D(

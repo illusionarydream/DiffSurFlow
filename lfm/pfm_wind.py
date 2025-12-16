@@ -47,27 +47,16 @@ class PfmWind:
         # fmt: off
         np_data = np.array(
             [
-                1.0, 0.62, -0.5, -3.912,  # control 1
-                1.0, 0.38, 0.5, -3.912,  # control 2
-                1.0, 0.74, -0.5, -3.912,  # control 3
-                1.0, 0.26, 0.5, -3.912,   # control 4
+                0.4, 0.62, -0.5, -3.912,  # control 1
+                0.4, 0.38, 0.5, -3.912,  # control 2
+                0.4, 0.74, -0.5, -3.912,  # control 3
+                0.4, 0.26, 0.5, -3.912,   # control 4
             ],
             dtype=np.float32,
         )
         # fmt: on
         self.vorticity_control.from_numpy(np_data)
         self.vorticity_control0.from_numpy(np_data)
-
-        # fmt: off
-        # self.vorticity_control.from_numpy(
-        #     np.array(
-        #         [
-        #             0.5, 0.5, 0.5, -3.22,  # control 1
-        #         ],
-        #         dtype=np.float32,
-        #     )
-        # )
-        # fmt: on
 
         # constant velocity control
         self.constant_velocity_control.from_numpy(np.array([0.0, 0.0], dtype=np.float32))
@@ -76,21 +65,21 @@ class PfmWind:
         # fmt: off
         np_data = np.array(
             [
-                1.5, 0.62,  # control 1
-                1.5, 0.38,  # control 2
-                1.5, 0.74,  # control 3
-                1.5, 0.26,   # control 4
+                [0.6, 0.62],  # control 1
+                [0.6, 0.38],  # control 2
+                [0.6, 0.74],  # control 3
+                [0.6, 0.26],   # control 4
             ],
             dtype=np.float32,
         )
-        self.vortex_locations_goal = ti.field(float, shape=(8,))
+        self.vortex_locations_goal = ti.Vector.field(2, float, shape=(4,))
         self.vortex_locations_goal.from_numpy(np_data)
         np_data = np.array(
             [
-                1.5, 0.62, -0.5, -3.912,  # control 1
-                1.5, 0.38, 0.5, -3.912,  # control 2
-                1.5, 0.74, -0.5, -3.912,  # control 3
-                1.5, 0.26, 0.5, -3.912,   # control 4
+                0.6, 0.62, -0.5, -3.912,  # control 1
+                0.6, 0.38, 0.5, -3.912,  # control 2
+                0.6, 0.74, -0.5, -3.912,  # control 3
+                0.6, 0.26, 0.5, -3.912,   # control 4
             ],
             dtype=np.float32,
         )
