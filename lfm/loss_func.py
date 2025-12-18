@@ -179,7 +179,10 @@ class LossFunc:
     ):
         # velocity
         for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
-            self.U_sum[None] += ((ux[u_step, i, j] - vx[v_step, i, j]) ** 2 + (uy[u_step, i, j] - vy[v_step, i, j]) ** 2) * self.k_vel
+            self.U_sum[None] += (ux[u_step, i, j] - vx[v_step, i, j]) ** 2 * self.k_vel
+
+        for i, j in ti.ndrange(uy.shape[1], uy.shape[2]):
+            self.U_sum[None] += (uy[u_step, i, j] - vy[v_step, i, j]) ** 2 * self.k_vel
 
     @ti.kernel
     def compute_vort_ctr_MSE2D(
@@ -208,9 +211,15 @@ class LossFunc:
         # velocity
         for i, j, k in ti.ndrange(ux.shape[1], ux.shape[2], ux.shape[3]):
             dux = ux[u_step, i, j, k] - vx[v_step, i, j, k]
+            self.U_sum[None] += dux * dux * self.k_vel
+
+        for i, j, k in ti.ndrange(uy.shape[1], uy.shape[2], uy.shape[3]):
             duy = uy[u_step, i, j, k] - vy[v_step, i, j, k]
+            self.U_sum[None] += duy * duy * self.k_vel
+
+        for i, j, k in ti.ndrange(uz.shape[1], uz.shape[2], uz.shape[3]):
             duz = uz[u_step, i, j, k] - vz[v_step, i, j, k]
-            self.U_sum[None] += (dux**2 + duy**2 + duz**2) * self.k_vel
+            self.U_sum[None] += duz * duz * self.k_vel
 
     @ti.kernel
     def compute_pressure2D(

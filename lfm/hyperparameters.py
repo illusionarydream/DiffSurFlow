@@ -36,14 +36,14 @@ def define_config(exp_name="diffpfm"):
         # Backpropagation and Optimization Settings
         "use_gradient_descent": True,
         "N_iters": 100,
-        "learning_rate": 1e-3,
+        "learning_rate": 1e-2,
         "use_gathering": False,
         "use_update_alpha": False,
         "use_intermediate_loss": False,
         "intermediate_loss_start": 15,
         "intermediate_loss_every": 15,
         "use_visualize_loss": True,
-        "use_visualize_grad": True,
+        "use_visualize_grad": False,
         "backward_verbose": False,
         #
         # Directories

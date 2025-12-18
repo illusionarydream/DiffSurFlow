@@ -106,8 +106,8 @@ class GridInterpolator:
         u = u - BL_x
         v = v - BL_y
 
-        s = ti.max(eps, ti.min(u, u_dim - self.intp_order + 1 - eps))
-        t = ti.max(eps, ti.min(v, v_dim - self.intp_order + 1 - eps))
+        s = ti.max(eps, ti.min(u, u_dim - 1 - eps))
+        t = ti.max(eps, ti.min(v, v_dim - 1 - eps))
 
         # floor
         iu, iv = ti.floor(s - 1.0), ti.floor(t - 1.0)
@@ -176,7 +176,7 @@ class GridInterpolator:
         u = u - BL_x
         v = v - BL_y
 
-        u_upper, v_upper = u_dim - self.intp_order + 1 - eps, v_dim - self.intp_order + 1 - eps
+        u_upper, v_upper = u_dim - 1 - eps, v_dim - 1 - eps
         s = ti.max(eps, ti.min(u, u_upper))
         t = ti.max(eps, ti.min(v, v_upper))
 
@@ -239,33 +239,32 @@ class GridInterpolator:
         # loop over 16 indices
         for i in range(self.shape_min, self.shape_max):
             for j in range(self.shape_min, self.shape_max):
-                # ii = ti.max(0, ti.min(int(iu + i), u_dim - 1))
-                # jj = ti.max(0, ti.min(int(iv + j), v_dim - 1))
+                ii = ti.max(0, ti.min(int(iu + i), u_dim - 1))
+                jj = ti.max(0, ti.min(int(iv + j), v_dim - 1))
 
-                ii, jj = int(iu + i), int(iv + j)
-                if 1 <= ii < u_dim - 1 and 1 <= jj < v_dim - 1:  # ! boundary stablility trick, which may cause inaccuraccy gradient in boundary
-                    # auxiliary variables
-                    value = vf[time_step, ii, jj]
-                    alpha_value = alpha[ii, jj]
-                    w_xy, w_dxdy = w_x[i] * w_y[j], dw_x[i] * dw_y[j]
-                    w_dxy, w_xdy = dw_x[i] * w_y[j], w_x[i] * dw_y[j]
-                    w_d2xy, w_xd2y = d2w_x[i] * w_y[j], w_x[i] * d2w_y[j]
+                # ii, jj = int(iu + i), int(iv + j)
+                # if 1 <= ii < u_dim - 1 and 1 <= jj < v_dim - 1:  # ! boundary stablility trick, which may cause inaccuraccy gradient in boundary
 
-                    # interped.adj -> vf.adj, alpha.adj, p.adj
-                    if use_update_vf:
-                        vf.grad[time_step, ii, jj] += interped_adj * alpha_value * w_xy
-                    if self.use_update_alpha and use_update_alpha:
-                        alpha.grad[ii, jj] += interped_adj * value * w_xy
-                    p_adj += interped_adj * value * alpha_value * ti.Vector([w_dxy, w_xdy])
+                # auxiliary variables
+                value = vf[time_step, ii, jj]
+                alpha_value = alpha[ii, jj]
+                w_xy, w_dxdy = w_x[i] * w_y[j], dw_x[i] * dw_y[j]
+                w_dxy, w_xdy = dw_x[i] * w_y[j], w_x[i] * dw_y[j]
+                w_d2xy, w_xd2y = d2w_x[i] * w_y[j], w_x[i] * d2w_y[j]
 
-                    # partial_x.adj, partial_y.adj -> vf.adj, alpha.adj, p.adj
-                    if use_update_vf:
-                        vf.grad[time_step, ii, jj] += (partial_adj[0] * w_dxy + partial_adj[1] * w_xdy) * alpha_value * inv_dx
-                    if self.use_update_alpha and use_update_alpha:
-                        alpha.grad[ii, jj] += (partial_adj[0] * w_dxy + partial_adj[1] * w_xdy) * value * inv_dx
-                    p_adj += (
-                        (partial_adj[0] * ti.Vector([w_d2xy, w_dxdy]) + partial_adj[1] * ti.Vector([w_dxdy, w_xd2y])) * value * alpha_value * inv_dx
-                    )
+                # interped.adj -> vf.adj, alpha.adj, p.adj
+                if use_update_vf:
+                    vf.grad[time_step, ii, jj] += interped_adj * alpha_value * w_xy
+                if self.use_update_alpha and use_update_alpha:
+                    alpha.grad[ii, jj] += interped_adj * value * w_xy
+                p_adj += interped_adj * value * alpha_value * ti.Vector([w_dxy, w_xdy])
+
+                # partial_x.adj, partial_y.adj -> vf.adj, alpha.adj, p.adj
+                if use_update_vf:
+                    vf.grad[time_step, ii, jj] += (partial_adj[0] * w_dxy + partial_adj[1] * w_xdy) * alpha_value * inv_dx
+                if self.use_update_alpha and use_update_alpha:
+                    alpha.grad[ii, jj] += (partial_adj[0] * w_dxy + partial_adj[1] * w_xdy) * value * inv_dx
+                p_adj += (partial_adj[0] * ti.Vector([w_d2xy, w_dxdy]) + partial_adj[1] * ti.Vector([w_dxdy, w_xd2y])) * value * alpha_value * inv_dx
 
         # p_adj still [ds.adj, dt.adj] -> p.adj
         p_adj[0] = p_adj[0] if eps < u < u_upper else 0
@@ -374,9 +373,9 @@ class GridInterpolator:
         v = v - BL_y
         w = w - BL_z
 
-        s = ti.max(eps, ti.min(u, u_dim - self.intp_order + 1 - eps))
-        t = ti.max(eps, ti.min(v, v_dim - self.intp_order + 1 - eps))
-        r = ti.max(eps, ti.min(w, w_dim - self.intp_order + 1 - eps))
+        s = ti.max(eps, ti.min(u, u_dim - 1 - eps))
+        t = ti.max(eps, ti.min(v, v_dim - 1 - eps))
+        r = ti.max(eps, ti.min(w, w_dim - 1 - eps))
 
         # floor
         iu, iv, iw = ti.floor(s - 1.0), ti.floor(t - 1.0), ti.floor(r - 1.0)
@@ -476,9 +475,9 @@ class GridInterpolator:
         v -= BL_y
         w -= BL_z
 
-        u_upper = u_dim - self.intp_order + 1 - eps
-        v_upper = v_dim - self.intp_order + 1 - eps
-        w_upper = w_dim - self.intp_order + 1 - eps
+        u_upper = u_dim - 1 - eps
+        v_upper = v_dim - 1 - eps
+        w_upper = w_dim - 1 - eps
 
         s = ti.max(eps, ti.min(u, u_upper))
         t = ti.max(eps, ti.min(v, v_upper))
@@ -712,8 +711,8 @@ class GridInterpolator:
         u = u - BL_x
         v = v - BL_y
 
-        s = ti.max(eps, ti.min(u, u_dim - 2 - eps))
-        t = ti.max(eps, ti.min(v, v_dim - 2 - eps))
+        s = ti.max(eps, ti.min(u, u_dim - 1 - eps))
+        t = ti.max(eps, ti.min(v, v_dim - 1 - eps))
 
         iu, iv = ti.floor(s - 1.0), ti.floor(t - 1.0)
         ds, dt = s - iu, t - iv
@@ -753,7 +752,7 @@ class GridInterpolator:
         u = u - BL_x
         v = v - BL_y
 
-        u_upper, v_upper = u_dim - self.intp_order + 1 - eps, v_dim - self.intp_order + 1 - eps
+        u_upper, v_upper = u_dim - 1 - eps, v_dim - 1 - eps
         s = ti.max(eps, ti.min(u, u_upper))
         t = ti.max(eps, ti.min(v, v_upper))
 
@@ -864,9 +863,9 @@ class GridInterpolator:
         v = v - BL_y
         w = w - BL_z
 
-        s = ti.max(eps, ti.min(u, u_dim - 2 - eps))
-        t = ti.max(eps, ti.min(v, v_dim - 2 - eps))
-        r = ti.max(eps, ti.min(w, w_dim - 2 - eps))
+        s = ti.max(eps, ti.min(u, u_dim - 1 - eps))
+        t = ti.max(eps, ti.min(v, v_dim - 1 - eps))
+        r = ti.max(eps, ti.min(w, w_dim - 1 - eps))
 
         iu, iv, iw = ti.floor(s - 1.0), ti.floor(t - 1.0), ti.floor(r - 1.0)
         ds, dt, dr = s - iu, t - iv, r - iw
@@ -914,7 +913,7 @@ class GridInterpolator:
         v = v - BL_y
         w = w - BL_z
 
-        u_upper, v_upper, w_upper = u_dim - self.intp_order + 1 - eps, v_dim - self.intp_order + 1 - eps, w_dim - self.intp_order + 1 - eps
+        u_upper, v_upper, w_upper = u_dim - 1 - eps, v_dim - 1 - eps, w_dim - 1 - eps
         s = ti.max(eps, ti.min(u, u_upper))
         t = ti.max(eps, ti.min(v, v_upper))
         r = ti.max(eps, ti.min(w, w_upper))

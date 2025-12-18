@@ -178,3 +178,79 @@ class TorchAdamOptimizer:
     def sync_param_to_taichi(self):
         for taichi_param, torch_param in zip(self.params_list, self.torch_params):
             taichi_param.from_numpy(torch_param.detach().cpu().numpy())
+
+
+@ti.data_oriented
+class TorchSGDOptimizer:
+    def __init__(self, params_list, lr=0.01, momentum=0.0, dampening=0.0, weight_decay=0.0, nesterov=False, warmup_steps=0):
+        """
+        params_list: [ti.field(...), ti.field(...), ...]
+        lr: base learning rate
+        momentum: SGD momentum
+        dampening: momentum dampening
+        weight_decay: L2 decay
+        nesterov: use Nesterov momentum
+        warmup_steps: linear warmup steps
+        """
+        self.params_list = params_list
+        self.warmup_steps = warmup_steps
+        self.global_step = 1
+        self.base_lr = lr
+
+        # Convert Taichi fields to Torch parameters
+        self.torch_params = []
+        for p in params_list:
+            arr = p.to_numpy()
+            t = torch.nn.Parameter(torch.tensor(arr, dtype=torch.float32))
+            self.torch_params.append(t)
+
+        # SGD optimizer
+        self.optimizer = torch.optim.SGD(
+            self.torch_params,
+            lr=lr,
+            momentum=momentum,
+            dampening=dampening,
+            weight_decay=weight_decay,
+            nesterov=nesterov,
+        )
+
+        # Learning rate scheduler (linear warmup)
+        self.scheduler = None
+        if warmup_steps > 0:
+            self.scheduler = torch.optim.lr_scheduler.LambdaLR(
+                self.optimizer,
+                lr_lambda=lambda step: min(1.0, (step + 1) / warmup_steps),
+            )
+
+    def step(self):
+        """Perform one optimization step."""
+        self._normal_step()
+        self.global_step += 1
+
+    def _normal_step(self):
+        self.sync_param_from_taichi()
+        self.sync_grad_from_taichi()
+
+        self.optimizer.step()
+        self.optimizer.zero_grad()
+
+        self.sync_param_to_taichi()
+
+        if self.scheduler is not None:
+            self.scheduler.step()
+
+    def sync_param_from_taichi(self):
+        for torch_param, taichi_param in zip(self.torch_params, self.params_list):
+            torch_param.data = torch.tensor(taichi_param.to_numpy(), dtype=torch.float32)
+
+    def sync_grad_from_taichi(self):
+        for torch_param, taichi_param in zip(self.torch_params, self.params_list):
+            grad = torch.tensor(taichi_param.grad.to_numpy(), dtype=torch.float32)
+            if torch_param.grad is None:
+                torch_param.grad = grad
+            else:
+                torch_param.grad += grad
+
+    def sync_param_to_taichi(self):
+        for taichi_param, torch_param in zip(self.params_list, self.torch_params):
+            taichi_param.from_numpy(torch_param.detach().cpu().numpy())

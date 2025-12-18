@@ -65,21 +65,10 @@ class PfmWind:
         # fmt: off
         np_data = np.array(
             [
-                [0.6, 0.62],  # control 1
-                [0.6, 0.38],  # control 2
-                [0.6, 0.74],  # control 3
-                [0.6, 0.26],   # control 4
-            ],
-            dtype=np.float32,
-        )
-        self.vortex_locations_goal = ti.Vector.field(2, float, shape=(4,))
-        self.vortex_locations_goal.from_numpy(np_data)
-        np_data = np.array(
-            [
-                0.6, 0.62, -0.5, -3.912,  # control 1
-                0.6, 0.38, 0.5, -3.912,  # control 2
-                0.6, 0.74, -0.5, -3.912,  # control 3
-                0.6, 0.26, 0.5, -3.912,   # control 4
+                0.25, 0.25, -0.5, -3.22,  # control 1
+                0.25, 0.75, 0.5, -3.22,  # control 2
+                0.75, 0.25, 0.5, -3.22,  # control 3
+                0.75, 0.75, -0.5, -3.22,   # control 4
             ],
             dtype=np.float32,
         )
@@ -97,13 +86,13 @@ class PfmWind:
     def init_initial_velocity(self, ctr_X0):
         # * initial wind
         # 2D leapfrog velocity initialization
-        init_func.leapfrog_vel_func_modified(
-            self.grid_init_u,
-            ctr_X0,
-            control=self.vorticity_control,
-            constant_control=self.vorticity_control0,
-            control_num=self.vorticity_control.shape[0] // 4,
-        )
+        # init_func.leapfrog_vel_func_modified(
+        #     self.grid_init_u,
+        #     ctr_X0,
+        #     control=self.vorticity_control,
+        #     constant_control=self.vorticity_control0,
+        #     control_num=self.vorticity_control.shape[0] // 4,
+        # )
 
         # 3D Leapfrog vortex rings
         # radius = 0.21
@@ -156,13 +145,13 @@ class PfmWind:
 
     def init_initial_velocity_grad(self, ctr_X0):
         # leapfrog velocity initialization with gradient
-        init_func.leapfrog_vel_func_modified.grad(
-            self.grid_init_u,
-            ctr_X0,
-            control=self.vorticity_control,
-            constant_control=self.vorticity_control0,
-            control_num=self.vorticity_control.shape[0] // 4,
-        )
+        # init_func.leapfrog_vel_func_modified.grad(
+        #     self.grid_init_u,
+        #     ctr_X0,
+        #     control=self.vorticity_control,
+        #     constant_control=self.vorticity_control0,
+        #     control_num=self.vorticity_control.shape[0] // 4,
+        # )
 
         # constant velocity initialization with gradient
         # init_func.constant_vel_func.grad(self.grid_init_u, self.constant_velocity_control)
@@ -203,27 +192,29 @@ class PfmWind:
     def get_shape(self):
         # return [self.constant_velocity_control.shape]
         # return [self.grid_init_u.shape]
-        # return [self.mac_init_u.data[i].shape for i in range(self.dim)]
+        return [self.mac_init_u.data[i].shape for i in range(self.dim)]
+        # return [self.coarse_grid_control.shape]
         # return [self.grid_init_u.shape, *[self.grid_delta_u[i].shape for i in range(self.delta_u_num)]]
         # return [self.coarse_grid_control.shape, *[self.coarse_grid_delta_control[i].shape for i in range(self.delta_u_num)]]
-        return [self.vorticity_control.shape]
+        # return [self.vorticity_control.shape]
 
     def get_parameter(self):
         # return [self.constant_velocity_control]
         # return [self.grid_init_u]
-        # return [self.mac_init_u.data[i] for i in range(self.dim)]
+        return [self.mac_init_u.data[i] for i in range(self.dim)]
+        # return [self.coarse_grid_control]
         # return [self.grid_init_u, *[self.grid_delta_u[i] for i in range(self.delta_u_num)]]
         # return [self.coarse_grid_control, *[self.coarse_grid_delta_control[i] for i in range(self.delta_u_num)]]
-        return [self.vorticity_control]
+        # return [self.vorticity_control]
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
         ckpt = np.load(ckpt_path)
-        self.vorticity_control.from_numpy(ckpt["vorticity_control"])
+        # self.vorticity_control.from_numpy(ckpt["vorticity_control"])
 
         # self.grid_init_u.from_numpy(ckpt["grid_init_u"])
-        # for i in range(self.dim):
-        #     self.mac_init_u.data[i].from_numpy(ckpt[f"mac_init_u_{i}"])
+        for i in range(self.dim):
+            self.mac_init_u.data[i].from_numpy(ckpt[f"mac_init_u_{i}"])
         # for i in range(self.delta_u_num):
         #     self.grid_delta_u[i].from_numpy(ckpt[f"grid_delta_u_{i}"])
 
@@ -262,9 +253,9 @@ class PfmWind:
 
     def save_ckpts(self, ckpt_path):
         ckpt = {
-            "vorticity_control": self.vorticity_control.to_numpy(),
+            # "vorticity_control": self.vorticity_control.to_numpy(),
             # "grid_init_u": self.grid_init_u.to_numpy(),
-            # **{f"mac_init_u_{i}": self.mac_init_u.data[i].to_numpy() for i in range(self.dim)},
+            **{f"mac_init_u_{i}": self.mac_init_u.data[i].to_numpy() for i in range(self.dim)},
             # "coarse_grid_control": self.coarse_grid_control.to_numpy(),
             # "constant_velocity_control": self.constant_velocity_control.to_numpy(),
         }

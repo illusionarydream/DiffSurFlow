@@ -3,7 +3,7 @@ import numpy as np
 
 from pfm_dynamics import PfmDynamics
 from loss_func import LossFunc
-from optimizer import TorchAdamOptimizer, AdamOptimizer
+from optimizer import TorchAdamOptimizer, TorchSGDOptimizer, AdamOptimizer
 import init_func
 
 from taichi_utils import *
@@ -66,10 +66,20 @@ class Simulator:
             # params_list=self.pfm_dyn.level_set.get_parameter(),  # TODO: Need to be set each time
             params_list=self.pfm_dyn.pfm_wind.get_parameter(),
             lr=self.learning_rate,
-            betas=(0.5, 0.999),
+            betas=(0.9, 0.999),
             warmup_steps=self.N_iters * 0.1,
             smoothing_K=0,
             sigma=0.001,
+        )
+        self.optimizer = TorchSGDOptimizer(
+            # params_list=self.pfm_dyn.level_set.get_parameter(),  # TODO: Need to be set each time
+            params_list=self.pfm_dyn.pfm_wind.get_parameter(),
+            lr=self.learning_rate,
+            momentum=0.9,
+            dampening=0.0,
+            weight_decay=0.0,
+            nesterov=False,
+            warmup_steps=int(self.N_iters * 0.1),
         )
         self.monitor = None
         if self.use_wandb:
@@ -93,6 +103,7 @@ class Simulator:
         # ? debug
         if self.file_path is not None:
             self.pfm_dyn.pfm_wind.load_ckpts(self.file_path)
+            # self.pfm_dyn.pfm_wind.load_ckpts_low_res(self.file_path)
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
@@ -105,7 +116,7 @@ class Simulator:
         # * Initialize the levelset
         self.pfm_dyn.level_set.init_levelset()
 
-        #  ? ensure the goal velocity field is divergence-free
+        # ? ensure the goal velocity field is divergence-free
         split_central_vector2D_with_time(
             self.pfm_dyn.pfm_wind.grid_goal_u,
             *self.pfm_dyn.pfm_wind.mac_goal_u.data,
@@ -117,27 +128,21 @@ class Simulator:
             t=0,
         )
 
-        # ? init vortex locations
-        self.pfm_dyn.init_location_from_vortex_control(
-            vortex_location=self.pfm_dyn.pfm_grid.vortex_locations,
-            vortex_control=self.pfm_dyn.pfm_wind.vorticity_control,
-            control_num=self.pfm_dyn.pfm_wind.vorticity_control.shape[0] // 4,
-            tC=0,
-        )
-        copy1D_with_src_time(self.pfm_dyn.pfm_grid.vortex_locations, self.pfm_dyn.pfm_grid.vortex_locations_viz, 0)
-
         # * Initialize the velocity
         # init grid_init_u
         self.pfm_dyn.pfm_wind.init_initial_velocity(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
         # grid_init_u -> mac_u 0(0)
-        split_central_vector2D_with_time(
-            # split_central_vector3D_with_time
-            self.pfm_dyn.pfm_wind.grid_init_u,
-            *self.pfm_dyn.pfm_grid.mac_u.data,
-            t=0,
-        )
+        # split_central_vector2D_with_time(
+        #     # split_central_vector3D_with_time
+        #     self.pfm_dyn.pfm_wind.grid_init_u,
+        #     *self.pfm_dyn.pfm_grid.mac_u.data,
+        #     t=0,
+        # )
+        # ? debug: directly copy mac_init_u to mac_u
+        for d in range(self.dim):
+            copy2D_with_time(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
         # Poisson solver to get mac_uprime 0(0)
         for d in range(self.dim):
             copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
@@ -167,12 +172,15 @@ class Simulator:
         self.pfm_dyn.pfm_wind.init_initial_velocity(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
-        split_central_vector2D_with_time(
-            # split_central_vector3D_with_time(
-            self.pfm_dyn.pfm_wind.grid_init_u,
-            *self.pfm_dyn.pfm_grid.mac_u.data,
-            t=0,
-        )
+        # split_central_vector2D_with_time(
+        #     # split_central_vector3D_with_time(
+        #     self.pfm_dyn.pfm_wind.grid_init_u,
+        #     *self.pfm_dyn.pfm_grid.mac_u.data,
+        #     t=0,
+        # )
+        # ? debug: directly copy mac_init_u to mac_u
+        for d in range(self.dim):
+            copy2D_with_time(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
         for d in range(self.dim):
             copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
             # copy3D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
@@ -199,23 +207,20 @@ class Simulator:
 
         # ? case1: wind optimization
         # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
-        split_central_vector2D_with_time.grad(
-            # split_central_vector3D_with_time.grad(
-            self.pfm_dyn.pfm_wind.grid_init_u,
-            *self.pfm_dyn.pfm_grid.mac_u.data,
-            t=0,
-        )
+        # split_central_vector2D_with_time.grad(
+        #     # split_central_vector3D_with_time.grad(
+        #     self.pfm_dyn.pfm_wind.grid_init_u,
+        #     *self.pfm_dyn.pfm_grid.mac_u.data,
+        #     t=0,
+        # )
+
+        # ? debug: directly copy mac_init_u to mac_u
+        for d in range(self.dim):
+            copy2D_with_time.grad(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
+
         # grid_init_u.grad 0(0) -> controller.grad
         self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
-        )
-
-        # ? init vortex locations
-        self.pfm_dyn.init_location_from_vortex_control.grad(
-            vortex_location=self.pfm_dyn.pfm_grid.vortex_locations,
-            vortex_control=self.pfm_dyn.pfm_wind.vorticity_control,
-            control_num=self.pfm_dyn.pfm_wind.vorticity_control.shape[0] // 4,
-            tC=0,
         )
 
         # ? case2: karman vortex street optimization
@@ -271,23 +276,6 @@ class Simulator:
                     "p": self.pfm_dyn.pfm_grid.grid_p.to_numpy()[inner_idx],
                 },
                 self.griddir + "/cell_" + str(frame_idx),
-            )
-
-            # ? debug: save the vortex locations
-            # write_particle_vtk(
-            #     self.pfm_dyn.pfm_grid.vortex_locations_viz,
-            #     {
-            #         "solid": self.pfm_dyn.pfm_grid.vortex_locations_viz,
-            #     },
-            #     self.griddir + "/particles_" + str(frame_idx),
-            # )
-
-            write_particle_vtk(
-                self.pfm_dyn.pfm_wind.vortex_locations_goal,
-                {
-                    "solid": self.pfm_dyn.pfm_wind.vortex_locations_goal,
-                },
-                self.griddir + "/particles0_" + str(frame_idx),
             )
 
             # ? debug: save the initial velocity field
@@ -446,16 +434,6 @@ class Simulator:
 
             self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every)
 
-            # ? debug: track the vortices
-            self.pfm_dyn.track_vortex_through_flow_map2D(
-                self.pfm_dyn.pfm_grid.vortex_locations,
-                *self.pfm_dyn.pfm_grid.mac_phi.data,
-                *self.pfm_dyn.pfm_grid.mac_psi.data,
-                tC=episode_idx,
-                N=self.reinit_every,
-            )
-            copy1D_with_src_time(self.pfm_dyn.pfm_grid.vortex_locations, self.pfm_dyn.pfm_grid.vortex_locations_viz, episode_idx + 1)
-
             # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
             self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
@@ -508,15 +486,6 @@ class Simulator:
 
             # mac_uprime_ckpt.grad episode_idx+1 -> mac_uprime n(n+1)
             self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
-
-            # ? debug: track the vortices
-            self.pfm_dyn.track_vortex_through_flow_map2D.grad(
-                self.pfm_dyn.pfm_grid.vortex_locations,
-                *self.pfm_dyn.pfm_grid.mac_phi.data,
-                *self.pfm_dyn.pfm_grid.mac_psi.data,
-                tC=episode_idx,
-                N=self.reinit_every,
-            )
 
             self.pfm_dyn.BFECC_grad(dt=dt, N=self.reinit_every)
 
@@ -603,11 +572,11 @@ class Simulator:
                 flag = True
 
         if flag:
-            self.loss_func.compute_vort_ctr_MSE2D(
-                self.pfm_dyn.pfm_grid.vortex_locations,
-                self.pfm_dyn.pfm_wind.vortex_locations_goal,
-                time_step=episode_idx + 1,
-            )
+            # self.loss_func.compute_vort_ctr_MSE2D(
+            #     self.pfm_dyn.pfm_grid.vortex_locations,
+            #     self.pfm_dyn.pfm_wind.vortex_locations_goal,
+            #     time_step=episode_idx + 1,
+            # )
             # self.loss_func.compute_U_MSE3D(
             #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
@@ -632,11 +601,11 @@ class Simulator:
 
     def compute_intermediate_loss_grad(self, episode_idx: int, verbose: bool):
         if episode_idx in self.intermediate_loss_list:
-            self.loss_func.compute_vort_ctr_MSE2D.grad(
-                self.pfm_dyn.pfm_grid.vortex_locations,
-                self.pfm_dyn.pfm_wind.vortex_locations_goal,
-                time_step=episode_idx + 1,
-            )
+            # self.loss_func.compute_vort_ctr_MSE2D.grad(
+            #     self.pfm_dyn.pfm_grid.vortex_locations,
+            #     self.pfm_dyn.pfm_wind.vortex_locations_goal,
+            #     time_step=episode_idx + 1,
+            # )
             # self.loss_func.compute_U_MSE3D.grad(
             #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
@@ -671,17 +640,17 @@ class Simulator:
         #     *self.pfm_dyn.level_set.mac_alpha[0].data
         #     time_step=episode_idx,
         # )
-        self.loss_func.compute_vort_ctr_MSE2D(
-            self.pfm_dyn.pfm_grid.vortex_locations,
-            self.pfm_dyn.pfm_wind.vortex_locations_goal,
-            time_step=episode_idx,
-        )
-        # self.loss_func.compute_UV_MSE2D(
-        #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
-        #     *self.pfm_dyn.pfm_wind.mac_goal_u.data,
-        #     u_step=episode_idx,
-        #     v_step=0,
+        # self.loss_func.compute_vort_ctr_MSE2D(
+        #     self.pfm_dyn.pfm_grid.vortex_locations,
+        #     self.pfm_dyn.pfm_wind.vortex_locations_goal,
+        #     time_step=episode_idx,
         # )
+        self.loss_func.compute_UV_MSE2D(
+            *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+            *self.pfm_dyn.pfm_wind.mac_goal_u.data,
+            u_step=episode_idx,
+            v_step=0,
+        )
         # self.loss_func.compute_U_MSE3D(
         #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
         #     *self.pfm_dyn.level_set.mac_alpha[0].data,

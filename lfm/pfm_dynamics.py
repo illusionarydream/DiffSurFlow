@@ -2831,13 +2831,14 @@ class PfmDynamics:
         #     u_y1[tU, i, j] = clamp(u_y1[tU, i, j], -1, 1)
 
         # ! TRICK: AIR boundary set to zero
-        for i in range(self.res[1] + 1):
-            u_y1[tU, self.res[0] - 2, i] = u_y1[tU, self.res[0] - 3, i]
-            u_y1[tU, self.res[0] - 1, i] = u_y1[tU, self.res[0] - 2, i]
+        # for i in range(self.res[1] + 1):
+        #     u_y1[tU, self.res[0] - 2, i] = u_y1[tU, self.res[0] - 3, i]
+        #     u_y1[tU, self.res[0] - 1, i] = u_y1[tU, self.res[0] - 2, i]
 
-        for i in range(self.res[1]):
-            u_x1[tU, self.res[0] - 1, i] = 0.0
-            u_x1[tU, self.res[0], i] = 0.0
+        # for i in range(self.res[1]):
+        #     u_x1[tU, self.res[0] - 1, i] = 0.0
+        #     u_x1[tU, self.res[0], i] = 0.0
+        pass
 
     @ti.kernel
     def BFECC3D(
@@ -5318,7 +5319,6 @@ class PfmDynamics:
                     y4 += weight_x * offset_x[1] * 0.5 + weight_y * offset_y[1] * 0.5
 
             vortex_location[tC + 1, i] = ti.Vector([x4, y4])
-
 
     #######################################################
     ################## FORWARD VERSION ####################
