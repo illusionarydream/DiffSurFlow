@@ -10,13 +10,13 @@ def define_config(exp_name="diffpfm"):
         # Simulation Hyperparameters
         "dim": 2,
         "res": [256, 256],
-        "total_steps": 1011,
+        "total_steps": 2011,
         "reinit_every": 10,
         "use_extrapolation": False,
         "forward_verbose": False,
         #
         # Time Step and CFL Settings
-        "fixed_dt": 0.01,
+        "fixed_dt": 0.010,
         "use_CFL": False,  # LFM seems to have problems with CFL
         "CFL": 0.5,  # LFM should use 2dt
         #
@@ -35,8 +35,8 @@ def define_config(exp_name="diffpfm"):
         #
         # Backpropagation and Optimization Settings
         "use_gradient_descent": True,
-        "N_iters": 100,
-        "learning_rate": 1e-2,
+        "N_iters": 200,
+        "learning_rate": 1e-3,
         "use_gathering": False,
         "use_update_alpha": False,
         "use_intermediate_loss": False,

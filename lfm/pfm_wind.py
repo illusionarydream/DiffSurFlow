@@ -63,12 +63,23 @@ class PfmWind:
 
         # * Goal velocity field
         # fmt: off
+        # ? debug: four imverse vortices
         np_data = np.array(
             [
                 0.25, 0.25, -0.5, -3.22,  # control 1
                 0.25, 0.75, 0.5, -3.22,  # control 2
-                0.75, 0.25, 0.5, -3.22,  # control 3
-                0.75, 0.75, -0.5, -3.22,   # control 4
+                0.75, 0.25, -0.5, -3.22,  # control 3
+                0.75, 0.75, 0.5, -3.22,   # control 4
+            ],
+            dtype=np.float32,
+        )
+        # ? debug: four leapfrog vortices
+        np_data = np.array(
+            [
+                0.5, 0.62, -0.5, -3.912,  # control 1
+                0.5, 0.38, 0.5, -3.912,  # control 2
+                0.5, 0.74, -0.5, -3.912,  # control 3
+                0.5, 0.26, 0.5, -3.912,   # control 4
             ],
             dtype=np.float32,
         )

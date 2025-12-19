@@ -1,6 +1,7 @@
 import numpy as np
 import taichi as ti
 import torch
+import math
 
 
 @ti.data_oriented
@@ -182,7 +183,7 @@ class TorchAdamOptimizer:
 
 @ti.data_oriented
 class TorchSGDOptimizer:
-    def __init__(self, params_list, lr=0.01, momentum=0.0, dampening=0.0, weight_decay=0.0, nesterov=False, warmup_steps=0):
+    def __init__(self, params_list, total_steps, lr=0.01, momentum=0.0, dampening=0.0, weight_decay=0.0, nesterov=False, warmup_steps=0):
         """
         params_list: [ti.field(...), ti.field(...), ...]
         lr: base learning rate
@@ -193,6 +194,7 @@ class TorchSGDOptimizer:
         warmup_steps: linear warmup steps
         """
         self.params_list = params_list
+        self.total_steps = total_steps
         self.warmup_steps = warmup_steps
         self.global_step = 1
         self.base_lr = lr
@@ -215,12 +217,21 @@ class TorchSGDOptimizer:
         )
 
         # Learning rate scheduler (linear warmup)
-        self.scheduler = None
-        if warmup_steps > 0:
-            self.scheduler = torch.optim.lr_scheduler.LambdaLR(
-                self.optimizer,
-                lr_lambda=lambda step: min(1.0, (step + 1) / warmup_steps),
-            )
+        self.scheduler = torch.optim.lr_scheduler.LambdaLR(
+            self.optimizer,
+            lr_lambda=self.lr_schedule,
+        )
+
+    def lr_schedule(self, step):
+        # linear warmup
+        if step < self.warmup_steps:
+            return (step + 1) / self.warmup_steps
+
+        # cosine decay
+        progress = (step - self.warmup_steps) / (self.total_steps - self.warmup_steps)
+        progress = min(max(progress, 0.0), 1.0)
+
+        return 0.5 * (1.0 + math.cos(math.pi * progress))
 
     def step(self):
         """Perform one optimization step."""
@@ -245,11 +256,7 @@ class TorchSGDOptimizer:
 
     def sync_grad_from_taichi(self):
         for torch_param, taichi_param in zip(self.torch_params, self.params_list):
-            grad = torch.tensor(taichi_param.grad.to_numpy(), dtype=torch.float32)
-            if torch_param.grad is None:
-                torch_param.grad = grad
-            else:
-                torch_param.grad += grad
+            torch_param.grad = torch.tensor(taichi_param.grad.to_numpy(), dtype=torch.float32)
 
     def sync_param_to_taichi(self):
         for taichi_param, torch_param in zip(self.params_list, self.torch_params):

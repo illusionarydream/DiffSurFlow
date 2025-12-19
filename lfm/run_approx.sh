@@ -2,8 +2,8 @@ CUDA_VISIBLE_DEVICES=2 python main_pfm.py \
     --exp_name difflfm_test2D \
     --use_trick \
     --use_fast_recover \
-    --diy1 1
-    # --file_path logs/difflfm_test2D0/checkpoints/ckpt_29.npz
+    --diy1 1 
+    # --file_path None
 
 # CUDA_VISIBLE_DEVICES=2 python main_pfm.py \
 #     --exp_name difflfm_test2D_diff1 \
