@@ -258,6 +258,63 @@ def leapfrog_vel_func_modified(
         vf[i, j] = sum
 
 
+def generate_random_vortices_list(
+    num_vortices: int,
+    pos_range=(0.1, 0.9),
+    strength_abs_range=(0.2, 0.6),
+    radius_range=(-4.0, -2.0),
+    seed=None,
+):
+    if seed is not None:
+        np.random.seed(seed)
+
+    params = np.zeros((num_vortices, 4), dtype=np.float32)
+
+    # center positions
+    params[:, 0:2] = np.random.uniform(pos_range[0], pos_range[1], size=(num_vortices, 2))
+
+    # strength (random sign)
+    strength_abs = np.random.uniform(strength_abs_range[0], strength_abs_range[1], size=(num_vortices,))
+    strength_sign = np.random.choice([-1.0, 1.0], size=(num_vortices,))
+    params[:, 2] = strength_abs * strength_sign
+
+    # radius
+    params[:, 3] = np.random.uniform(radius_range[0], radius_range[1], size=(num_vortices,))
+
+    return params.reshape(-1)
+
+
+def generate_8x8_vortex_lattice():
+    neg_idx = {
+        (3, 1),
+        (4, 1),
+        (2, 2),
+        (5, 2),
+        (2, 3),
+        (2, 4),
+        (4, 4),
+        (5, 4),
+        (2, 5),
+        (5, 5),
+        (3, 6),
+        (4, 6),
+    }
+
+    data = []
+
+    for i in range(8):
+        for j in range(8):
+            x = (i + 1) / 9.0
+            y = (j + 1) / 9.0
+
+            strength = -0.5 if (i, j) in neg_idx else 0.5
+            radius = -3.912
+
+            data.extend([x, y, strength, radius])
+
+    return np.array(data, dtype=np.float32)
+
+
 @ti.kernel
 def single_vortex_vel_func(vf: ti.template(), pf: ti.template()):
     for i, j in vf:

@@ -62,26 +62,26 @@ class Simulator:
         self.intermediate_loss_idx = 0
         self.intermediate_loss_list = []
 
-        # self.optimizer = TorchAdamOptimizer(
-        #     # params_list=self.pfm_dyn.level_set.get_parameter(),  # TODO: Need to be set each time
-        #     params_list=self.pfm_dyn.pfm_wind.get_parameter(),
-        #     lr=self.learning_rate,
-        #     betas=(0.9, 0.999),
-        #     warmup_steps=self.N_iters * 0.1,
-        #     smoothing_K=0,
-        #     sigma=0.001,
-        # )
-        self.optimizer = TorchSGDOptimizer(
+        self.optimizer = TorchAdamOptimizer(
             # params_list=self.pfm_dyn.level_set.get_parameter(),  # TODO: Need to be set each time
             params_list=self.pfm_dyn.pfm_wind.get_parameter(),
-            total_steps=self.N_iters,
             lr=self.learning_rate,
-            momentum=0.9,
-            dampening=0.0,
-            weight_decay=0.0,
-            nesterov=False,
-            warmup_steps=int(self.N_iters * 0.1),
+            betas=(0.9, 0.999),
+            warmup_steps=self.N_iters * 0.1,
+            smoothing_K=0,
+            sigma=0.001,
         )
+        # self.optimizer = TorchSGDOptimizer(
+        #     # params_list=self.pfm_dyn.level_set.get_parameter(),  # TODO: Need to be set each time
+        #     params_list=self.pfm_dyn.pfm_wind.get_parameter(),
+        #     total_steps=self.N_iters,
+        #     lr=self.learning_rate,
+        #     momentum=0.9,
+        #     dampening=0.0,
+        #     weight_decay=0.0,
+        #     nesterov=False,
+        #     warmup_steps=int(self.N_iters * 0.1),
+        # )
         self.monitor = None
         if self.use_wandb:
             self.monitor = wandb.init(
@@ -277,6 +277,24 @@ class Simulator:
                     "p": self.pfm_dyn.pfm_grid.grid_p.to_numpy()[inner_idx],
                 },
                 self.griddir + "/cell_" + str(frame_idx),
+            )
+
+            # ? debug: save the goal grid velocity field
+            get_central_vector2D_with_time_and_alpha(
+                *self.pfm_dyn.pfm_wind.mac_goal_u.data,
+                self.pfm_dyn.pfm_grid.grid_u,
+                *self.pfm_dyn.level_set.mac_alpha[0].data,
+                t=0,
+            )
+            curl2D(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
+            write_grid_vtk(
+                self.pfm_dyn.pfm_grid.res,
+                self.pfm_dyn.pfm_grid.dx,
+                {
+                    "u": self.pfm_dyn.pfm_grid.grid_u,
+                    "vort": self.pfm_dyn.pfm_grid.grid_w,
+                },
+                self.griddir + "/grid_goal_u_" + str(frame_idx),
             )
 
             # ? debug: save the initial velocity field

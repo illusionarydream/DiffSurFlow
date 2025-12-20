@@ -64,27 +64,45 @@ class PfmWind:
         # * Goal velocity field
         # fmt: off
         # ? debug: four imverse vortices
-        np_data = np.array(
-            [
-                0.25, 0.25, -0.5, -3.22,  # control 1
-                0.25, 0.75, 0.5, -3.22,  # control 2
-                0.75, 0.25, -0.5, -3.22,  # control 3
-                0.75, 0.75, 0.5, -3.22,   # control 4
-            ],
-            dtype=np.float32,
-        )
+        # np_data = np.array(
+        #     [
+        #         0.25, 0.25, -0.5, -3.22,  # control 1
+        #         0.25, 0.75, 0.5, -3.22,  # control 2
+        #         0.75, 0.25, -0.5, -3.22,  # control 3
+        #         0.75, 0.75, 0.5, -3.22,   # control 4
+        #     ],
+        #     dtype=np.float32,
+        # )
         # ? debug: four leapfrog vortices
-        np_data = np.array(
-            [
-                0.5, 0.62, -0.5, -3.912,  # control 1
-                0.5, 0.38, 0.5, -3.912,  # control 2
-                0.5, 0.74, -0.5, -3.912,  # control 3
-                0.5, 0.26, 0.5, -3.912,   # control 4
-            ],
-            dtype=np.float32,
-        )
-        vorticity_control_goal = ti.field(float, shape=(16,))
+        # np_data = np.array(
+        #     [
+        #         0.6, 0.62, -0.5, -3.912,  # control 1
+        #         0.6, 0.38, 0.5, -3.912,  # control 2
+        #         0.6, 0.74, -0.5, -3.912,  # control 3
+        #         0.6, 0.26, 0.5, -3.912,   # control 4
+        #     ],
+        #     dtype=np.float32,
+        # )
+        # vorticity_control_goal = ti.field(float, shape=(16,))
+        # vorticity_control_goal.from_numpy(np_data)
+
+        # ? debug: multiple vortices
+        # vorticity_control_goal = ti.field(float, shape=(64,))
+        # vorticity_control_goal.from_numpy(
+        #     init_func.generate_random_vortices_list(
+        #         num_vortices=vorticity_control_goal.shape[0] // 4,
+        #         pos_range=(0.1, 0.9),
+        #         strength_abs_range=(0.2, 0.6),
+        #         radius_range=(-4.0, -2.0),
+        #         seed=2026,
+        #     )
+        # )
+
+        # ? debug: 8*8 letter G
+        np_data = init_func.generate_8x8_vortex_lattice()
+        vorticity_control_goal = ti.field(float, shape=(256,))
         vorticity_control_goal.from_numpy(np_data)
+
         # fmt: on
         init_func.leapfrog_vel_func(
             self.grid_goal_u,
