@@ -184,6 +184,12 @@ class LossFunc:
         for i, j in ti.ndrange(uy.shape[1], uy.shape[2]):
             self.U_sum[None] += (uy[u_step, i, j] - vy[v_step, i, j]) ** 2 * self.k_vel
 
+        # vorticity
+        for i, j in ti.ndrange(ux.shape[1] - 2, uy.shape[2] - 2):
+            vort_u = uy[u_step, i+1, j+1] - uy[u_step, i, j+1] - ux[u_step, i+1, j+1] + ux[u_step, i+1, j]
+            vort_v = vy[v_step, i+1, j+1] - vy[v_step, i, j+1] - vx[v_step, i+1, j+1] + vx[v_step, i+1, j]
+            self.D_sum[0] += (vort_u - vort_v) ** 2 * self.k_vort
+
     @ti.kernel
     def compute_vort_ctr_MSE2D(
         self,
@@ -442,7 +448,8 @@ class LossFunc:
         #     self.U_sum[None] += (ctr_A - ctr_B).norm_sqr()
 
         # ctr penalty
-        self.loss[None] += self.U_sum[None] + self.param_sum[None]
+        # self.loss[None] += self.U_sum[None] + self.param_sum[None]
+        self.loss[None] += self.U_sum[None] + self.D_sum[0] + self.param_sum[None]
 
     def compute_loss(
         self,

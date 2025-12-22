@@ -63,6 +63,7 @@ def main():
     config["diy3"] = args.diy3
 
     config["coarse_scale"] = int(args.diy1 + eps)
+    config["learning_rate"] = args.diy2
 
     build_directory(config)
     

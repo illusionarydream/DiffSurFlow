@@ -103,8 +103,8 @@ class Simulator:
         self.pfm_dyn.pfm_wind.init_control_params(ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0)
         # ? debug
         if self.file_path is not None:
-            self.pfm_dyn.pfm_wind.load_ckpts(self.file_path)
-            # self.pfm_dyn.pfm_wind.load_ckpts_low_res(self.file_path)
+            # self.pfm_dyn.pfm_wind.load_ckpts(self.file_path)
+            self.pfm_dyn.pfm_wind.load_ckpts_low_res(self.file_path)
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
@@ -118,11 +118,6 @@ class Simulator:
         self.pfm_dyn.level_set.init_levelset()
 
         # ? ensure the goal velocity field is divergence-free
-        split_central_vector2D_with_time(
-            self.pfm_dyn.pfm_wind.grid_goal_u,
-            *self.pfm_dyn.pfm_wind.mac_goal_u.data,
-            t=0,
-        )
         self.pfm_dyn.solver.Poisson(
             mac_u=self.pfm_dyn.pfm_wind.mac_goal_u,
             pressure=self.pfm_dyn.pfm_grid.grid_p,
@@ -135,15 +130,15 @@ class Simulator:
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
         # grid_init_u -> mac_u 0(0)
-        # split_central_vector2D_with_time(
-        #     # split_central_vector3D_with_time
-        #     self.pfm_dyn.pfm_wind.grid_init_u,
-        #     *self.pfm_dyn.pfm_grid.mac_u.data,
-        #     t=0,
-        # )
+        split_central_vector2D_with_time(
+            # split_central_vector3D_with_time
+            self.pfm_dyn.pfm_wind.grid_init_u,
+            *self.pfm_dyn.pfm_grid.mac_u.data,
+            t=0,
+        )
         # ? debug: directly copy mac_init_u to mac_u
-        for d in range(self.dim):
-            copy2D_with_time(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
+        # for d in range(self.dim):
+        #     copy2D_with_time(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
         # Poisson solver to get mac_uprime 0(0)
         for d in range(self.dim):
             copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
@@ -173,15 +168,15 @@ class Simulator:
         self.pfm_dyn.pfm_wind.init_initial_velocity(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
-        # split_central_vector2D_with_time(
-        #     # split_central_vector3D_with_time(
-        #     self.pfm_dyn.pfm_wind.grid_init_u,
-        #     *self.pfm_dyn.pfm_grid.mac_u.data,
-        #     t=0,
-        # )
+        split_central_vector2D_with_time(
+            # split_central_vector3D_with_time(
+            self.pfm_dyn.pfm_wind.grid_init_u,
+            *self.pfm_dyn.pfm_grid.mac_u.data,
+            t=0,
+        )
         # ? debug: directly copy mac_init_u to mac_u
-        for d in range(self.dim):
-            copy2D_with_time(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
+        # for d in range(self.dim):
+        #     copy2D_with_time(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
         for d in range(self.dim):
             copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
             # copy3D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
@@ -208,16 +203,16 @@ class Simulator:
 
         # ? case1: wind optimization
         # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
-        # split_central_vector2D_with_time.grad(
-        #     # split_central_vector3D_with_time.grad(
-        #     self.pfm_dyn.pfm_wind.grid_init_u,
-        #     *self.pfm_dyn.pfm_grid.mac_u.data,
-        #     t=0,
-        # )
+        split_central_vector2D_with_time.grad(
+            # split_central_vector3D_with_time.grad(
+            self.pfm_dyn.pfm_wind.grid_init_u,
+            *self.pfm_dyn.pfm_grid.mac_u.data,
+            t=0,
+        )
 
         # ? debug: directly copy mac_init_u to mac_u
-        for d in range(self.dim):
-            copy2D_with_time.grad(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
+        # for d in range(self.dim):
+        #     copy2D_with_time.grad(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
 
         # grid_init_u.grad 0(0) -> controller.grad
         self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
@@ -278,6 +273,11 @@ class Simulator:
                 },
                 self.griddir + "/cell_" + str(frame_idx),
             )
+            # np.savez(
+            #     os.path.join(self.griddir, f"grid_{frame_idx}.npz"),
+            #     mac_ux = self.pfm_dyn.pfm_grid.mac_uprime.data[0].to_numpy()[inner_idx],
+            #     mac_uy = self.pfm_dyn.pfm_grid.mac_uprime.data[1].to_numpy()[inner_idx],
+            # )
 
             # ? debug: save the goal grid velocity field
             get_central_vector2D_with_time_and_alpha(
@@ -298,12 +298,13 @@ class Simulator:
             )
 
             # ? debug: save the initial velocity field
-            get_central_vector2D_with_time_and_alpha(
-                *self.pfm_dyn.pfm_wind.mac_init_u.data,
-                self.pfm_dyn.pfm_grid.grid_u,
-                *self.pfm_dyn.level_set.mac_alpha[0].data,
-                t=0,
-            )
+            # get_central_vector2D_with_time_and_alpha(
+            #     *self.pfm_dyn.pfm_wind.mac_init_u.data,
+            #     self.pfm_dyn.pfm_grid.grid_u,
+            #     *self.pfm_dyn.level_set.mac_alpha[0].data,
+            #     t=0,
+            # )
+            copy_to(self.pfm_dyn.pfm_wind.grid_init_u, self.pfm_dyn.pfm_grid.grid_u) # use grid_init_u directly
             curl2D(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
             write_grid_vtk(
                 self.pfm_dyn.pfm_grid.res,
