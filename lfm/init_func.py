@@ -286,26 +286,18 @@ def generate_random_vortices_list(
 
 def generate_8x8_vortex_lattice():
     neg_idx = {
-        (3, 1),
-        (4, 1),
+        (0, 0),
+        (1, 1),
         (2, 2),
-        (5, 2),
-        (2, 3),
-        (2, 4),
-        (4, 4),
-        (5, 4),
-        (2, 5),
-        (5, 5),
-        (3, 6),
-        (4, 6),
+        (3, 3),
     }
 
     data = []
 
-    for i in range(8):
-        for j in range(8):
-            x = (i + 1) / 9.0
-            y = (j + 1) / 9.0
+    for i in range(4):
+        for j in range(4):
+            x = (i + 1) / 5.0
+            y = (j + 1) / 5.0
 
             strength = -0.5 if (i, j) in neg_idx else 0.5
             radius = -3.912

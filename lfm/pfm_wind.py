@@ -110,7 +110,7 @@ class PfmWind:
 
         # ? debug: 8*8 letter G
         np_data = init_func.generate_8x8_vortex_lattice()
-        vorticity_control_goal = ti.field(float, shape=(256,))
+        vorticity_control_goal = ti.field(float, shape=(64,))
         vorticity_control_goal.from_numpy(np_data)
 
         # fmt: on
@@ -128,10 +128,6 @@ class PfmWind:
             # *self.mac_init_u.data,
             t=0,
         )
-        # ? debug: directly set mac_goal_u
-        # np_data = np.load("/mnt/data/quanyuhao/ho-particle-flow-maps/lfm/logs/difflfm_base/grid/grid_51.npz")
-        # self.mac_goal_u.data[0].from_numpy(np.expand_dims(np_data["mac_ux"], axis=0))
-        # self.mac_goal_u.data[1].from_numpy(np.expand_dims(np_data["mac_uy"], axis=0))
 
     # * Main functions:
     def init_initial_velocity(self, ctr_X0):

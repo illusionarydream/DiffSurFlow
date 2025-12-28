@@ -1,41 +1,24 @@
-CUDA_VISIBLE_DEVICES=0 python main_pfm.py \
-    --exp_name difflfm_test2D_diff64 \
-    --use_trick \
-    --use_fast_recover \
-    --diy1 64 \
-    --diy2 1e-2
-    # --file_path None
+export CUDA_VISIBLE_DEVICES=0
 
-CUDA_VISIBLE_DEVICES=0 python main_pfm.py \
-    --exp_name difflfm_test2D_diff16 \
-    --use_trick \
-    --use_fast_recover \
-    --diy1 16 \
-    --diy2 1e-2 \
-    --file_path logs/difflfm_test2D_diff64/checkpoints/ckpt_49.npz
+res_list=(16 4 1)
+lr_list=(5e-3 1e-3 2e-4)
 
-CUDA_VISIBLE_DEVICES=0 python main_pfm.py \
-    --exp_name difflfm_test2D_diff4 \
-    --use_trick \
-    --use_fast_recover \
-    --diy1 4 \
-    --diy2 2e-3 \
-    --file_path logs/difflfm_test2D_diff16/checkpoints/ckpt_49.npz
+prev_ckpt=logs/difflfm_test2D_diff64/checkpoints/ckpt_99.npz
 
-
-CUDA_VISIBLE_DEVICES=0 python main_pfm.py \
-    --exp_name difflfm_test2D_diff1 \
-    --use_trick \
-    --use_fast_recover \
-    --diy1 1 \
-    --diy2 2e-4 \
-    --file_path logs/difflfm_test2D_diff4/checkpoints/ckpt_49.npz
-
-# for random_seed in 12 13 5 19
-# do
-#     CUDA_VISIBLE_DEVICES=2 python main_pfm.py \
-#         --exp_name "difflfm_test2D_${random_seed}" \
-#         --use_trick \
-#         --use_fast_recover \
-#         --diy1 ${random_seed}
-# done
+for i in "${!res_list[@]}"; do
+    res=${res_list[$i]}
+    lr=${lr_list[$i]}
+    exp_name="difflfm_test2D_diff${res}"
+    
+    echo "Running experiment: $exp_name with res=$res and lr=$lr"
+    
+    python main_pfm.py \
+        --exp_name $exp_name \
+        --use_fast_recover \
+        --use_trick \
+        --diy1 $res \
+        --diy2 $lr \
+        $( [ "$prev_ckpt" != "None" ] && echo "--file_path $prev_ckpt" )
+    
+    prev_ckpt="logs/${exp_name}/checkpoints/ckpt_99.npz"
+done
