@@ -10,13 +10,13 @@ def define_config(exp_name="diffpfm"):
         # Simulation Hyperparameters
         "dim": 2,
         "res": [256, 256],
-        "total_steps": 2011,
+        "total_steps": 4011,
         "reinit_every": 10,
         "use_extrapolation": False,
         "forward_verbose": False,
         #
         # Time Step and CFL Settings
-        "fixed_dt": 0.005,
+        "fixed_dt": 0.02,
         "use_CFL": False,  # LFM seems to have problems with CFL
         "CFL": 0.5,  # LFM should use 2dt
         #

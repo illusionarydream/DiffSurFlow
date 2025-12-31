@@ -1,9 +1,9 @@
-export CUDA_VISIBLE_DEVICES=0
+export CUDA_VISIBLE_DEVICES=1
 
-res_list=(16 4 1)
-lr_list=(5e-3 1e-3 2e-4)
+res_list=(64 16 4 1)
+lr_list=(1e-2 1e-3 5e-4 1e-4)
 
-prev_ckpt=logs/difflfm_test2D_diff64/checkpoints/ckpt_99.npz
+prev_ckpt=None
 
 for i in "${!res_list[@]}"; do
     res=${res_list[$i]}

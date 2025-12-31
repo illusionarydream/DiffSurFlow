@@ -1,5 +1,6 @@
 import taichi as ti
 import level_set_utils
+import taichi_utils
 from PIL import Image
 from scipy.ndimage import zoom
 import numpy as np
@@ -121,7 +122,12 @@ def load_smoke_from_numpy3D(qf, npy_path):
     qf.from_numpy(data_resampled.astype(np.float32))
 
 
-def resample_field(field: np.ndarray, target_shape: tuple) -> np.ndarray:
+def resample_field(field: np.ndarray, target_shape: tuple, order: int = 3) -> np.ndarray:
+    """
+    field: origin field (H,W,C) or (H,W,D,C)
+    target_shape: desired spatial shape (H,W) or (H,W,D)
+    order: interpolation order for scipy.ndimage.zoom
+    """
     ndim = field.ndim
     assert ndim in (3, 4), "Field must be (H,W,C) or (H,W,D,C)"
 
@@ -133,7 +139,7 @@ def resample_field(field: np.ndarray, target_shape: tuple) -> np.ndarray:
     zoom_factors = [t / s for t, s in zip(target_shape, spatial_shape)]
     zoom_factors.append(1)  # channel dimension not scaled
 
-    field_new = zoom(field, zoom_factors, order=3)  # cubic
+    field_new = zoom(field, zoom_factors, order=order)
     return field_new
 
 
@@ -190,9 +196,87 @@ def init_grid_u_from_coarse3D(field: ti.template(), coarse_field: ti.template(),
         field[I] = res
 
 
+@ti.func
+def cubic_weight(x: float):
+    a = -0.5  # Catmull–Rom spline
+    x = ti.abs(x)
+    w = 0.0
+    if x < 1.0:
+        w = (a + 2.0) * x**3 - (a + 3.0) * x**2 + 1.0
+    elif x < 2.0:
+        w = a * x**3 - 5.0 * a * x**2 + 8.0 * a * x - 4.0 * a
+    return w
+
+
+@ti.kernel
+def init_grid_u_from_coarse2D_cubic(
+    field: ti.template(),
+    coarse_field: ti.template(),
+    dx: float,
+    coarse_dx: float,
+):
+    """
+    Bicubic interpolation from coarse grid to fine grid (2D)
+
+    field grid locations: (I + 0.5) * dx
+    coarse_field grid locations: I * coarse_dx
+    """
+    for I in ti.grouped(field):
+        # fine -> coarse continuous coordinate
+        I_float = (I + 0.5) * dx / coarse_dx
+
+        base = ti.floor(I_float).cast(int)
+        frac = I_float - base
+
+        res = ti.Vector([0.0, 0.0])
+
+        # 4x4 stencil
+        for i in ti.static(range(-1, 3)):
+            wx = cubic_weight(frac.x - i)
+            for j in ti.static(range(-1, 3)):
+                wy = cubic_weight(frac.y - j)
+                w = wx * wy
+                res += w * taichi_utils.sample2D(coarse_field, base[0] + i, base[1] + j)
+
+        field[I] = res
+
+
+@ti.kernel
+def init_grid_u_from_coarse3D_cubic(
+    field: ti.template(),
+    coarse_field: ti.template(),
+    dx: float,
+    coarse_dx: float,
+):
+    """
+    Tricubic interpolation from coarse grid to fine grid (3D)
+
+    field grid locations: (I + 0.5) * dx
+    coarse_field grid locations: I * coarse_dx
+    """
+    for I in ti.grouped(field):
+        # fine -> coarse continuous coordinate
+        I_float = (I + 0.5) * dx / coarse_dx
+
+        base = ti.floor(I_float).cast(int)
+        frac = I_float - base
+
+        res = ti.Vector([0.0, 0.0, 0.0])
+
+        # 4x4x4 tricubic stencil
+        for i in ti.static(range(-1, 3)):
+            wx = cubic_weight(frac.x - i)
+            for j in ti.static(range(-1, 3)):
+                wy = cubic_weight(frac.y - j)
+                for k in ti.static(range(-1, 3)):
+                    wz = cubic_weight(frac.z - k)
+                    w = wx * wy * wz
+                    res += w * taichi_utils.sample3D(coarse_field, base[0] + i, base[1] + j, base[2] + k)
+
+        field[I] = res
+
+
 # Velocity initialization functions
-
-
 @ti.kernel
 def constant_vel_func(vf: ti.template(), value: ti.template()):
     # for I in ti.grouped(vf):

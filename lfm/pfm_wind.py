@@ -74,15 +74,15 @@ class PfmWind:
         # vorticity_control_goal = ti.field(float, shape=(8,))
         # vorticity_control_goal.from_numpy(np_data)
         # ? debug: four imverse vortices
-        # np_data = np.array(
-        #     [
-        #         0.25, 0.25, -0.5, -3.22,  # control 1
-        #         0.25, 0.75, 0.5, -3.22,  # control 2
-        #         0.75, 0.25, -0.5, -3.22,  # control 3
-        #         0.75, 0.75, 0.5, -3.22,   # control 4
-        #     ],
-        #     dtype=np.float32,
-        # )
+        np_data = np.array(
+            [
+                0.25, 0.25, -0.5, -3.22,  # control 1
+                0.25, 0.75, 0.5, -3.22,  # control 2
+                0.75, 0.25, -0.5, -3.22,  # control 3
+                0.75, 0.75, 0.5, -3.22,   # control 4
+            ],
+            dtype=np.float32,
+        )
         # ? debug: four leapfrog vortices
         # np_data = np.array(
         #     [
@@ -93,8 +93,8 @@ class PfmWind:
         #     ],
         #     dtype=np.float32,
         # )
-        # vorticity_control_goal = ti.field(float, shape=(16,))
-        # vorticity_control_goal.from_numpy(np_data)
+        vorticity_control_goal = ti.field(float, shape=(16,))
+        vorticity_control_goal.from_numpy(np_data)
 
         # ? debug: multiple vortices
         # vorticity_control_goal = ti.field(float, shape=(64,))
@@ -109,9 +109,9 @@ class PfmWind:
         # )
 
         # ? debug: 8*8 letter G
-        np_data = init_func.generate_8x8_vortex_lattice()
-        vorticity_control_goal = ti.field(float, shape=(64,))
-        vorticity_control_goal.from_numpy(np_data)
+        # np_data = init_func.generate_8x8_vortex_lattice()
+        # vorticity_control_goal = ti.field(float, shape=(64,))
+        # vorticity_control_goal.from_numpy(np_data)
 
         # fmt: on
         init_func.leapfrog_vel_func(
@@ -174,7 +174,7 @@ class PfmWind:
         # init_func.constant_vel_func(self.grid_init_u, self.constant_velocity_control)
 
         # * coarse grid control initialization
-        init_func.init_grid_u_from_coarse2D(
+        init_func.init_grid_u_from_coarse2D_cubic(
             self.grid_init_u,
             self.coarse_grid_control,
             1 / self.res[-1],  # NOTE: dx = 1 / res[-1] as default
@@ -211,7 +211,7 @@ class PfmWind:
         #         1 / self.res[-1],
         #         self.coarse_scale / self.res[-1],
         #     )
-        init_func.init_grid_u_from_coarse2D.grad(
+        init_func.init_grid_u_from_coarse2D_cubic.grad(
             self.grid_init_u,
             self.coarse_grid_control,
             1 / self.res[-1],
@@ -288,7 +288,7 @@ class PfmWind:
         #     self.grid_delta_u[i].from_numpy(field_high_res)
 
         field_low_res = ckpt["coarse_grid_control"]
-        field_high_res = init_func.resample_field(field_low_res, self.coarse_grid_control.shape)
+        field_high_res = init_func.resample_field(field_low_res, self.coarse_grid_control.shape, order=3)
         self.coarse_grid_control.from_numpy(field_high_res)
 
         # for i in range(self.delta_u_num):
