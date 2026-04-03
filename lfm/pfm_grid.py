@@ -58,9 +58,6 @@ class PfmGrid:
         # pressure storage: use for pressure projection gradient computation
         self.grid_p = ti.field(float, shape=(steps_shape[0], *res), needs_grad=needs_grad)
 
-        # velocity extrapolation
-        self.is_valid = MacField(dim, res, None, ti.i32, ti.i32)
-
         # coarsest z for mgpcg
         l = int(math.log2(min(self.res))) - 3  # TODO: base level is 3, the shape should be the same as mgpcg coarsest_z
         self.coarsest_z = ti.field(float, shape=(steps_shape[0], 30, *[r // 2**l for r in res]))

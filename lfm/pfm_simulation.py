@@ -44,7 +44,6 @@ class Simulator:
                 "N": self.reinit_every,
                 "steps_shape": self.steps_shape,
                 "use_gradient_descent": self.use_gradient_descent,
-                "use_extrapolation": self.use_extrapolation,
                 "use_gathering": self.use_gathering,
                 "use_update_alpha": self.use_update_alpha,
                 # ? debug
@@ -70,6 +69,15 @@ class Simulator:
 
         # visualization
         self.frame_energy = np.zeros(max(self.total_steps + 1, self.N_iters + 1))
+
+
+        # Define function dimension
+        if self.dim == 2:
+            self.split_central_vector = split_central_vector2D_with_time
+            self.copy_with_time = copy2D_with_time
+        elif self.dim == 3:
+            self.split_central_vector = split_central_vector3D_with_time
+            self.copy_with_time = copy3D_with_time
 
     ############################
     ### Initialization Phase ###
@@ -108,22 +116,19 @@ class Simulator:
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
         # grid_init_u -> mac_u 0(0)
-        split_central_vector = split_central_vector2D_with_time if self.dim == 2 else split_central_vector3D_with_time
-        split_central_vector(
+        self.split_central_vector(
             self.pfm_dyn.pfm_wind.grid_init_u,
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
         # Poisson solver to get mac_uprime 0(0)
-        copy_with_time = copy2D_with_time if self.dim == 2 else copy3D_with_time
         for d in range(self.dim):
-            copy_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
+            self.copy_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
         self.pfm_dyn.solver.Poisson(
             mac_u=self.pfm_dyn.pfm_grid.mac_uprime,
             pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
         )
-        self.pfm_dyn.extrap_velocity(self.pfm_dyn.pfm_grid.mac_uprime, 0)
 
         # Save to the checkpoint: mac_uprime 0(0) -> mac_uprime_ckpt 0(0)
         self.pfm_dyn.save_checkpoint(tU=0, tC=0)
@@ -143,28 +148,24 @@ class Simulator:
         self.pfm_dyn.pfm_wind.init_initial_velocity(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
-        split_central_vector = split_central_vector2D_with_time if self.dim == 2 else split_central_vector3D_with_time
-        split_central_vector(
+        self.split_central_vector(
             self.pfm_dyn.pfm_wind.grid_init_u,
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
-        copy_with_time = copy2D_with_time if self.dim == 2 else copy3D_with_time
         for d in range(self.dim):
-            copy_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
+            self.copy_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
         self.pfm_dyn.solver.Poisson(
             mac_u=self.pfm_dyn.pfm_grid.mac_uprime,
             pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
         )
-        self.pfm_dyn.extrap_velocity(self.pfm_dyn.pfm_grid.mac_uprime, 0)
 
         # * Backpropagation of the initial state
         # mac_uprime_ckpt.grad 0(0) -> mac_uprime 0(0)
         self.pfm_dyn.save_checkpoint_grad(tU=0, tC=0)
 
         # mac_uprime.grad 0(0) -> mac_u 0(0)
-        self.pfm_dyn.extrap_velocity_adjoint(self.pfm_dyn.pfm_grid.mac_uprime, 0)  # NOTE: ignore
         self.pfm_dyn.solver.Poisson_adjoint(
             mac_uprime=self.pfm_dyn.pfm_grid.mac_uprime,
             mac_u=self.pfm_dyn.pfm_grid.mac_u,
@@ -175,8 +176,7 @@ class Simulator:
 
         # ? case1: wind optimization
         # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
-        split_central_vector = split_central_vector2D_with_time if self.dim == 2 else split_central_vector3D_with_time
-        split_central_vector.grad(
+        self.split_central_vector.grad(
             self.pfm_dyn.pfm_wind.grid_init_u,
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,

@@ -12,7 +12,6 @@ def define_config(exp_name="diffpfm"):
         "res": [256, 256],
         "total_steps": 200,
         "reinit_every": 10,
-        "use_extrapolation": False,
         "forward_verbose": False,
         #
         # Time Step and CFL Settings
