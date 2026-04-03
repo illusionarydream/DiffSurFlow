@@ -12,9 +12,6 @@ from intp import GridInterpolator
 from level_set import NeuralLevelSet2D, NeuralLevelSet3D
 from pfm_wind import PfmWind
 
-import init_func
-
-
 @ti.data_oriented
 class PfmDynamics:
     def __init__(self, config):
@@ -66,8 +63,6 @@ class PfmDynamics:
             self.calc_max_speed = self.calc_max_speed2D
             self.RK4_grid = self.RK4_grid2D
             self.RK4_grid_adjoint = self.RK4_grid2D_adjoint
-            self.RK4_advect = self.RK4_advect2D
-            self.RK4_advect_adjoint = self.RK4_advect2D_adjoint
             self.RK2_advect = self.RK2_advect2D
             self.RK2_advect_adjoint = self.RK2_advect2D_adjoint
             self.BFECC_forward = self.BFECC2D
@@ -78,12 +73,6 @@ class PfmDynamics:
             self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC2D_adjoint
             self.apply_smoke_boundary = self.apply_smoke_boundary2D
 
-            if self.use_gathering:
-                self.BFECC_adjoint = self.BFECC2D_adjoint_reduced
-                self.RK4_grid_adjoint = self.RK4_grid2D_adjoint_reduced
-                self.RK2_advect_adjoint = self.RK2_advect2D_adjoint_reduced
-                self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC2D_adjoint_reduced
-
         elif self.dim == 3:
             self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
             # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for 3D
@@ -92,8 +81,6 @@ class PfmDynamics:
             self.calc_max_speed = self.calc_max_speed3D
             self.RK4_grid = self.RK4_grid3D
             self.RK4_grid_adjoint = self.RK4_grid3D_adjoint
-            self.RK4_advect = self.RK4_advect3D
-            self.RK4_advect_adjoint = self.RK4_advect3D_adjoint
             self.RK2_advect = self.RK2_advect3D
             self.RK2_advect_adjoint = self.RK2_advect3D_adjoint
             self.BFECC_forward = self.BFECC3D
@@ -103,12 +90,6 @@ class PfmDynamics:
             self.RK2_scalar_BFECC = self.RK2_scalar_BFECC3D
             self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC3D_adjoint
             self.apply_smoke_boundary = self.apply_smoke_boundary3D
-
-            if self.use_gathering:
-                self.BFECC_adjoint = self.BFECC3D_adjoint_reduced
-                self.RK4_grid_adjoint = self.RK4_grid3D_adjoint_reduced
-                self.RK2_advect_adjoint = self.RK2_advect3D_adjoint_reduced
-                self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC3D_adjoint_reduced
 
         # * Initialize level set
         self.level_set = level_set_cls(
@@ -1942,6 +1923,3 @@ class PfmDynamics:
 
         # wind
         self.pfm_wind.clear_grad()
-
-        # ? clear the vortex location
-        self.pfm_grid.vortex_locations.grad.fill(0.0)

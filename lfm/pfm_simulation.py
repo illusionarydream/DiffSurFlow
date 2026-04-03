@@ -4,15 +4,12 @@ import numpy as np
 from pfm_dynamics import PfmDynamics
 from loss_func import LossFunc
 from optimizer import TorchAdamOptimizer
-import init_func
 
 from taichi_utils import *
 from mgpcg import *
 from io_utils import *
 
-from intp import GridInterpolator
-from mac_field import MacField
-from write_vtk import write_particle_vtk, write_grid_vtk, write_mac_grid_vtk, write_scalar_field_vtk
+from write_vtk import write_grid_vtk
 
 import matplotlib.pyplot as plt
 import os
@@ -44,7 +41,6 @@ class Simulator:
                 "N": self.reinit_every,
                 "steps_shape": self.steps_shape,
                 "use_gradient_descent": self.use_gradient_descent,
-                "use_gathering": self.use_gathering,
                 "use_update_alpha": self.use_update_alpha,
                 # ? debug
                 "coarse_scale": self.coarse_scale,
@@ -470,11 +466,6 @@ class Simulator:
     def compute_intermediate_loss(self, episode_idx: int, verbose: bool):
         episode_offset = episode_idx - self.intermediate_loss_start
         if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
-            # self.loss_func.compute_vort_ctr_MSE2D(
-            #     self.pfm_dyn.pfm_grid.vortex_locations,
-            #     self.pfm_dyn.pfm_wind.vortex_locations_goal,
-            #     time_step=episode_idx + 1,
-            # )
             # self.loss_func.compute_U_MSE3D(
             #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
@@ -499,11 +490,6 @@ class Simulator:
 
     def compute_intermediate_loss_grad(self, episode_idx: int, verbose: bool):
         if episode_idx in self.intermediate_loss_list:
-            # self.loss_func.compute_vort_ctr_MSE2D.grad(
-            #     self.pfm_dyn.pfm_grid.vortex_locations,
-            #     self.pfm_dyn.pfm_wind.vortex_locations_goal,
-            #     time_step=episode_idx + 1,
-            # )
             # self.loss_func.compute_U_MSE3D.grad(
             #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
@@ -536,11 +522,6 @@ class Simulator:
         # self.loss_func.compute_U_MSE2D(
         #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
         #     *self.pfm_dyn.level_set.mac_alpha[0].data
-        #     time_step=episode_idx,
-        # )
-        # self.loss_func.compute_vort_ctr_MSE2D(
-        #     self.pfm_dyn.pfm_grid.vortex_locations,
-        #     self.pfm_dyn.pfm_wind.vortex_locations_goal,
         #     time_step=episode_idx,
         # )
         self.loss_func.compute_UV_MSE2D(

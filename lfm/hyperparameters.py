@@ -32,7 +32,6 @@ def define_config(exp_name="diffpfm"):
         "use_gradient_descent": True,
         "N_iters": 100,
         "learning_rate": 2e-3,
-        "use_gathering": False,
         "use_update_alpha": False,
         "use_intermediate_loss": False,
         "intermediate_loss_start": 15,

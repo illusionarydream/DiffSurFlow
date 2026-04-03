@@ -1,7 +1,6 @@
 import taichi as ti
 import numpy as np
 import math
-import json
 from functools import reduce
 from operator import mul
 
@@ -33,10 +32,8 @@ class PfmGrid:
 
         if self.dim == 2:
             vecr = ti.math.vec2
-            matr = ti.math.mat2
         elif self.dim == 3:
             vecr = ti.math.vec3
-            matr = ti.math.mat3
 
         # undeformed coordinates (cell center and faces)
         self.ctr_X0 = ti.Vector.field(dim, float, shape=res)
@@ -79,30 +76,6 @@ class PfmGrid:
         self.grid_c_goal = ti.Vector.field(3, float, (1, *self.c_res))
         self.grid_c_auxiliary = ti.Vector.field(3, float, shape=self.c_res)
         self.grid_c_ckpt = ti.Vector.field(3, float, (steps_shape[1], *self.c_res), needs_grad=needs_grad)
-
-        # adjoint INTP intermediate storage
-        self.interm_scalar_adj1 = ti.Vector.field(3, float, shape=self.c_res)
-
-        self.g_res = [max(self.res[d] + 1, self.c_res[d]) for d in range(dim)]
-        self.interm_x1 = ti.Vector.field(dim, float, shape=self.g_res)
-        self.interm_interp_adj1 = [ti.field(float, shape=self.g_res) for _ in range(dim)]
-        self.interm_partial_adj1 = [ti.Vector.field(dim, float, shape=self.g_res) for _ in range(dim)]
-
-        self.interm_x2 = ti.Vector.field(dim, float, shape=self.g_res)
-        self.interm_interp_adj2 = [ti.field(float, shape=self.g_res) for _ in range(dim)]
-        self.interm_partial_adj2 = [ti.Vector.field(dim, float, shape=self.g_res) for _ in range(dim)]
-
-        self.interm_x3 = ti.Vector.field(dim, float, shape=self.g_res)
-        self.interm_interp_adj3 = [ti.field(float, shape=self.g_res) for _ in range(dim)]
-        self.interm_partial_adj3 = [ti.Vector.field(dim, float, shape=self.g_res) for _ in range(dim)]
-
-        self.interm_x4 = ti.Vector.field(dim, float, shape=self.g_res)
-        self.interm_interp_adj4 = [ti.field(float, shape=self.g_res) for _ in range(dim)]
-        self.interm_partial_adj4 = [ti.Vector.field(dim, float, shape=self.g_res) for _ in range(dim)]
-
-        # ? debug: track the location of vortices cores
-        self.vortex_locations = ti.Vector.field(dim, float, shape=(steps_shape[1], 4), needs_grad=needs_grad)
-        self.vortex_locations_viz = ti.Vector.field(dim, float, shape=4)
 
         # get practial memory
         self.mem_info["Practical Mem"] = self.memory_report() / 1024**2
@@ -329,49 +302,6 @@ class PfmGrid:
         total_mem = mac_uprime_ckpt + grid_c_ckpt
         return total_mem
 
-    def get_gathering_mem(self, verbose=False):
-        scalar_entries = reduce(mul, self.c_res, 1)
-
-        # adjoint INTP intermediate storage
-        interm_scalar_adj1 = 1 * scalar_entries * 3 * 4
-
-        g_res = [max(self.res[d] + 1, self.c_res[d]) for d in range(self.dim)]
-        g_entries = reduce(mul, g_res, 1)
-
-        interm_x1 = 1 * g_entries * self.dim * 4
-        interm_interp_adj1 = 1 * g_entries * self.dim * 4
-        interm_partial_adj1 = 1 * g_entries * self.dim * self.dim * 4
-
-        interm_x2 = 1 * g_entries * self.dim * 4
-        interm_interp_adj2 = 1 * g_entries * self.dim * 4
-        interm_partial_adj2 = 1 * g_entries * self.dim * self.dim * 4
-
-        interm_x3 = 1 * g_entries * self.dim * 4
-        interm_interp_adj3 = 1 * g_entries * self.dim * 4
-        interm_partial_adj3 = 1 * g_entries * self.dim * self.dim * 4
-
-        interm_x4 = 1 * g_entries * self.dim * 4
-        interm_interp_adj4 = 1 * g_entries * self.dim * 4
-        interm_partial_adj4 = 1 * g_entries * self.dim * self.dim * 4
-
-        # report memory
-        total_mem = (
-            interm_scalar_adj1
-            + interm_x1
-            + interm_interp_adj1
-            + interm_partial_adj1
-            + interm_x2
-            + interm_interp_adj2
-            + interm_partial_adj2
-            + interm_x3
-            + interm_interp_adj3
-            + interm_partial_adj3
-            + interm_x4
-            + interm_interp_adj4
-            + interm_partial_adj4
-        )
-        return total_mem
-
     def get_coarse_ckpt_mem(self, verbose=False):
         l = int(math.log2(min(self.res))) - 3  # TODO: base level is 3, the shape should be the same as mgpcg coarsest_z
         coarsest_z_shape = self.steps_shape[0] * 30 * np.prod([r // 2**l for r in self.res])
@@ -385,7 +315,6 @@ class PfmGrid:
         full_grad_mem = self.get_full_grad_mem(verbose=verbose)
         surrogate_grad_mem = self.get_surrogate_grad_mem(verbose=verbose)
         ckpt_mem = self.get_ckpt_mem(verbose=verbose)
-        gathering_mem = self.get_gathering_mem(verbose=verbose)
         coarse_ckpt_mem = self.get_coarse_ckpt_mem(verbose=verbose)
 
         mem_dict = {
@@ -398,7 +327,6 @@ class PfmGrid:
             "Theoretical Full_grad": full_grad_mem / 1024**2,
             "Theoretical Surrogate_grad": surrogate_grad_mem / 1024**2,
             "Checkpoint": ckpt_mem / 1024**2,
-            "Gathering": gathering_mem / 1024**2,
             "Coarse_checkpoint": coarse_ckpt_mem / 1024**2,
         }
         return mem_dict
