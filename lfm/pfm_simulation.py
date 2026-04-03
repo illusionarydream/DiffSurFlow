@@ -27,12 +27,13 @@ class Simulator:
             setattr(self, key, value)
 
         # Interval steps between two checkpoints
-        self.episodes_num = self.total_steps // self.reinit_every + 1
+        assert self.total_steps % self.reinit_every == 0, "total_steps should be divisible by reinit_every"
+        self.episodes_num = self.total_steps // self.reinit_every
         self.steps_shape = (
             self.reinit_every + 2,  # +2 for robustness
             self.episodes_num + 2,
         )
-        print("Total steps:", self.total_steps, "inner steps num:", self.reinit_every, "episodes num:", self.episodes_num)
+        print("Total steps:", self.total_steps, "reinit every num:", self.reinit_every, "episodes num:", self.episodes_num)
 
         # * ================== START INITIALIZATION ================== * #
         # forward simulation
@@ -203,9 +204,9 @@ class Simulator:
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
 
-    ############################
+    ###########################
     ### Visualization Phase ###
-    ############################
+    ###########################
 
     def visualize_forward(self, frame_idx: int, inner_idx: int):
         # * output the energy of the frame
@@ -360,9 +361,9 @@ class Simulator:
         plt.legend()
         plt.savefig(os.path.join(self.lossdir, "loss.png"))
 
-    ############################
+    ########################
     ### Simulation Phase ###
-    ############################
+    ########################
     @ti.ad.grad_replaced
     def one_episode(self, episode_idx: int, frame_idx: list):
 
@@ -390,42 +391,39 @@ class Simulator:
             return dt
 
         start_time = time.time()
+
         # Load the checkpoint: mac_uprime_ckpt episode_idx -> mac_uprime 0(0)
         self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx)
 
         # * CFL Condition: inner step in the same episode uses the same dt
         dt = compute_dt()
-        inner_steps = min(self.reinit_every, self.total_steps - episode_idx * self.reinit_every + 1)
-        self.pfm_dyn.accumulated_dt += dt * inner_steps  # accumulated dt
+        self.pfm_dyn.accumulated_dt += dt * self.reinit_every  # accumulated dt
         print(f"[Time] accumulated dt: {self.pfm_dyn.accumulated_dt}.\n")
 
-        # * Advect: 0~n-1, total n steps
-        for inner_idx in range(0, inner_steps):
+        # * Stage1: Velocity Advance.
+        for inner_idx in range(0, self.reinit_every):
             self.pfm_dyn.advection(dt=dt, tU=inner_idx)
 
             # Visualization
             visualize_inner(inner_idx)
 
-        # * March Flowmap and BFECC
-        if inner_steps == self.reinit_every:
-            self.pfm_dyn.march_flowmap(dt=dt, N=self.reinit_every)
+        # * Stage2: Flow Map Evolution
+        self.pfm_dyn.march_flowmap(dt=dt, N=self.reinit_every)
 
-            self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every)
+        # * Stage3: Reinitialization
+        self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every)
 
-            # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
-            self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
+        # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
+        self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
-            # compute intermediate loss
-            if self.use_gradient_descent and self.use_intermediate_loss:
-                self.compute_intermediate_loss(episode_idx, True)
-        else:
-            # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
-            self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
+        # compute intermediate loss
+        if self.use_gradient_descent and self.use_intermediate_loss:
+            self.compute_intermediate_loss(episode_idx, True)
 
         ti.sync()
         end_time = time.time()
         print(f"[Forward] Episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
-        self.pfm_dyn.time_list["Forward"].append((end_time - start_time) / inner_steps)
+        self.pfm_dyn.time_list["Forward"].append((end_time - start_time) / self.reinit_every)
 
     @ti.ad.grad_for(one_episode)
     def one_episode_grad(self, episode_idx: int, frame_idx: list):
@@ -436,26 +434,14 @@ class Simulator:
             if self.use_visualize_grad and total_idx % self.visualize_every == 0:
                 self.visualize_gradient(i=total_idx, inner_idx=inner_idx)
 
-        # * Recover intermediate state
-        start_time = time.time()
-        self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx, use_fast_recover=self.use_fast_recover)
-        dt = self.pfm_dyn.curr_dt[episode_idx]
-        inner_steps = min(self.reinit_every, self.total_steps - episode_idx * self.reinit_every + 1)
-        for inner_idx in range(0, inner_steps):
-            self.pfm_dyn.advection(dt=dt, tU=inner_idx, use_fast_recover=self.use_fast_recover)
-        if inner_steps == self.reinit_every:
+        def recover(dt):
+            self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx, use_fast_recover=self.use_fast_recover)
+            for inner_idx in range(0, self.reinit_every):
+                self.pfm_dyn.advection(dt=dt, tU=inner_idx, use_fast_recover=self.use_fast_recover)
             self.pfm_dyn.march_flowmap(dt=dt, N=self.reinit_every)
             self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every, use_fast_recover=self.use_fast_recover)
-        ti.sync()
-        end_time = time.time()
-        print(f"[Backprop] Recover episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
-        self.pfm_dyn.time_list["Recover"].append((end_time - start_time) / inner_steps)
 
-        # * Backpropagation of the dynamics
-        start_time = time.time()
-        Trick_flag = self.use_trick and inner_steps == self.reinit_every
-
-        if inner_steps == self.reinit_every:
+        def backward(dt):
             # intermediate loss
             if self.use_intermediate_loss:
                 self.compute_intermediate_loss_grad(episode_idx, True)
@@ -465,28 +451,29 @@ class Simulator:
 
             self.pfm_dyn.BFECC_grad(dt=dt, N=self.reinit_every)
 
-        if Trick_flag:
-            # ! Special mode
+            # Surrogate gradient backpropagation.
             self.pfm_dyn.Overload_grad(dt=dt, N=self.reinit_every)
-            for inner_idx in range(inner_steps - 1, -1, -1):
-                visualize_inner_grad(inner_idx)
-        else:
-            # ! Uniform mode
-            if inner_steps == self.reinit_every:
-                self.pfm_dyn.march_flowmap_grad(dt=dt, N=self.reinit_every)
-
-            # n-1 ~ 0 steps, total n steps; the first two steps are special
-            for inner_idx in range(inner_steps - 1, -1, -1):
-                self.pfm_dyn.advection_grad(dt=dt, tU=inner_idx)
+            for inner_idx in reversed(range(0, self.reinit_every)):
                 visualize_inner_grad(inner_idx)
 
-        # mac_uprime.grad 0(0) -> mac_uprime_ckpt.grad episode_idx
-        self.pfm_dyn.load_checkpoint_grad(tU=0, tC=episode_idx)
+            # mac_uprime.grad 0(0) -> mac_uprime_ckpt.grad episode_idx
+            self.pfm_dyn.load_checkpoint_grad(tU=0, tC=episode_idx)
 
+        # * Recover intermediate state
+        start_time = time.time()
+        recover(dt=self.pfm_dyn.curr_dt[episode_idx])
+        ti.sync()
+        end_time = time.time()
+        print(f"[Backprop] Recover episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
+        self.pfm_dyn.time_list["Recover"].append((end_time - start_time) / self.reinit_every)
+
+        # * Backpropagation of the dynamics
+        start_time = time.time()
+        backward(dt=self.pfm_dyn.curr_dt[episode_idx])
         ti.sync()
         end_time = time.time()
         print(f"[Backprop] Episode {episode_idx} took {end_time - start_time:.4f} seconds.\n")
-        self.pfm_dyn.time_list["Backward"].append((end_time - start_time) / inner_steps)
+        self.pfm_dyn.time_list["Backward"].append((end_time - start_time) / self.reinit_every)
 
         # * Clear the temporary gradient of dynamics
         self.pfm_dyn.clear_temporary_grad()
@@ -515,10 +502,13 @@ class Simulator:
         if self.use_gradient_descent:
             self.compute_loss(self.episodes_num - 1, verbose=True)
 
-
     def clear_grad(self):
         # clear the global gradient of dynamics
         self.pfm_dyn.clear_global_grad()
+
+    #############################
+    ### Loss Computation Loop ###
+    #############################
 
     def compute_intermediate_loss(self, episode_idx: int, verbose: bool):
         episode_offset = episode_idx - self.intermediate_loss_start
