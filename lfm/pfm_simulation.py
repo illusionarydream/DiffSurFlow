@@ -3,7 +3,7 @@ import numpy as np
 
 from pfm_dynamics import PfmDynamics
 from loss_func import LossFunc
-from optimizer import TorchAdamOptimizer, TorchSGDOptimizer, AdamOptimizer
+from optimizer import TorchAdamOptimizer
 import init_func
 
 from taichi_utils import *
@@ -66,17 +66,6 @@ class Simulator:
             smoothing_K=0,
             sigma=0.001,
         )
-        # self.optimizer = TorchSGDOptimizer(
-        #     # params_list=self.pfm_dyn.level_set.get_parameter(),  # TODO: Need to be set each time
-        #     params_list=self.pfm_dyn.pfm_wind.get_parameter(),
-        #     total_steps=self.N_iters,
-        #     lr=self.learning_rate,
-        #     momentum=0.9,
-        #     dampening=0.0,
-        #     weight_decay=0.0,
-        #     nesterov=False,
-        #     warmup_steps=int(self.N_iters * 0.1),
-        # )
 
         # visualization
         self.frame_energy = np.zeros(max(self.total_steps + 1, self.N_iters + 1))
