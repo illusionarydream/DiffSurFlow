@@ -66,7 +66,6 @@ class Simulator:
         # visualization
         self.frame_energy = np.zeros(max(self.total_steps + 1, self.N_iters + 1))
 
-
         # Define function dimension
         if self.dim == 2:
             self.split_central_vector = split_central_vector2D_with_time
@@ -177,7 +176,7 @@ class Simulator:
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
-        
+
         # grid_init_u.grad 0(0) -> controller.grad
         self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
@@ -268,7 +267,7 @@ class Simulator:
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
             #     t=0,
             # )
-            copy_to(self.pfm_dyn.pfm_wind.grid_init_u, self.pfm_dyn.pfm_grid.grid_u) # use grid_init_u directly
+            copy_to(self.pfm_dyn.pfm_wind.grid_init_u, self.pfm_dyn.pfm_grid.grid_u)  # use grid_init_u directly
             curl2D(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
             write_grid_vtk(
                 self.pfm_dyn.pfm_grid.res,
@@ -323,10 +322,9 @@ class Simulator:
     ########################
     ### Simulation Phase ###
     ########################
-    
+
     @ti.ad.grad_replaced
     def one_episode(self, episode_idx: int, frame_idx: list):
-
         def visualize_inner(inner_idx: int):
             total_idx = episode_idx * self.reinit_every + inner_idx
             print(f"[Forward] Start episode {episode_idx}, total idx {total_idx}, inner steps {inner_idx}.\n")
