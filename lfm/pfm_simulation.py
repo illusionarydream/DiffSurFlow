@@ -108,19 +108,16 @@ class Simulator:
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
         # grid_init_u -> mac_u 0(0)
-        split_central_vector2D_with_time(
-            # split_central_vector3D_with_time
+        split_central_vector = split_central_vector2D_with_time if self.dim == 2 else split_central_vector3D_with_time
+        split_central_vector(
             self.pfm_dyn.pfm_wind.grid_init_u,
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
-        # ? debug: directly copy mac_init_u to mac_u
-        # for d in range(self.dim):
-        #     copy2D_with_time(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
         # Poisson solver to get mac_uprime 0(0)
+        copy_with_time = copy2D_with_time if self.dim == 2 else copy3D_with_time
         for d in range(self.dim):
-            copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
-            # copy3D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
+            copy_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
         self.pfm_dyn.solver.Poisson(
             mac_u=self.pfm_dyn.pfm_grid.mac_uprime,
             pressure=self.pfm_dyn.pfm_grid.grid_p,
@@ -146,18 +143,15 @@ class Simulator:
         self.pfm_dyn.pfm_wind.init_initial_velocity(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
-        split_central_vector2D_with_time(
-            # split_central_vector3D_with_time(
+        split_central_vector = split_central_vector2D_with_time if self.dim == 2 else split_central_vector3D_with_time
+        split_central_vector(
             self.pfm_dyn.pfm_wind.grid_init_u,
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
-        # ? debug: directly copy mac_init_u to mac_u
-        # for d in range(self.dim):
-        #     copy2D_with_time(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
+        copy_with_time = copy2D_with_time if self.dim == 2 else copy3D_with_time
         for d in range(self.dim):
-            copy2D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
-            # copy3D_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
+            copy_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
         self.pfm_dyn.solver.Poisson(
             mac_u=self.pfm_dyn.pfm_grid.mac_uprime,
             pressure=self.pfm_dyn.pfm_grid.grid_p,
@@ -181,17 +175,13 @@ class Simulator:
 
         # ? case1: wind optimization
         # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
-        split_central_vector2D_with_time.grad(
-            # split_central_vector3D_with_time.grad(
+        split_central_vector = split_central_vector2D_with_time if self.dim == 2 else split_central_vector3D_with_time
+        split_central_vector.grad(
             self.pfm_dyn.pfm_wind.grid_init_u,
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
-
-        # ? debug: directly copy mac_init_u to mac_u
-        # for d in range(self.dim):
-        #     copy2D_with_time.grad(self.pfm_dyn.pfm_wind.mac_init_u.data[d], self.pfm_dyn.pfm_grid.mac_u.data[d], 0, 0)
-
+        
         # grid_init_u.grad 0(0) -> controller.grad
         self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
@@ -337,6 +327,7 @@ class Simulator:
     ########################
     ### Simulation Phase ###
     ########################
+    
     @ti.ad.grad_replaced
     def one_episode(self, episode_idx: int, frame_idx: list):
 
