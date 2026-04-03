@@ -416,9 +416,10 @@ class Simulator:
             # mac_uprime_ckpt.grad episode_idx+1 -> mac_uprime n(n+1)
             self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
+            # * PASS1: final velocity -> initial velocity, flow-map-related variables
             self.pfm_dyn.BFECC_grad(dt=dt, N=self.reinit_every)
 
-            # Surrogate gradient backpropagation.
+            # * PASS2: final velocity -> flow-map-related variables -> initial velocity
             self.pfm_dyn.Overload_grad(dt=dt, N=self.reinit_every)
 
             # mac_uprime.grad 0(0) -> mac_uprime_ckpt.grad episode_idx
