@@ -374,14 +374,8 @@ class Simulator:
                 return
 
             # Mode1: Backward simulation
-            if not self.use_total_time:
-                # use total steps
-                if self.use_gradient_descent and total_idx == self.total_steps:
-                    self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
-            else:
-                # use total time
-                if self.use_gradient_descent and (total_idx + 1) % self.reinit_every == 0 and self.pfm_dyn.accumulated_dt >= self.total_time:
-                    self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
+            if self.use_gradient_descent and total_idx == self.total_steps:
+                self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
 
             # Mode2: Forward simulation
             if not self.use_gradient_descent and total_idx % self.visualize_every == 0:
@@ -392,17 +386,6 @@ class Simulator:
             # use total step
             dt = self.fixed_dt if not self.use_CFL else self.pfm_dyn.calculate_CFL(tU=0, CFL=self.CFL)
 
-            # use total time
-            if self.use_total_time:
-                time_mark = self.total_time
-                if self.use_gradient_descent and self.use_intermediate_loss:
-                    time_mark = min(
-                        time_mark,
-                        self.intermediate_loss_start + self.intermediate_loss_idx * self.intermediate_loss_every,
-                    )
-                if self.pfm_dyn.accumulated_dt + dt * self.reinit_every > time_mark:
-                    dt = (time_mark - self.pfm_dyn.accumulated_dt) / self.reinit_every + 1e-5
-
             self.pfm_dyn.curr_dt[episode_idx] = dt
             return dt
 
@@ -412,9 +395,7 @@ class Simulator:
 
         # * CFL Condition: inner step in the same episode uses the same dt
         dt = compute_dt()
-        inner_steps = self.reinit_every
-        if not self.use_total_time:  # use total steps
-            inner_steps = min(inner_steps, self.total_steps - episode_idx * self.reinit_every + 1)
+        inner_steps = min(self.reinit_every, self.total_steps - episode_idx * self.reinit_every + 1)
         self.pfm_dyn.accumulated_dt += dt * inner_steps  # accumulated dt
         print(f"[Time] accumulated dt: {self.pfm_dyn.accumulated_dt}.\n")
 
@@ -459,9 +440,7 @@ class Simulator:
         start_time = time.time()
         self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx, use_fast_recover=self.use_fast_recover)
         dt = self.pfm_dyn.curr_dt[episode_idx]
-        inner_steps = self.reinit_every
-        if not self.use_total_time:  # use total steps
-            inner_steps = min(inner_steps, self.total_steps - episode_idx * self.reinit_every + 1)
+        inner_steps = min(self.reinit_every, self.total_steps - episode_idx * self.reinit_every + 1)
         for inner_idx in range(0, inner_steps):
             self.pfm_dyn.advection(dt=dt, tU=inner_idx, use_fast_recover=self.use_fast_recover)
         if inner_steps == self.reinit_every:
@@ -525,50 +504,25 @@ class Simulator:
         self.intermediate_loss_list = []
 
         # ! Total Steps
-        if not self.use_total_time:
-            for episode_idx in range(self.episodes_num):
-                # * Run several steps of the simulation
-                self.one_episode(
-                    episode_idx,
-                    frame_idx,
-                )
+        for episode_idx in range(self.episodes_num):
+            # * Run several steps of the simulation
+            self.one_episode(
+                episode_idx,
+                frame_idx,
+            )
 
-            # * compute loss
-            if self.use_gradient_descent:
-                self.compute_loss(self.episodes_num - 1, verbose=True)
+        # * compute loss
+        if self.use_gradient_descent:
+            self.compute_loss(self.episodes_num - 1, verbose=True)
 
-        # ! Total Time
-        if self.use_total_time:
-            episode_idx = 0
-            while self.pfm_dyn.accumulated_dt < self.total_time:
-                # * Run several steps of the simulation
-                self.one_episode(
-                    episode_idx,
-                    frame_idx,
-                )
-                episode_idx += 1
-
-            # * compute loss
-            if self.use_gradient_descent:
-                self.compute_loss(episode_idx - 1, verbose=True)
 
     def clear_grad(self):
         # clear the global gradient of dynamics
         self.pfm_dyn.clear_global_grad()
 
     def compute_intermediate_loss(self, episode_idx: int, verbose: bool):
-        flag = False
-        if not self.use_total_time:
-            # use total steps
-            episode_offset = episode_idx - self.intermediate_loss_start
-            if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
-                flag = True
-        else:
-            # use total time
-            if self.pfm_dyn.accumulated_dt >= self.intermediate_loss_start + self.intermediate_loss_idx * self.intermediate_loss_every:
-                flag = True
-
-        if flag:
+        episode_offset = episode_idx - self.intermediate_loss_start
+        if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
             # self.loss_func.compute_vort_ctr_MSE2D(
             #     self.pfm_dyn.pfm_grid.vortex_locations,
             #     self.pfm_dyn.pfm_wind.vortex_locations_goal,

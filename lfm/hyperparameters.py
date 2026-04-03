@@ -20,10 +20,6 @@ def define_config(exp_name="diffpfm"):
         "use_CFL": False,  # LFM seems to have problems with CFL
         "CFL": 0.5,  # LFM should use 2dt
         #
-        # Fixed Simulation Time
-        "use_total_time": False,
-        "total_time": 15,
-        #
         # Visualization Settings
         "use_visualization": True,
         "visualize_every": 10,
