@@ -1,6 +1,15 @@
-# DiffPFM Karman Vortex Street
+# DiffSurFlow: Efficient and Robust Differentiable Fluid Optimization via Surrogate Strategy on Flow Map
 
-## Diff Task
-1. Stable forward.
-2. Mac_alpha gradient computation.
-3. Mac_alpha control / geometry control.
+This repository contains the official implementation of SIGGRAPH 2026 Journal Paper
+"DiffSurFlow: Efficient and Robust Differentiable Fluid Optimization via Surrogate Strategy on Flow Map"
+By Yuhao Quan, Hui Wang, Weile Lian, Zhi Wang, and Xubo Yang.
+
+Project Page:
+Paper PDF/DOI:
+Video Demo:
+
+## Build Instruction
+
+## Usage
+
+## Citation
