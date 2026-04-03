@@ -8,7 +8,7 @@ prev_ckpt=None
 for i in "${!res_list[@]}"; do
     res=${res_list[$i]}
     lr=${lr_list[$i]}
-    exp_name="difflfm_test2D_diff${res}"
+    exp_name="DiffSurFlow_Vortex_Control2D_${res}"
     
     echo "Running experiment: $exp_name with res=$res and lr=$lr"
     
