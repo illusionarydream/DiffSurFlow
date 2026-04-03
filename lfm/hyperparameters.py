@@ -39,7 +39,6 @@ def define_config(exp_name="diffpfm"):
         "intermediate_loss_start": 15,
         "intermediate_loss_every": 15,
         "use_visualize_loss": True,
-        "use_visualize_grad": False,
         "backward_verbose": False,
         #
         # Directories

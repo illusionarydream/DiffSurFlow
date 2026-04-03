@@ -325,33 +325,6 @@ class Simulator:
         else:
             print("[Visualize] Output frame: ", frame_idx, "\n", flush=True)
 
-    def visualize_gradient(self, i: int, inner_idx: int):
-
-        write_mac_grid_vtk(
-            self.pfm_dyn.pfm_grid.res,
-            self.pfm_dyn.pfm_grid.dx,
-            [
-                {
-                    "mac_u": self.pfm_dyn.pfm_grid.mac_u.data[d].grad.to_numpy()[inner_idx],
-                    "mac_uprime": self.pfm_dyn.pfm_grid.mac_uprime.data[d].grad.to_numpy()[inner_idx],
-                    "mac_alpha": self.pfm_dyn.level_set.mac_alpha[0].data[d].grad.to_numpy(),
-                }
-                for d in range(self.dim)
-            ],
-            [self.backdir + f"/mac_grad{d}_" + str(i) for d in range(self.dim)],
-        )
-
-        # write_grid_vtk(
-        #     self.pfm_dyn.pfm_grid.c_res,
-        #     self.pfm_dyn.pfm_grid.c_dx,
-        #     {
-        #         "c": self.pfm_dyn.pfm_grid.grid_c.grad.to_numpy()[inner_idx],
-        #     },
-        #     self.backdir + "/smoke_grad_" + str(i),
-        # )
-
-        print(f"[Grad] Output gradient of frame {i}.\n")
-
     def visualize_loss(self):
         plt.figure()
         plt.plot(self.loss_list, label="Loss")
@@ -428,12 +401,6 @@ class Simulator:
     @ti.ad.grad_for(one_episode)
     def one_episode_grad(self, episode_idx: int, frame_idx: list):
 
-        def visualize_inner_grad(inner_idx: int):
-            total_idx = episode_idx * self.reinit_every + inner_idx
-            print(f"[Backprop] Start episode {episode_idx}, total idx {total_idx}, inner steps {inner_idx}.\n")
-            if self.use_visualize_grad and total_idx % self.visualize_every == 0:
-                self.visualize_gradient(i=total_idx, inner_idx=inner_idx)
-
         def recover(dt):
             self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx, use_fast_recover=self.use_fast_recover)
             for inner_idx in range(0, self.reinit_every):
@@ -453,8 +420,6 @@ class Simulator:
 
             # Surrogate gradient backpropagation.
             self.pfm_dyn.Overload_grad(dt=dt, N=self.reinit_every)
-            for inner_idx in reversed(range(0, self.reinit_every)):
-                visualize_inner_grad(inner_idx)
 
             # mac_uprime.grad 0(0) -> mac_uprime_ckpt.grad episode_idx
             self.pfm_dyn.load_checkpoint_grad(tU=0, tC=episode_idx)
