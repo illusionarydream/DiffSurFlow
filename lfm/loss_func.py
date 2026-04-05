@@ -15,7 +15,7 @@ class LossFunc:
         self.U_sum = ti.field(float, shape=(), needs_grad=True)
         self.D_sum = ti.field(float, shape=(100), needs_grad=True)
         self.P_sum = ti.field(float, shape=(100), needs_grad=True)
-        self.V_sum = ti.Vector.field(dim, dtype=float, shape=(100, 100), needs_grad=True)  # TODO: need to be checked
+        self.V_sum = ti.Vector.field(dim, dtype=float, shape=(100, 100), needs_grad=True)
         self.param_sum = ti.field(float, shape=(), needs_grad=True)
 
         self.A_sum = ti.field(float, shape=(100), needs_grad=True)
@@ -122,12 +122,12 @@ class LossFunc:
     ):
         # velocity
         for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
-            # self.U_sum[None] += (ux[time_step, i, j] ** 2 + uy[time_step, i, j] ** 2) * self.k_vel
-            # if i >= ux.shape[1] // 2:
-            # self.U_sum[None] += (((ux[time_step, i, j] - 0.2) * ux_alpha[i, j]) ** 2) * self.k_vel
-            # self.U_sum[None] += (((ux[time_step, i, j] - 0.0) * ux_alpha[i, j]) ** 2) * self.k_vel
-            if i >= ux.shape[1] - 10:  # only compute the loss on the right edge
+            if i >= ux.shape[1] - 20:  # only compute the loss on the right edge
                 self.U_sum[None] += ((ux[time_step, i, j] - 0.2 * 3) * ux_alpha[i, j]) ** 2 * self.k_vel
+
+        for i, j in ti.ndrange(uy.shape[1], uy.shape[2]):
+            if i >= uy.shape[1] - 20:  # only compute the loss on the right edge
+                self.U_sum[None] += (uy[time_step, i, j] * uy_alpha[i, j]) ** 2 * self.k_vel
 
         # vorticity
         # for i, j in ti.ndrange(ux.shape[1], ux.shape[2]):
@@ -186,8 +186,8 @@ class LossFunc:
 
         # vorticity
         for i, j in ti.ndrange(ux.shape[1] - 2, uy.shape[2] - 2):
-            vort_u = uy[u_step, i+1, j+1] - uy[u_step, i, j+1] - ux[u_step, i+1, j+1] + ux[u_step, i+1, j]
-            vort_v = vy[v_step, i+1, j+1] - vy[v_step, i, j+1] - vx[v_step, i+1, j+1] + vx[v_step, i+1, j]
+            vort_u = uy[u_step, i + 1, j + 1] - uy[u_step, i, j + 1] - ux[u_step, i + 1, j + 1] + ux[u_step, i + 1, j]
+            vort_v = vy[v_step, i + 1, j + 1] - vy[v_step, i, j + 1] - vx[v_step, i + 1, j + 1] + vx[v_step, i + 1, j]
             self.D_sum[0] += (vort_u - vort_v) ** 2 * self.k_vort
 
     @ti.kernel
@@ -438,6 +438,7 @@ class LossFunc:
 
     @ti.kernel
     def _compute_final_loss(self):
+        # TODO: Need to be set each time
         # ? debug: accumulate D_sum
         # for idx in ti.static(range(100)):
         #     # Difference between A and B
@@ -447,9 +448,9 @@ class LossFunc:
         #     ctr_B = self.B_ctr_sum[idx] / (self.B_sum[idx] + eps)
         #     self.U_sum[None] += (ctr_A - ctr_B).norm_sqr()
 
-        # ctr penalty
-        # self.loss[None] += self.U_sum[None] + self.param_sum[None]
-        self.loss[None] += self.U_sum[None] + self.D_sum[0] + self.param_sum[None]
+        # total loss
+        self.loss[None] += self.U_sum[None] + self.param_sum[None]
+        # self.loss[None] += self.U_sum[None] + self.D_sum[0] + self.param_sum[None]
 
     def compute_loss(
         self,
@@ -463,7 +464,6 @@ class LossFunc:
         # for param in param_list:
         #     self.compute_param_L2(param)
 
-        # ? debug
         # self.compute_param_L2(param_list[0])
 
         # MSE loss = U MSE + param L2 loss

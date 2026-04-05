@@ -55,8 +55,9 @@ class Simulator:
         self.intermediate_loss_list = []
 
         self.optimizer = TorchAdamOptimizer(
-            # params_list=self.pfm_dyn.level_set.get_parameter(),  # TODO: Need to be set each time
-            params_list=self.pfm_dyn.pfm_wind.get_parameter(),
+            # TODO: Need to be set each time
+            params_list=self.pfm_dyn.level_set.get_parameter(),
+            # params_list=self.pfm_dyn.pfm_wind.get_parameter(),
             lr=self.learning_rate,
             betas=(0.9, 0.999),
             warmup_steps=self.N_iters * 0.1,
@@ -69,11 +70,15 @@ class Simulator:
 
         # Define function dimension
         if self.dim == 2:
-            self.split_central_vector = split_central_vector2D_with_time
+            self.split_central_vector_with_time = split_central_vector2D_with_time
             self.copy_with_time = copy2D_with_time
+            self.get_central_vector_with_time_and_alpha = get_central_vector2D_with_time_and_alpha
+            self.curl = curl2D
         elif self.dim == 3:
-            self.split_central_vector = split_central_vector3D_with_time
+            self.split_central_vector_with_time = split_central_vector3D_with_time
             self.copy_with_time = copy3D_with_time
+            self.get_central_vector_with_time_and_alpha = get_central_vector3D_with_time_and_alpha
+            self.curl = curl3D
 
     ############################
     ### Initialization Phase ###
@@ -83,13 +88,15 @@ class Simulator:
         print("[LOAD] Loading the initial state")
         # * set initial velocity controller
         self.pfm_dyn.pfm_wind.init_control_params(ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0)
-        # ? debug
-        if self.file_path is not None:
-            # self.pfm_dyn.pfm_wind.load_ckpts(self.file_path)
-            self.pfm_dyn.pfm_wind.load_ckpts_low_res(self.file_path)
 
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
+
+        # TODO: Need to be set each time
+        if self.file_path is not None:
+            # self.pfm_dyn.pfm_wind.load_ckpts(self.file_path)
+            # self.pfm_dyn.pfm_wind.load_ckpts_low_res(self.file_path)
+            self.pfm_dyn.level_set.load_ckpts(self.file_path)
 
         print("[LOAD] Done\n")
 
@@ -112,7 +119,7 @@ class Simulator:
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
         # grid_init_u -> mac_u 0(0)
-        self.split_central_vector(
+        self.split_central_vector_with_time(
             self.pfm_dyn.pfm_wind.grid_init_u,
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
@@ -144,7 +151,7 @@ class Simulator:
         self.pfm_dyn.pfm_wind.init_initial_velocity(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
-        self.split_central_vector(
+        self.split_central_vector_with_time(
             self.pfm_dyn.pfm_wind.grid_init_u,
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
@@ -170,22 +177,23 @@ class Simulator:
             use_update_alpha=True,  # TODO: whether update alpha?
         )
 
+        # TODO: Need to be set each time
         # ? case1: wind optimization
         # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
-        self.split_central_vector.grad(
-            self.pfm_dyn.pfm_wind.grid_init_u,
-            *self.pfm_dyn.pfm_grid.mac_u.data,
-            t=0,
-        )
+        # self.split_central_vector_with_time.grad(
+        #     self.pfm_dyn.pfm_wind.grid_init_u,
+        #     *self.pfm_dyn.pfm_grid.mac_u.data,
+        #     t=0,
+        # )
 
         # grid_init_u.grad 0(0) -> controller.grad
-        self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
-            ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
-        )
+        # self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
+        #     ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
+        # )
 
         # ? case2: karman vortex street optimization
         # mac_alpha.grad -> controller.grad
-        # self.pfm_dyn.level_set.init_levelset_grad()
+        self.pfm_dyn.level_set.init_levelset_grad()
 
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
@@ -196,8 +204,7 @@ class Simulator:
 
     def visualize_forward(self, frame_idx: int, inner_idx: int):
         # * output the energy of the frame
-        get_central_vector2D_with_time_and_alpha(
-            # get_central_vector3D_with_time_and_alpha(
+        self.get_central_vector_with_time_and_alpha(
             *self.pfm_dyn.pfm_grid.mac_uprime.data,
             self.pfm_dyn.pfm_grid.grid_u,
             *self.pfm_dyn.level_set.mac_alpha[0].data,
@@ -223,10 +230,7 @@ class Simulator:
         # * output the grid velocity, vorticity and pressure
         if self.use_save_grid:
             # grid vorticity and grid velocity
-            if self.dim == 2:
-                curl2D(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
-            else:
-                curl3D(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
+            self.curl(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
             write_grid_vtk(
                 self.pfm_dyn.pfm_grid.res,
                 self.pfm_dyn.pfm_grid.dx,
@@ -244,13 +248,13 @@ class Simulator:
             # )
 
             # ? debug: save the goal grid velocity field
-            get_central_vector2D_with_time_and_alpha(
+            self.get_central_vector_with_time_and_alpha(
                 *self.pfm_dyn.pfm_wind.mac_goal_u.data,
                 self.pfm_dyn.pfm_grid.grid_u,
                 *self.pfm_dyn.level_set.mac_alpha[0].data,
                 t=0,
             )
-            curl2D(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
+            self.curl(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
             write_grid_vtk(
                 self.pfm_dyn.pfm_grid.res,
                 self.pfm_dyn.pfm_grid.dx,
@@ -262,14 +266,14 @@ class Simulator:
             )
 
             # ? debug: save the initial velocity field
-            # get_central_vector2D_with_time_and_alpha(
+            # self.get_central_vector_with_time_and_alpha(
             #     *self.pfm_dyn.pfm_wind.mac_init_u.data,
             #     self.pfm_dyn.pfm_grid.grid_u,
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
             #     t=0,
             # )
-            copy_to(self.pfm_dyn.pfm_wind.grid_init_u, self.pfm_dyn.pfm_grid.grid_u)  # use grid_init_u directly
-            curl2D(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
+            copy_to(self.pfm_dyn.pfm_wind.grid_init_u, self.pfm_dyn.pfm_grid.grid_u)
+            self.curl(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
             write_grid_vtk(
                 self.pfm_dyn.pfm_grid.res,
                 self.pfm_dyn.pfm_grid.dx,
@@ -286,12 +290,12 @@ class Simulator:
             if self.use_gradient_descent:
                 # TODO: Need to be set each time
                 # save control parameters
-                self.pfm_dyn.pfm_wind.save_ckpts(
-                    os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
-                )
-                # self.pfm_dyn.level_set.save_ckpts(
+                # self.pfm_dyn.pfm_wind.save_ckpts(
                 #     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
                 # )
+                self.pfm_dyn.level_set.save_ckpts(
+                    os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
+                )
             else:
                 # save grid_u
                 np.save(
@@ -334,7 +338,7 @@ class Simulator:
                 return
 
             # Mode1: Backward simulation
-            if self.use_gradient_descent and total_idx == self.total_steps:
+            if self.use_gradient_descent and total_idx + 1 == self.total_steps:
                 self.visualize_forward(frame_idx=frame_idx[0], inner_idx=inner_idx + 1)
 
             # Mode2: Forward simulation
@@ -508,6 +512,7 @@ class Simulator:
                 print(f"[Backprop] Compute intermediate loss grad at episode {episode_idx}.\n")
 
     def compute_loss(self, episode_idx: int, verbose=False):
+        # TODO: Need to be set each time
         # self.loss_func.compute_smokeAB_MSE3D(
         #     smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
         #     smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
@@ -518,17 +523,17 @@ class Simulator:
         #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
         #     time_step=episode_idx,
         # )
-        # self.loss_func.compute_U_MSE2D(
-        #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
-        #     *self.pfm_dyn.level_set.mac_alpha[0].data
-        #     time_step=episode_idx,
-        # )
-        self.loss_func.compute_UV_MSE2D(
+        self.loss_func.compute_U_MSE2D(
             *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
-            *self.pfm_dyn.pfm_wind.mac_goal_u.data,
-            u_step=episode_idx,
-            v_step=0,
+            *self.pfm_dyn.level_set.mac_alpha[0].data,
+            time_step=episode_idx,
         )
+        # self.loss_func.compute_UV_MSE2D(
+        #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+        #     *self.pfm_dyn.pfm_wind.mac_goal_u.data,
+        #     u_step=episode_idx,
+        #     v_step=0,
+        # )
         # self.loss_func.compute_U_MSE3D(
         #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
         #     *self.pfm_dyn.level_set.mac_alpha[0].data,
@@ -554,11 +559,12 @@ class Simulator:
 
         # compute the final loss
         self.loss_func.compute_loss(
-            # param_list=self.pfm_dyn.level_set.get_parameter(),
-            param_list=self.pfm_dyn.pfm_wind.get_parameter(),
+            # TODO: Need to be set each time
+            param_list=self.pfm_dyn.level_set.get_parameter(),
+            # param_list=self.pfm_dyn.pfm_wind.get_parameter(),
             verbose=verbose,
             save_path=self.lossdir,
-        )  # TODO: Need to be set each time
+        )
 
         self.loss_list.append(self.loss_func.loss[None])
         if self.use_visualize_loss and self.use_wandb:

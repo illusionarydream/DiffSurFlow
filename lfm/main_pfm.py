@@ -9,7 +9,6 @@ import argparse
 # os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
 
-
 # pa
 ti.init(
     arch=ti.gpu,
@@ -62,11 +61,11 @@ def main():
     config["diy2"] = args.diy2
     config["diy3"] = args.diy3
 
-    config["coarse_scale"] = int(args.diy1 + eps)
-    config["learning_rate"] = args.diy2
+    # TODO: Need to be set each time
+    # config["coarse_scale"] = int(args.diy1 + eps)
+    # config["learning_rate"] = args.diy2
 
     build_directory(config)
-    
 
     # create simulation objects
     sim = Simulator(config)
@@ -81,11 +80,6 @@ def main():
 
     # start simulation
     sim.run()
-    # sim.run_grid()
-    # sim.grid_search()
-    # sim.run_cma_es()
-    # sim.run_bo()
-    # sim.test()
 
     monitor.stop()
 

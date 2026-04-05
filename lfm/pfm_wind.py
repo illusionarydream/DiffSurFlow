@@ -58,8 +58,9 @@ class PfmWind:
         self.vorticity_control.from_numpy(np_data)
         self.vorticity_control0.from_numpy(np_data)
 
+        # TODO: Need to be set each time
         # constant velocity control
-        self.constant_velocity_control.from_numpy(np.array([0.0, 0.0], dtype=np.float32))
+        self.constant_velocity_control.from_numpy(np.array([0.2, 0.0], dtype=np.float32))
 
         # * Goal velocity field
         # fmt: off
@@ -131,6 +132,7 @@ class PfmWind:
 
     # * Main functions:
     def init_initial_velocity(self, ctr_X0):
+        # TODO: Need to be set each time
         # * initial wind
         # 2D leapfrog velocity initialization
         # init_func.leapfrog_vel_func_modified(
@@ -171,15 +173,18 @@ class PfmWind:
         # )
 
         # constant velocity initialization
-        # init_func.constant_vel_func(self.grid_init_u, self.constant_velocity_control)
+        if self.dim == 2:
+            init_func.constant_vel_func2D(self.grid_init_u, self.constant_velocity_control)
+        elif self.dim == 3:
+            init_func.constant_vel_func3D(self.grid_init_u, self.constant_velocity_control)
 
         # * coarse grid control initialization
-        init_func.init_grid_u_from_coarse2D_cubic(
-            self.grid_init_u,
-            self.coarse_grid_control,
-            1 / self.res[-1],  # NOTE: dx = 1 / res[-1] as default
-            self.coarse_scale / self.res[-1],
-        )
+        # init_func.init_grid_u_from_coarse2D_cubic(
+        #     self.grid_init_u,
+        #     self.coarse_grid_control,
+        #     1 / self.res[-1],  # NOTE: dx = 1 / res[-1] as default
+        #     self.coarse_scale / self.res[-1],
+        # )
         # for i in range(self.delta_u_num):
         #     init_func.init_grid_u_from_coarse2D(
         #         self.grid_delta_u[i],

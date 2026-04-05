@@ -312,7 +312,7 @@ class NeuralLevelSet2D:
         """
         for I in ti.grouped(self.mac_usolid.data[0]):
             if I[0] < 1 and self.boundary_types[0, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[0][I] = 0  # TODO: need to be changed
+                self.mac_usolid.data[0][I] = 0.2  # TODO: Need to be set each time
             elif I[0] > self.res[0] - 1 and self.boundary_types[0, 1] == level_set_utils.SOLID:
                 self.mac_usolid.data[0][I] = 0
             else:
@@ -361,6 +361,7 @@ class NeuralLevelSet2D:
     def init_levelset(self):
         self.init_constant_phi(1e12)
 
+        # TODO: Need to be set each time
         # polar controller init: phi -> polar_controller
         # for i in ti.static(range(self.polar_num)):
         #     self.polar_controllers[i].calculate_area()
@@ -369,7 +370,7 @@ class NeuralLevelSet2D:
         # self.init_phi(self.polar_centers)
 
         # amplifier init: phi -> amplifier
-        # self.init_amplifier_phi(self.amplifier_p1_p2_p3y)
+        self.init_amplifier_phi(self.amplifier_p1_p2_p3y)
 
         # ellipse init: phi -> ellipse
         # self.init_ellipse_phi(
@@ -397,13 +398,14 @@ class NeuralLevelSet2D:
         # mac_alpha.grad -> phi.grad
         self.init_mac_alpha.grad()
 
+        # TODO: Need to be set each time
         # phi.grad -> radius.grad
         # self.init_phi.grad(self.polar_centers)
         # for i in ti.static(range(self.polar_num)):
         #     self.polar_controllers[i].calculate_ratio.grad()
         #     self.polar_controllers[i].calculate_area.grad()
 
-        # self.init_amplifier_phi.grad(self.amplifier_p1_p2_p3y)
+        self.init_amplifier_phi.grad(self.amplifier_p1_p2_p3y)
 
         # self.init_ellipse_phi.grad(
         #     center=ti.Vector([0.25, 0.5]),
@@ -423,8 +425,10 @@ class NeuralLevelSet2D:
             self.polar_controllers[i].clear_grad()
 
         self.plate_params.grad.fill(0)
+        self.amplifier_p1_p2_p3y.grad.fill(0)
 
     def get_shape(self):
+        # TODO: Need to be set each time
         # return [self.radius.shape]
         # return [self.k.shape]
         # return sum([self.polar_controllers[i].get_shape() for i in range(self.polar_num)], [])
@@ -436,6 +440,7 @@ class NeuralLevelSet2D:
         # return [self.plate_params.shape]
 
     def get_parameter(self):
+        # TODO: Need to be set each time
         # return [self.radius]
         # return [self.k]
         # return sum([self.polar_controllers[i].get_parameter() for i in range(self.polar_num)], [])
@@ -448,26 +453,32 @@ class NeuralLevelSet2D:
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
-        # ckpt = np.load(ckpt_path)
+        # TODO: Need to be set each time
+        ckpt = np.load(ckpt_path)
         # self.radius.from_numpy(ckpt["radius"])
         # self.k.from_numpy(ckpt["k"])
         # self.polar_centers.from_numpy(ckpt["polar_centers"])
         # self.plate_params.from_numpy(ckpt["plate_params"])
-        # print("Neural level set loaded from ", ckpt_path)
-        for i in range(self.polar_num):
-            self.polar_controllers[i].load_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
+        self.amplifier_p1_p2_p3y.from_numpy(ckpt["amplifier_p1_p2_p3y"])
+        print("Neural level set loaded from ", ckpt_path)
+
+        # for i in range(self.polar_num):
+        #     self.polar_controllers[i].load_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
 
     def save_ckpts(self, ckpt_path):
-        # ckpt = {
-        #     "radius": self.radius.to_numpy(),
-        #     "k": self.k.to_numpy(),
-        #     "polar_centers": self.polar_centers.to_numpy(),
-        #     "plate_params": self.plate_params.to_numpy(),
-        # }
-        # np.savez(ckpt_path, **ckpt)
-        # print("Neural level set saved to ", ckpt_path)
-        for i in range(self.polar_num):
-            self.polar_controllers[i].save_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
+        # TODO: Need to be set each time
+        ckpt = {
+            # "radius": self.radius.to_numpy(),
+            # "k": self.k.to_numpy(),
+            # "polar_centers": self.polar_centers.to_numpy(),
+            # "plate_params": self.plate_params.to_numpy(),
+            "amplifier_p1_p2_p3y": self.amplifier_p1_p2_p3y.to_numpy(),
+        }
+        np.savez(ckpt_path, **ckpt)
+        print("Neural level set saved to ", ckpt_path)
+
+        # for i in range(self.polar_num):
+        #     self.polar_controllers[i].save_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
 
     def save_levelset(self, base_dir, idx=0):
         # write phi
@@ -1014,7 +1025,7 @@ class NeuralLevelSet3D:
 
         for I in ti.grouped(self.mac_usolid.data[1]):
             if I[1] < 1 and self.boundary_types[1, 0] == level_set_utils.SOLID:
-                self.mac_usolid.data[1][I] = 0  # TODO: need to be changed
+                self.mac_usolid.data[1][I] = 0  # TODO: Need to be set each time
             elif I[1] > self.res[1] - 1 and self.boundary_types[1, 1] == level_set_utils.SOLID:
                 self.mac_usolid.data[1][I] = 0
             else:
@@ -1060,6 +1071,7 @@ class NeuralLevelSet3D:
 
     # * Main function
     def init_levelset(self):
+        # TODO: Need to be set each time
         # phi init
         # NOTE: phi cannot be overlayed due to the autograd limitation
         # for i in ti.static(range(self.controller_num)):
@@ -1092,6 +1104,7 @@ class NeuralLevelSet3D:
         # cell normal.grad -> phi.grad
         self.init_cell_normal.grad()
 
+        # TODO: Need to be set each time
         # phi.grad -> controller.grad
         # self.init_phi.grad()
         # for i in ti.static(range(self.controller_num)):
@@ -1116,12 +1129,14 @@ class NeuralLevelSet3D:
         self.obj_thetas.grad.fill(0)
 
     def get_shape(self):
+        # TODO: Need to be set each time
         # return [self.radius.shape]
         # return sum([self.section_controllers[i].get_shape() for i in range(self.controller_num)], [])
         # return [self.obj_thetas.shape, self.obj_offset.shape]
         return [self.obj_thetas.shape]
 
     def get_parameter(self):
+        # TODO: Need to be set each time
         # return [self.radius]
         # return sum([self.section_controllers[i].get_parameter() for i in range(self.controller_num)], [])
         # return [self.obj_thetas, self.obj_offset]
@@ -1134,16 +1149,19 @@ class NeuralLevelSet3D:
         print("Level set loaded from ", levelset_path)
 
     def load_ckpts(self, ckpt_path):
+        # TODO: Need to be set each time
         ckpt = np.load(ckpt_path)
         self.radius.from_numpy(ckpt["radius"])
         self.center.from_numpy(ckpt["center"])
         self.obj_thetas.from_numpy(ckpt["obj_thetas"])
         self.obj_offset.from_numpy(ckpt["obj_offset"])
         print("Neural level set loaded from ", ckpt_path)
+
         # for i in range(self.controller_num):
         #     self.section_controllers[i].load_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
 
     def save_ckpts(self, ckpt_path):
+        # TODO: Need to be set each time
         ckpt = {
             "radius": self.radius.to_numpy(),
             "center": self.center.to_numpy(),

@@ -278,10 +278,13 @@ def init_grid_u_from_coarse3D_cubic(
 
 # Velocity initialization functions
 @ti.kernel
-def constant_vel_func(vf: ti.template(), value: ti.template()):
-    # for I in ti.grouped(vf):
-    #     vf[I] = value
+def constant_vel_func2D(vf: ti.template(), value: ti.template()):
+    for I in ti.grouped(vf):
+        vf[I] = ti.Vector([value[0], value[1]])
 
+
+@ti.kernel
+def constant_vel_func3D(vf: ti.template(), value: ti.template()):
     for I in ti.grouped(vf):
         vf[I] = ti.Vector([value[0], value[1], value[2]])
 

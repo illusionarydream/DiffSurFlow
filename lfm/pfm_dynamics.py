@@ -58,8 +58,9 @@ class PfmDynamics:
 
         # * Define function dimension
         if self.dim == 2:
-            self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
-            # self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
+            # TODO: Need to be set each time
+            # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
+            self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
             level_set_cls = NeuralLevelSet2D
             MGPCG_cls = MGPCG_2
             self.calc_max_speed = self.calc_max_speed2D
@@ -76,6 +77,7 @@ class PfmDynamics:
             self.apply_smoke_boundary = self.apply_smoke_boundary2D
 
         elif self.dim == 3:
+            # TODO: Need to be set each time
             self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
             # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for 3D
             level_set_cls = NeuralLevelSet3D
