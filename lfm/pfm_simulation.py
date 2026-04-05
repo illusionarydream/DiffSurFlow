@@ -41,8 +41,9 @@ class Simulator:
                 "N": self.reinit_every,
                 "steps_shape": self.steps_shape,
                 "use_gradient_descent": self.use_gradient_descent,
+                # ? debug: whether to do shape optimization.
                 "use_update_alpha": self.use_update_alpha,
-                # ? debug
+                # ? debug: used for multi-resolution grid_init_u
                 "coarse_scale": self.coarse_scale,
             }
         )
