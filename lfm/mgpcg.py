@@ -566,17 +566,14 @@ class MGPCG_2(MGPCG):
         Neumann boundary conditions:
         mac_types == SOLID =>
         u.grad = 0.0;
-        u_solid.grad = u.grad.
-        ! Maybe only useful for Neumann BC.
+        NOTE: we ignore the u_solid gradient update.
         """
         for i, j in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2]):
             if self.mac_types[0].data[0][i, j] == level_set_utils.SOLID:
-                self.mac_usolid.data[0].grad[i, j] += u_horizontal.grad[t, i, j]
                 u_horizontal.grad[t, i, j] = 0.0
 
         for i, j in ti.ndrange(u_vertical.shape[1], u_vertical.shape[2]):
             if self.mac_types[0].data[1][i, j] == level_set_utils.SOLID:
-                self.mac_usolid.data[1].grad[i, j] += u_vertical.grad[t, i, j]
                 u_vertical.grad[t, i, j] = 0.0
 
     @ti.kernel
@@ -625,7 +622,6 @@ class MGPCG_2(MGPCG):
         """
         p.grad = div u*.grad
         laplace y = -p.grad
-        assume u_solid.grad = 0.0
         """
         for i, j in self.u_div:
             if self.cell_types[0][i, j] == level_set_utils.FLUID:
@@ -691,11 +687,10 @@ class MGPCG_2(MGPCG):
         use_update_alpha: bool,
     ):
         """
-        some gradient will be transferred to u_solid in apply_bc step.
         u.grad = u*.grad + grad y * alpha
-        u_solid.grad = - grad y * alpha
         alpha.grad = grad y * (u - u_solid - grad p)
         NOTE: if use_update_alpha is False, there's no need to store mac_u (divergent field).
+        NOTE: we ignore the u_solid gradient update: u_solid.grad = - grad y * alpha.
         """
         u_dim, v_dim = self.p.shape
         for i, j in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2]):
@@ -711,7 +706,6 @@ class MGPCG_2(MGPCG):
                 yr, pr = 0, 0
 
             u_x.grad[t, i, j] += u_horizontal.grad[t, i, j] + (yr - yl) * self.mac_alpha[0].data[0][i, j]
-            self.mac_usolid.data[0].grad[i, j] -= (yr - yl) * self.mac_alpha[0].data[0][i, j]
 
             # if Fluid-Fluid/Empty: ux_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[0][i, j] != level_set_utils.SOLID and use_update_alpha:
@@ -730,7 +724,7 @@ class MGPCG_2(MGPCG):
                 yt, pt = 0, 0
 
             u_y.grad[t, i, j] += u_vertical.grad[t, i, j] + (yt - yb) * self.mac_alpha[0].data[1][i, j]
-            self.mac_usolid.data[1].grad[i, j] -= (yt - yb) * self.mac_alpha[0].data[1][i, j]
+
             # if Fluid-Fluid/Empty: uy_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[1][i, j] != level_set_utils.SOLID and use_update_alpha:
                 self.mac_alpha[0].data[1].grad[i, j] += (u_y[t, i, j] - self.mac_usolid.data[1][i, j] - (pt - pb)) * (yt - yb)
@@ -780,20 +774,19 @@ class MGPCG_2(MGPCG):
         """
         u_prime.grad -> u.grad
         u_prime.grad -> u_alpha.grad
-        u_alpha.grad -> u_solid.grad
         """
         # ? debug: whether to do shape optimization.
         use_update_alpha = self.use_update_alpha & use_update_alpha
 
-        # u*.grad -> u_solid.grad
+        # apply bc for u*.grad
         self.apply_bc_adjoint(*mac_uprime.data, t)
         # div_p = div alpha * u*.grad
         self.divergence_adjoint(*mac_uprime.data, pressure, t)
         # laplacian alpha * y = div_p, get scalar field y.
         self.solve_pressure_MGPCG(verbose=verbose)
-        # u*.grad -> u.grad, alpha.grad, u_solid.grad
+        # u*.grad -> u.grad, alpha.grad
         self.subtract_y_adjoint(*mac_uprime.data, *mac_u.data, pressure, t, use_update_alpha)
-        # u.grad -> u_solid.grad
+        # apply bc for u.grad
         self.apply_bc_adjoint(*mac_u.data, t)
 
 
@@ -863,22 +856,18 @@ class MGPCG_3(MGPCG):
         Neumann boundary conditions:
         mac_types == SOLID =>
         u.grad = 0.0;
-        u_solid.grad = u.grad.
-        ! Maybe only useful for Neumann BC.
+        NOTE: we ignore the u_solid gradient update.
         """
         for i, j, k in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2], u_horizontal.shape[3]):
             if self.mac_types[0].data[0][i, j, k] == level_set_utils.SOLID:
-                self.mac_usolid.data[0].grad[i, j, k] += u_horizontal.grad[t, i, j, k]
                 u_horizontal.grad[t, i, j, k] = 0.0
 
         for i, j, k in ti.ndrange(u_vertical.shape[1], u_vertical.shape[2], u_vertical.shape[3]):
             if self.mac_types[0].data[1][i, j, k] == level_set_utils.SOLID:
-                self.mac_usolid.data[1].grad[i, j, k] += u_vertical.grad[t, i, j, k]
                 u_vertical.grad[t, i, j, k] = 0.0
 
         for i, j, k in ti.ndrange(u_depth.shape[1], u_depth.shape[2], u_depth.shape[3]):
             if self.mac_types[0].data[2][i, j, k] == level_set_utils.SOLID:
-                self.mac_usolid.data[2].grad[i, j, k] += u_depth.grad[t, i, j, k]
                 u_depth.grad[t, i, j, k] = 0.0
 
     @ti.kernel
@@ -1023,11 +1012,10 @@ class MGPCG_3(MGPCG):
         use_update_alpha: bool,
     ):
         """
-        some gradient will be transferred to u_solid in apply_bc step.
         u.grad = u*.grad + grad y * alpha
-        u_solid.grad = - grad y * alpha
         alpha.grad = grad y * (u - u_solid - grad p)
         NOTE: if use_update_alpha is False, there's no need to store mac_u (divergent field).
+        NOTE: we ignore the u_solid gradient update for non-Neumann BC: u_solid.grad = - grad y * alpha.
         """
         u_dim, v_dim, w_dim = self.p.shape
         for i, j, k in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2], u_horizontal.shape[3]):
@@ -1043,7 +1031,6 @@ class MGPCG_3(MGPCG):
                 yr, pr = 0, 0
 
             u_x.grad[t, i, j, k] += u_horizontal.grad[t, i, j, k] + (yr - yl) * self.mac_alpha[0].data[0][i, j, k]
-            self.mac_usolid.data[0].grad[i, j, k] -= (yr - yl) * self.mac_alpha[0].data[0][i, j, k]
 
             # if Fluid-Fluid/Empty: ux_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[0][i, j, k] != level_set_utils.SOLID and use_update_alpha:
@@ -1062,7 +1049,6 @@ class MGPCG_3(MGPCG):
                 yt, pt = 0, 0
 
             u_y.grad[t, i, j, k] += u_vertical.grad[t, i, j, k] + (yt - yb) * self.mac_alpha[0].data[1][i, j, k]
-            self.mac_usolid.data[1].grad[i, j, k] -= (yt - yb) * self.mac_alpha[0].data[1][i, j, k]
 
             # if Fluid-Fluid/Empty: uy_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[1][i, j, k] != level_set_utils.SOLID and use_update_alpha:
@@ -1081,7 +1067,6 @@ class MGPCG_3(MGPCG):
                 yf, pf = 0, 0
 
             u_z.grad[t, i, j, k] += u_depth.grad[t, i, j, k] + (yf - yn) * self.mac_alpha[0].data[2][i, j, k]
-            self.mac_usolid.data[2].grad[i, j, k] -= (yf - yn) * self.mac_alpha[0].data[2][i, j, k]
 
             # if Fluid-Fluid/Empty: uz_alpha.grad = - grad y * (u - u_solid - grad p)
             if self.mac_types[0].data[2][i, j, k] != level_set_utils.SOLID and use_update_alpha:
@@ -1134,18 +1119,17 @@ class MGPCG_3(MGPCG):
         """
         u_prime.grad -> u.grad
         u_prime.grad -> u_alpha.grad
-        u_alpha.grad -> u_solid.grad
         """
         # ? debug: whether to do shape optimization.
         use_update_alpha = self.use_update_alpha & use_update_alpha
 
-        # u*.grad -> u_solid.grad
+        # apply bc for u*.grad
         self.apply_bc_adjoint(*mac_uprime.data, t)
         # div_p = div alpha * u*.grad
         self.divergence_adjoint(*mac_uprime.data, pressure, t)
         # laplacian alpha * y = div_p, get scalar field y.
         self.solve_pressure_MGPCG(verbose=verbose)
-        # u*.grad -> u.grad, alpha.grad, u_solid.grad
+        # u*.grad -> u.grad, alpha.grad
         self.subtract_y_adjoint(*mac_uprime.data, *mac_u.data, pressure, t, use_update_alpha)
-        # u.grad -> u_solid.grad
+        # apply bc for u.grad
         self.apply_bc_adjoint(*mac_u.data, t)
