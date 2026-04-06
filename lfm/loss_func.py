@@ -449,8 +449,8 @@ class LossFunc:
         #     self.U_sum[None] += (ctr_A - ctr_B).norm_sqr()
 
         # total loss
-        self.loss[None] += self.U_sum[None] + self.param_sum[None]
-        # self.loss[None] += self.U_sum[None] + self.D_sum[0] + self.param_sum[None]
+        # self.loss[None] += self.U_sum[None] + self.param_sum[None]
+        self.loss[None] += self.U_sum[None] + self.D_sum[0] + self.param_sum[None]
 
     def compute_loss(
         self,

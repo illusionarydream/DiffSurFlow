@@ -32,33 +32,8 @@ class PfmWind:
             # multi-resolution init/delta velocity
             self.coarse_scale = coarse_scale
             self.coarse_res = [r // self.coarse_scale + 1 for r in res]
-
-            self.coarse_grid_control = ti.Vector.field(
-                self.dim,
-                float,
-                shape=self.coarse_res,
-                needs_grad=self.needs_grad,
-            )
-
             self.delta_u_num = 4
-            self.grid_delta_u = [
-                ti.Vector.field(
-                    self.dim,
-                    float,
-                    shape=self.res,
-                    needs_grad=self.needs_grad,
-                )
-                for _ in range(self.delta_u_num)
-            ]
-            self.coarse_grid_delta_control = [
-                ti.Vector.field(
-                    self.dim,
-                    float,
-                    shape=self.coarse_res,
-                    needs_grad=self.needs_grad,
-                )
-                for _ in range(self.delta_u_num)
-            ]
+            self.reset_coarse()
 
         else:
             assert False, f"Unsupported velocity type: {self.velocity_type}"
@@ -66,7 +41,28 @@ class PfmWind:
     # * reset
     def reset(self):
         self.grid_init_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.needs_grad)
+
+    def reset_coarse(self):
+        # coarse grid control
+        self.grid_delta_u = [ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.needs_grad) for _ in range(self.delta_u_num)]
         self.grid_goal_u = ti.Vector.field(self.dim, float, shape=self.res)
+        self.mac_goal_u = MacField(self.dim, self.res, 1, float, float)
+
+        self.coarse_grid_control = ti.Vector.field(
+            self.dim,
+            float,
+            shape=self.coarse_res,
+            needs_grad=self.needs_grad,
+        )
+        self.coarse_grid_delta_control = [
+            ti.Vector.field(
+                self.dim,
+                float,
+                shape=self.coarse_res,
+                needs_grad=self.needs_grad,
+            )
+            for _ in range(self.delta_u_num)
+        ]
 
     # * initialization
     def init_control_params(self, ctr_X0):
@@ -144,6 +140,9 @@ class PfmWind:
                     1 / self.res[-1],
                     self.coarse_scale / self.res[-1],
                 )
+
+        else:
+            pass
 
     def init_initial_velocity_grad(self, ctr_X0):
         if self.velocity_type == "coarse_grid_control + 2x2 checkerboard" or self.velocity_type == "coarse_grid_control + 4x4 checkerboard":

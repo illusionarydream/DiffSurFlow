@@ -41,7 +41,7 @@ class Simulator:
                 "N": self.reinit_every,
                 "steps_shape": self.steps_shape,
                 "use_gradient_descent": self.use_gradient_descent,
-                # ? debug: whether to do shape optimization.
+                # ? debug: whether to do shape optimization or velocity control
                 "use_update_alpha": self.use_update_alpha,
                 # ? debug: used for multi-resolution grid_init_u
                 "coarse_scale": self.coarse_scale,
@@ -56,8 +56,8 @@ class Simulator:
 
         self.optimizer = TorchAdamOptimizer(
             # TODO: Need to be set each time
-            params_list=self.pfm_dyn.level_set.get_parameter(),
-            # params_list=self.pfm_dyn.pfm_wind.get_parameter(),
+            # params_list=self.pfm_dyn.level_set.get_parameter(),
+            params_list=self.pfm_dyn.pfm_wind.get_parameter(),
             lr=self.learning_rate,
             betas=(0.9, 0.999),
             warmup_steps=self.N_iters * 0.1,
@@ -95,8 +95,8 @@ class Simulator:
         # TODO: Need to be set each time
         if self.file_path is not None:
             # self.pfm_dyn.pfm_wind.load_ckpts(self.file_path)
-            # self.pfm_dyn.pfm_wind.load_ckpts_low_res(self.file_path)
-            self.pfm_dyn.level_set.load_ckpts(self.file_path)
+            self.pfm_dyn.pfm_wind.load_ckpts_low_res(self.file_path)
+            # self.pfm_dyn.level_set.load_ckpts(self.file_path)
 
         print("[LOAD] Done\n")
 
@@ -105,6 +105,19 @@ class Simulator:
         print("[INIT] Start initialization")
         # * Initialize the levelset
         self.pfm_dyn.level_set.init_levelset()
+
+        # TODO: Need to be set each time
+        # ? ensure the goal velocity field is divergence-free
+        self.split_central_vector_with_time(
+            self.pfm_dyn.pfm_wind.grid_goal_u,
+            *self.pfm_dyn.pfm_wind.mac_goal_u.data,
+            t=0,
+        )
+        self.pfm_dyn.solver.Poisson(
+            mac_u=self.pfm_dyn.pfm_wind.mac_goal_u,
+            pressure=self.pfm_dyn.pfm_grid.grid_p,
+            t=0,
+        )
 
         # * Initialize the velocity
         # init grid_init_u
@@ -168,20 +181,20 @@ class Simulator:
         # TODO: Need to be set each time
         # ? case1: wind optimization
         # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
-        # self.split_central_vector_with_time.grad(
-        #     self.pfm_dyn.pfm_wind.grid_init_u,
-        #     *self.pfm_dyn.pfm_grid.mac_u.data,
-        #     t=0,
-        # )
+        self.split_central_vector_with_time.grad(
+            self.pfm_dyn.pfm_wind.grid_init_u,
+            *self.pfm_dyn.pfm_grid.mac_u.data,
+            t=0,
+        )
 
         # grid_init_u.grad 0(0) -> controller.grad
-        # self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
-        #     ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
-        # )
+        self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
+            ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
+        )
 
         # ? case2: karman vortex street optimization
         # mac_alpha.grad -> controller.grad
-        self.pfm_dyn.level_set.init_levelset_grad()
+        # self.pfm_dyn.level_set.init_levelset_grad()
 
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
@@ -267,12 +280,12 @@ class Simulator:
             if self.use_gradient_descent:
                 # TODO: Need to be set each time
                 # save control parameters
-                # self.pfm_dyn.pfm_wind.save_ckpts(
-                #     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
-                # )
-                self.pfm_dyn.level_set.save_ckpts(
+                self.pfm_dyn.pfm_wind.save_ckpts(
                     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
                 )
+                # self.pfm_dyn.level_set.save_ckpts(
+                #     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
+                # )
             else:
                 # save grid_u
                 np.save(
@@ -500,17 +513,17 @@ class Simulator:
         #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
         #     time_step=episode_idx,
         # )
-        self.loss_func.compute_U_MSE2D(
-            *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
-            *self.pfm_dyn.level_set.mac_alpha[0].data,
-            time_step=episode_idx,
-        )
-        # self.loss_func.compute_UV_MSE2D(
+        # self.loss_func.compute_U_MSE2D(
         #     *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
-        #     *self.pfm_dyn.pfm_wind.mac_goal_u.data,
-        #     u_step=episode_idx,
-        #     v_step=0,
+        #     *self.pfm_dyn.level_set.mac_alpha[0].data,
+        #     time_step=episode_idx,
         # )
+        self.loss_func.compute_UV_MSE2D(
+            *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
+            *self.pfm_dyn.pfm_wind.mac_goal_u.data,
+            u_step=episode_idx,
+            v_step=0,
+        )
         # self.loss_func.compute_U_MSE3D(
         #     *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
         #     *self.pfm_dyn.level_set.mac_alpha[0].data,
@@ -537,8 +550,8 @@ class Simulator:
         # compute the final loss
         self.loss_func.compute_loss(
             # TODO: Need to be set each time
-            param_list=self.pfm_dyn.level_set.get_parameter(),
-            # param_list=self.pfm_dyn.pfm_wind.get_parameter(),
+            # param_list=self.pfm_dyn.level_set.get_parameter(),
+            param_list=self.pfm_dyn.pfm_wind.get_parameter(),
             verbose=verbose,
             save_path=self.lossdir,
         )

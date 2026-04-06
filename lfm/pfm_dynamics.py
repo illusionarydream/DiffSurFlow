@@ -59,8 +59,8 @@ class PfmDynamics:
         # * Define function dimension
         if self.dim == 2:
             # TODO: Need to be set each time
-            # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
-            self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
+            self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
+            # self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
             level_set_cls = NeuralLevelSet2D
             MGPCG_cls = MGPCG_2
             self.calc_max_speed = self.calc_max_speed2D
@@ -101,7 +101,7 @@ class PfmDynamics:
             res=self.res,
             dx=self.dx,
             boundary_types=self.boundary_types,
-            shape_type="amplifier",  # TODO: Need to be set each time
+            shape_type="dirichlet",  # TODO: Need to be set each time
             base_level=3,
             needs_grad=self.use_gradient_descent,
         )
@@ -110,7 +110,7 @@ class PfmDynamics:
         self.pfm_wind = PfmWind(
             dim=self.dim,
             res=self.res,
-            velocity_type="zero",  # TODO: Need to be set each time
+            velocity_type="coarse_grid_control + 2x2 checkerboard",  # TODO: Need to be set each time
             coarse_scale=self.coarse_scale,
             needs_grad=self.use_gradient_descent,
         )
