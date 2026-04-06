@@ -101,7 +101,7 @@ class PfmDynamics:
             res=self.res,
             dx=self.dx,
             boundary_types=self.boundary_types,
-            shape_types="amplifier",
+            shape_type="amplifier",  # TODO: Need to be set each time
             base_level=3,
             needs_grad=self.use_gradient_descent,
         )
@@ -110,6 +110,7 @@ class PfmDynamics:
         self.pfm_wind = PfmWind(
             dim=self.dim,
             res=self.res,
+            velocity_type="zero",  # TODO: Need to be set each time
             coarse_scale=self.coarse_scale,
             needs_grad=self.use_gradient_descent,
         )
@@ -119,7 +120,7 @@ class PfmDynamics:
         self.grid_intp = GridInterpolator(
             dim=self.dim,
             dx=self.dx,
-            c_dx=self.dx,  # c_dx=self.pfm_grid.c_dx,
+            c_dx=self.dx,  # ! c_dx=self.pfm_grid.c_dx since assuming no passive field.
             mac_alpha=self.level_set.mac_alpha,
             cell_type=self.level_set.cell_type[0],
             use_update_alpha=self.use_update_alpha,

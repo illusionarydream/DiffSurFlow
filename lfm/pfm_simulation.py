@@ -106,32 +106,25 @@ class Simulator:
         # * Initialize the levelset
         self.pfm_dyn.level_set.init_levelset()
 
-        # ? ensure the goal velocity field is divergence-free
-        self.pfm_dyn.solver.Poisson(
-            mac_u=self.pfm_dyn.pfm_wind.mac_goal_u,
-            pressure=self.pfm_dyn.pfm_grid.grid_p,
-            t=0,
-        )
-
         # * Initialize the velocity
         # init grid_init_u
         self.pfm_dyn.pfm_wind.init_initial_velocity(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
-        # grid_init_u -> mac_u* 0(0)
+        # grid_init_u -> mac_u* (0)
         self.split_central_vector_with_time(
             self.pfm_dyn.pfm_wind.grid_init_u,
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
-        # Poisson solver to get mac_u 0(0)
+        # Poisson solver to get mac_u (0)
         self.pfm_dyn.solver.Poisson(
             mac_u=self.pfm_dyn.pfm_grid.mac_u,
             pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
         )
 
-        # Save to the checkpoint: mac_u 0(0) -> mac_u_ckpt 0(0)
+        # Save to the checkpoint: mac_u (0) -> mac_u_ckpt (0)
         self.pfm_dyn.save_checkpoint(tU=0, tC=0)
 
         # * Output the initial state
@@ -161,15 +154,15 @@ class Simulator:
         )
 
         # * Backpropagation of the initial state
-        # mac_u_ckpt.grad 0(0) -> mac_u 0(0)
+        # mac_u_ckpt.grad (0) -> mac_u (0)
         self.pfm_dyn.save_checkpoint_grad(tU=0, tC=0)
 
-        # mac_u.grad 0(0) -> mac_u 0(0)
+        # mac_u.grad (0) -> mac_u (0)
         self.pfm_dyn.solver.Poisson_adjoint(
             mac_u=self.pfm_dyn.pfm_grid.mac_u,
             pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
-            use_update_alpha=True,  # TODO: whether update alpha?
+            use_update_alpha=self.use_update_alpha,
         )
 
         # TODO: Need to be set each time
@@ -198,15 +191,20 @@ class Simulator:
     ###########################
 
     def visualize_forward(self, frame_idx: int, inner_idx: int):
-        # * output the energy of the frame
+        # * output the grid velocity and vorticity
         self.get_central_vector_with_time_and_alpha(
             *self.pfm_dyn.pfm_grid.mac_u.data,
             self.pfm_dyn.pfm_grid.grid_u,
             *self.pfm_dyn.level_set.mac_alpha[0].data,
             t=inner_idx,
         )
+        self.curl(
+            self.pfm_dyn.pfm_grid.grid_u,
+            self.pfm_dyn.pfm_grid.grid_w,
+            self.pfm_dyn.dx,
+        )
 
-        # compute the energy of the frame
+        # * output the energy of the frame
         u_np = self.pfm_dyn.pfm_grid.mac_u.to_numpy(inner_idx)
         if self.dim == 2:
             energy = np.sum(u_np[0] ** 2) / ((self.pfm_dyn.res[0] + 1) * self.pfm_dyn.res[1]) + np.sum(u_np[1] ** 2) / (
@@ -225,7 +223,6 @@ class Simulator:
         # * output the grid velocity, vorticity and pressure
         if self.use_save_grid:
             # grid vorticity and grid velocity
-            self.curl(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
             write_grid_vtk(
                 self.pfm_dyn.pfm_grid.res,
                 self.pfm_dyn.pfm_grid.dx,
@@ -237,36 +234,32 @@ class Simulator:
                 self.griddir + "/cell_" + str(frame_idx),
             )
 
+            # TODO: Need to be set each time
             # ? debug: save the goal grid velocity field
-            self.get_central_vector_with_time_and_alpha(
-                *self.pfm_dyn.pfm_wind.mac_goal_u.data,
-                self.pfm_dyn.pfm_grid.grid_u,
-                *self.pfm_dyn.level_set.mac_alpha[0].data,
-                t=0,
-            )
-            self.curl(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
-            write_grid_vtk(
-                self.pfm_dyn.pfm_grid.res,
-                self.pfm_dyn.pfm_grid.dx,
-                {
-                    "u": self.pfm_dyn.pfm_grid.grid_u,
-                    "vort": self.pfm_dyn.pfm_grid.grid_w,
-                },
-                self.griddir + "/grid_goal_u_" + str(frame_idx),
-            )
+            # copy_to(self.pfm_dyn.pfm_wind.grid_goal_u, self.pfm_dyn.pfm_grid.grid_u)
+            # self.curl(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
+            # write_grid_vtk(
+            #     self.pfm_dyn.pfm_grid.res,
+            #     self.pfm_dyn.pfm_grid.dx,
+            #     {
+            #         "u": self.pfm_dyn.pfm_grid.grid_u,
+            #         "vort": self.pfm_dyn.pfm_grid.grid_w,
+            #     },
+            #     self.griddir + "/grid_goal_u_" + str(frame_idx),
+            # )
 
             # ? debug: save the initial velocity field
-            copy_to(self.pfm_dyn.pfm_wind.grid_init_u, self.pfm_dyn.pfm_grid.grid_u)
-            self.curl(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
-            write_grid_vtk(
-                self.pfm_dyn.pfm_grid.res,
-                self.pfm_dyn.pfm_grid.dx,
-                {
-                    "u": self.pfm_dyn.pfm_grid.grid_u,
-                    "vort": self.pfm_dyn.pfm_grid.grid_w,
-                },
-                self.griddir + "/grid_init_u_" + str(frame_idx),
-            )
+            # copy_to(self.pfm_dyn.pfm_wind.grid_init_u, self.pfm_dyn.pfm_grid.grid_u)
+            # self.curl(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
+            # write_grid_vtk(
+            #     self.pfm_dyn.pfm_grid.res,
+            #     self.pfm_dyn.pfm_grid.dx,
+            #     {
+            #         "u": self.pfm_dyn.pfm_grid.grid_u,
+            #         "vort": self.pfm_dyn.pfm_grid.grid_w,
+            #     },
+            #     self.griddir + "/grid_init_u_" + str(frame_idx),
+            # )
 
         # * output the checkpoint: mac velocity
         if self.use_save_ckpt:

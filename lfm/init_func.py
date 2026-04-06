@@ -371,7 +371,7 @@ def generate_random_vortices_list(
     return params.reshape(-1)
 
 
-def generate_8x8_vortex_lattice():
+def generate_4x4_vortex_lattice():
     neg_idx = {
         (0, 0),
         (1, 1),
