@@ -366,12 +366,12 @@ class Simulator:
         # * Stage3: Reinitialization
         self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every)
 
-        # Save the checkpoint: mac_u n(n+1) -> mac_u_ckpt episode_idx+1
-        self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
-
         # compute intermediate loss
         if self.use_gradient_descent and self.use_intermediate_loss:
             self.compute_intermediate_loss(episode_idx, True)
+
+        # Save the checkpoint: mac_u n(n+1) -> mac_u_ckpt episode_idx+1
+        self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
         ti.sync()
         end_time = time.time()
@@ -389,12 +389,12 @@ class Simulator:
             self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every, use_fast_recover=self.use_fast_recover)
 
         def backward(dt):
+            # mac_u_ckpt.grad episode_idx+1 -> mac_u n(n+1)
+            self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
+
             # intermediate loss
             if self.use_intermediate_loss:
                 self.compute_intermediate_loss_grad(episode_idx, True)
-
-            # mac_u_ckpt.grad episode_idx+1 -> mac_u n(n+1)
-            self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
             # * PASS1: final velocity -> initial velocity, flow-map-related variables
             self.pfm_dyn.BFECC_grad(dt=dt, N=self.reinit_every)
@@ -459,10 +459,22 @@ class Simulator:
     def compute_intermediate_loss(self, episode_idx: int, verbose: bool):
         episode_offset = episode_idx - self.intermediate_loss_start
         if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
-            # self.loss_func.compute_U_MSE3D(
-            #     *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
+            # TODO: Need to be set each time
+            # self.loss_func.compute_U_MSE2D(
+            #     *self.pfm_dyn.pfm_grid.mac_u.data,
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
-            #     time_step=episode_idx + 1,
+            #     time_step=self.reinit_every + 1,
+            # )
+            self.loss_func.compute_UV_MSE2D(
+                *self.pfm_dyn.pfm_grid.mac_u.data,
+                *self.pfm_dyn.pfm_wind.mac_goal_u.data,
+                u_step=self.reinit_every + 1,
+                v_step=0,
+            )
+            # self.loss_func.compute_U_MSE3D(
+            #     *self.pfm_dyn.pfm_grid.mac_u.data,
+            #     *self.pfm_dyn.level_set.mac_alpha[0].data,
+            #     time_step=self.reinit_every + 1,
             # )
             # self.loss_func.compute_pressure3D(
             #     self.pfm_dyn.pfm_grid.grid_p,
@@ -471,7 +483,7 @@ class Simulator:
             #     self.pfm_dyn.level_set.cell_index,
             #     self.pfm_dyn.level_set.cell_normal,
             #     delta_t=self.pfm_dyn.curr_dt[episode_idx],
-            #     P_step=self.reinit_every // 2 + 1,
+            #     P_step=self.reinit_every // 2,
             #     loss_idx=self.intermediate_loss_idx,
             # )
             self.intermediate_loss_idx += 1
@@ -483,10 +495,22 @@ class Simulator:
 
     def compute_intermediate_loss_grad(self, episode_idx: int, verbose: bool):
         if episode_idx in self.intermediate_loss_list:
-            # self.loss_func.compute_U_MSE3D.grad(
-            #     *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
+            # TODO: Need to be set each time
+            # self.loss_func.compute_U_MSE2D.grad(
+            #     *self.pfm_dyn.pfm_grid.mac_u.data,
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
-            #     time_step=episode_idx + 1,
+            #     time_step=self.reinit_every + 1,
+            # )
+            self.loss_func.compute_UV_MSE2D.grad(
+                *self.pfm_dyn.pfm_grid.mac_u.data,
+                *self.pfm_dyn.pfm_wind.mac_goal_u.data,
+                u_step=self.reinit_every + 1,
+                v_step=0,
+            )
+            # self.loss_func.compute_U_MSE3D.grad(
+            #     *self.pfm_dyn.pfm_grid.mac_u.data,
+            #     *self.pfm_dyn.level_set.mac_alpha[0].data,
+            #     time_step=self.reinit_every + 1,
             # )
             # self.loss_func.compute_pressure3D.grad(
             #     self.pfm_dyn.pfm_grid.grid_p,
@@ -495,61 +519,20 @@ class Simulator:
             #     self.pfm_dyn.level_set.cell_index,
             #     self.pfm_dyn.level_set.cell_normal,
             #     delta_t=self.pfm_dyn.curr_dt[episode_idx],
-            #     P_step=self.reinit_every // 2 + 1,
-            #     loss_idx=self.intermediate_loss_list.index(episode_idx),
+            #     P_step=self.reinit_every // 2,
+            #     loss_idx=self.reinit_every + 1,
             # )
             if verbose:
                 print(f"[Backprop] Compute intermediate loss grad at episode {episode_idx}.\n")
 
     def compute_loss(self, episode_idx: int, verbose=False):
+        # NOTE: compute the final loss from intermediate losses.
         # TODO: Need to be set each time
-        # self.loss_func.compute_smokeAB_MSE3D(
-        #     smoke_a=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-        #     smoke_b=self.pfm_dyn.pfm_grid.grid_c_goal,
-        #     A_step=episode_idx,
-        #     B_step=0,
-        # )
-        # self.loss_func.compute_smoke_MSE2D(
-        #     smoke=self.pfm_dyn.pfm_grid.grid_c_ckpt,
-        #     time_step=episode_idx,
-        # )
-        # self.loss_func.compute_U_MSE2D(
-        #     *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
-        #     *self.pfm_dyn.level_set.mac_alpha[0].data,
-        #     time_step=episode_idx,
-        # )
-        self.loss_func.compute_UV_MSE2D(
-            *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
-            *self.pfm_dyn.pfm_wind.mac_goal_u.data,
-            u_step=episode_idx,
-            v_step=0,
-        )
-        # self.loss_func.compute_U_MSE3D(
-        #     *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
-        #     *self.pfm_dyn.level_set.mac_alpha[0].data,
-        #     time_step=episode_idx,
-        # )
-        # self.loss_func.compute_pressure3D(
-        #     self.pfm_dyn.pfm_grid.grid_p,
-        #     *self.pfm_dyn.level_set.mac_alpha[0].data,
-        #     *self.pfm_dyn.level_set.mac_types[0].data,
-        #     self.pfm_dyn.level_set.cell_index,
-        #     self.pfm_dyn.level_set.cell_normal,
-        #     delta_t=self.fixed_dt,
-        #     P_step=self.reinit_every // 2 + 1,
-        #     loss_idx=0,
-        # )
-        # self.intermediate_loss_list.append(episode_idx)
-
         # self.loss_func.compute_pressure_final3D(
         #     N=len(self.intermediate_loss_list),
         # )
 
-        # * Calculated in intermediate steps
-
-        # compute the final loss
         self.loss_func.compute_loss(
-            # TODO: Need to be set each time
             # param_list=self.pfm_dyn.level_set.get_parameter(),
             param_list=self.pfm_dyn.pfm_wind.get_parameter(),
             verbose=verbose,

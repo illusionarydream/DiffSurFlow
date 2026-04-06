@@ -72,6 +72,8 @@ class PfmDynamics:
             self.BFECC_adjoint = self.BFECC2D_adjoint
             self.BFECC_stablize = self.BFECC_stablize2D
             self.copy_with_time = copy2D_with_time
+            self.copy_with_src_time = copy2D_with_src_time
+            self.copy_with_dst_time = copy2D_with_dst_time
             self.RK2_scalar_BFECC = self.RK2_scalar_BFECC2D
             self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC2D_adjoint
             self.apply_smoke_boundary = self.apply_smoke_boundary2D
@@ -91,6 +93,8 @@ class PfmDynamics:
             self.BFECC_adjoint = self.BFECC3D_adjoint
             self.BFECC_stablize = self.BFECC_stablize3D
             self.copy_with_time = copy3D_with_time
+            self.copy_with_src_time = copy3D_with_src_time
+            self.copy_with_dst_time = copy3D_with_dst_time
             self.RK2_scalar_BFECC = self.RK2_scalar_BFECC3D
             self.RK2_scalar_BFECC_adjoint = self.RK2_scalar_BFECC3D_adjoint
             self.apply_smoke_boundary = self.apply_smoke_boundary3D
@@ -1665,7 +1669,14 @@ class PfmDynamics:
         mac_u tU -> store -> mac_u_ckpt tC
         """
         for d in range(self.dim):
-            self.copy_with_time(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_u_ckpt.data[d], tU, tC)
+            self.copy_with_src_time(
+                self.pfm_grid.mac_u.data[d],
+                self.pfm_grid.mac_u_ckpt_staging.data[d],
+                tU,
+            )
+        ti.sync()
+        for d in range(self.dim):
+            self.pfm_grid.mac_u_ckpt[d][tC] = self.pfm_grid.mac_u_ckpt_staging.data[d].to_numpy()
 
         # ? coarsest_z
         if self.dim == 2:
@@ -1680,7 +1691,13 @@ class PfmDynamics:
         self.reset_flow_map()
 
         for d in range(self.dim):
-            self.copy_with_time(self.pfm_grid.mac_u_ckpt.data[d], self.pfm_grid.mac_u.data[d], tC, tU)
+            self.pfm_grid.mac_u_ckpt_staging.data[d].from_numpy(self.pfm_grid.mac_u_ckpt[d][tC])
+            self.copy_with_dst_time(
+                self.pfm_grid.mac_u_ckpt_staging.data[d],
+                self.pfm_grid.mac_u.data[d],
+                tU,
+            )
+        ti.sync()
 
         # ? coarsest_z
         if use_fast_recover:
@@ -1817,11 +1834,21 @@ class PfmDynamics:
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint_grad(self, tU: int, tC: int):
         for d in range(self.dim):
-            self.copy_with_time.grad(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_u_ckpt.data[d], tU, tC)
+            self.copy_with_src_time.grad(
+                self.pfm_grid.mac_u.data[d],
+                self.pfm_grid.mac_u_ckpt_staging.data[d],
+                tU,
+            )
 
     def load_checkpoint_grad(self, tU: int, tC: int):
         for d in range(self.dim):
-            self.copy_with_time.grad(self.pfm_grid.mac_u_ckpt.data[d], self.pfm_grid.mac_u.data[d], tC, tU)
+            # clear staging grad before copy
+            self.pfm_grid.mac_u_ckpt_staging.data[d].grad.fill(0.0)
+            self.copy_with_dst_time.grad(
+                self.pfm_grid.mac_u_ckpt_staging.data[d],
+                self.pfm_grid.mac_u.data[d],
+                tU,
+            )
 
     # * MAIN FUNCTION: clear gradients
     def clear_temporary_grad(self):
@@ -1842,6 +1869,9 @@ class PfmDynamics:
         for d in range(self.dim):
             self.pfm_grid.mac_u.data[d].grad.fill(0.0)
             self.pfm_grid.mac_u_hat.data[d].grad.fill(0.0)
+
+            # checkpoint
+            self.pfm_grid.mac_u_ckpt_staging.data[d].grad.fill(0.0)
 
             self.pfm_grid.mac_psi_adj.data[d].fill(0.0)
             self.pfm_grid.mac_T_adj.data[d].fill(0.0)

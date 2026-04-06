@@ -28,7 +28,7 @@ for i in "${!res_list[@]}"; do
 done
 
 # * Amplifier 2D
-python main_pfm.py \
-    --exp_name DiffSurFlow_Amplifier2D \
-    --use_fast_recover \
-    --use_trick
+# python main_pfm.py \
+#     --exp_name DiffSurFlow_Amplifier2D \
+#     --use_fast_recover \
+#     --use_trick

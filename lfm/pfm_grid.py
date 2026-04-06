@@ -38,7 +38,6 @@ class PfmGrid:
         # velocity storage
         self.mac_u = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
         self.mac_u_hat = MacField(dim, res, 3, float, float, needs_grad=needs_grad)  # used for BFECC
-        self.mac_u_ckpt = MacField(dim, res, steps_shape[1], float, float, needs_grad=needs_grad)
 
         # flow map storage
         self.mac_phi = MacField(dim, res, 1, vecr, float)
@@ -53,6 +52,9 @@ class PfmGrid:
 
         # pressure storage: use for pressure projection gradient computation
         self.grid_p = ti.field(float, shape=(steps_shape[0], *res), needs_grad=needs_grad)
+
+        # checkpoint fields
+        self.define_checkpoint_fields()
 
         # coarsest level caching for mgpcg
         self.define_coarsest_level_solution_caching()
@@ -83,3 +85,9 @@ class PfmGrid:
         self.coarsest_z_ckpt = ti.field(float, shape=(self.steps_shape[1], *self.coarsest_z.shape))
 
         print("PfmGrid: coarsest_z shape:", self.coarsest_z.shape)
+
+    def define_checkpoint_fields(self):
+        # velocity checkpoints on CPU
+        self.mac_u_ckpt = [np.zeros((self.steps_shape[1], *self.mac_u.data[d].shape[1:]), dtype=np.float32) for d in range(self.dim)]
+        # Small GPU staging fields used to move a single checkpoint slice between GPU and CPU.
+        self.mac_u_ckpt_staging = MacField(self.dim, self.res, None, float, float, needs_grad=self.needs_grad)
