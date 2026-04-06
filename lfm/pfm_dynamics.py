@@ -1666,7 +1666,10 @@ class PfmDynamics:
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint(self, tU: int, tC: int):
         """
-        mac_u tU -> store -> mac_u_ckpt tC
+        NOTE: This tC is next episode idx.
+        - mac_u -> mac_u_ckpt tC.
+        - flow map -> flow map ckpt tC-1.
+        - coarsest_z -> coarsest_z_ckpt tC-1.
         """
         for d in range(self.dim):
             self.copy_with_src_time(
@@ -1686,10 +1689,10 @@ class PfmDynamics:
             mac_T_np = self.pfm_grid.mac_T.data[d].to_numpy()
 
             # (1, H, W, D, dim) -> (H, W, D, dim)
-            self.pfm_grid.mac_phi_ckpt[d][tC] = mac_phi_np[0]
-            self.pfm_grid.mac_psi_ckpt[d][tC] = mac_psi_np[0]
-            self.pfm_grid.mac_F_ckpt[d][tC] = mac_F_np[0]
-            self.pfm_grid.mac_T_ckpt[d][tC] = mac_T_np[0]
+            self.pfm_grid.mac_phi_ckpt[d][tC - 1] = mac_phi_np[0]
+            self.pfm_grid.mac_psi_ckpt[d][tC - 1] = mac_psi_np[0]
+            self.pfm_grid.mac_F_ckpt[d][tC - 1] = mac_F_np[0]
+            self.pfm_grid.mac_T_ckpt[d][tC - 1] = mac_T_np[0]
 
         # ? coarsest_z
         if self.dim == 2:
