@@ -196,6 +196,7 @@ class PfmWind:
         pass
 
     def init_initial_velocity_grad(self, ctr_X0):
+        # TODO: Need to be set each time
         # leapfrog velocity initialization with gradient
         # init_func.leapfrog_vel_func_modified.grad(
         #     self.grid_init_u,
@@ -242,6 +243,7 @@ class PfmWind:
             self.coarse_grid_delta_control[i].grad.fill(0.0)
 
     def get_shape(self):
+        # TODO: Need to be set each time
         # return [self.constant_velocity_control.shape]
         # return [self.grid_init_u.shape]
         # return [self.mac_init_u.data[i].shape for i in range(self.dim)]
@@ -251,6 +253,7 @@ class PfmWind:
         # return [self.vorticity_control.shape]
 
     def get_parameter(self):
+        # TODO: Need to be set each time
         # return [self.constant_velocity_control]
         # return [self.grid_init_u]
         # return [self.mac_init_u.data[i] for i in range(self.dim)]
@@ -261,6 +264,7 @@ class PfmWind:
 
     # * load and save control parameters
     def load_ckpts(self, ckpt_path):
+        # TODO: Need to be set each time
         ckpt = np.load(ckpt_path)
         # self.vorticity_control.from_numpy(ckpt["vorticity_control"])
 
@@ -278,6 +282,7 @@ class PfmWind:
         print("PfmWind control parameters loaded from", ckpt_path)
 
     def load_ckpts_low_res(self, ckpt_path):
+        # TODO: Need to be set each time
         ckpt = np.load(ckpt_path)
 
         print("PfmWind low resolution control parameters loaded from", ckpt_path)
@@ -304,6 +309,7 @@ class PfmWind:
         print("PfmWind control parameters resampled to high resolution")
 
     def save_ckpts(self, ckpt_path):
+        # TODO: Need to be set each time
         ckpt = {
             # "vorticity_control": self.vorticity_control.to_numpy(),
             # "grid_init_u": self.grid_init_u.to_numpy(),
