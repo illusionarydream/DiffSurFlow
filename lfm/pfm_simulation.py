@@ -118,22 +118,20 @@ class Simulator:
         self.pfm_dyn.pfm_wind.init_initial_velocity(
             ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
         )
-        # grid_init_u -> mac_u 0(0)
+        # grid_init_u -> mac_u* 0(0)
         self.split_central_vector_with_time(
             self.pfm_dyn.pfm_wind.grid_init_u,
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
-        # Poisson solver to get mac_uprime 0(0)
-        for d in range(self.dim):
-            self.copy_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
+        # Poisson solver to get mac_u 0(0)
         self.pfm_dyn.solver.Poisson(
-            mac_u=self.pfm_dyn.pfm_grid.mac_uprime,
+            mac_u=self.pfm_dyn.pfm_grid.mac_u,
             pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
         )
 
-        # Save to the checkpoint: mac_uprime 0(0) -> mac_uprime_ckpt 0(0)
+        # Save to the checkpoint: mac_u 0(0) -> mac_u_ckpt 0(0)
         self.pfm_dyn.save_checkpoint(tU=0, tC=0)
 
         # * Output the initial state
@@ -156,21 +154,18 @@ class Simulator:
             *self.pfm_dyn.pfm_grid.mac_u.data,
             t=0,
         )
-        for d in range(self.dim):
-            self.copy_with_time(self.pfm_dyn.pfm_grid.mac_u.data[d], self.pfm_dyn.pfm_grid.mac_uprime.data[d], 0, 0)
         self.pfm_dyn.solver.Poisson(
-            mac_u=self.pfm_dyn.pfm_grid.mac_uprime,
+            mac_u=self.pfm_dyn.pfm_grid.mac_u,
             pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
         )
 
         # * Backpropagation of the initial state
-        # mac_uprime_ckpt.grad 0(0) -> mac_uprime 0(0)
+        # mac_u_ckpt.grad 0(0) -> mac_u 0(0)
         self.pfm_dyn.save_checkpoint_grad(tU=0, tC=0)
 
-        # mac_uprime.grad 0(0) -> mac_u 0(0)
+        # mac_u.grad 0(0) -> mac_u 0(0)
         self.pfm_dyn.solver.Poisson_adjoint(
-            mac_uprime=self.pfm_dyn.pfm_grid.mac_uprime,
             mac_u=self.pfm_dyn.pfm_grid.mac_u,
             pressure=self.pfm_dyn.pfm_grid.grid_p,
             t=0,
@@ -205,14 +200,14 @@ class Simulator:
     def visualize_forward(self, frame_idx: int, inner_idx: int):
         # * output the energy of the frame
         self.get_central_vector_with_time_and_alpha(
-            *self.pfm_dyn.pfm_grid.mac_uprime.data,
+            *self.pfm_dyn.pfm_grid.mac_u.data,
             self.pfm_dyn.pfm_grid.grid_u,
             *self.pfm_dyn.level_set.mac_alpha[0].data,
             t=inner_idx,
         )
 
         # compute the energy of the frame
-        u_np = self.pfm_dyn.pfm_grid.mac_uprime.to_numpy(inner_idx)
+        u_np = self.pfm_dyn.pfm_grid.mac_u.to_numpy(inner_idx)
         if self.dim == 2:
             energy = np.sum(u_np[0] ** 2) / ((self.pfm_dyn.res[0] + 1) * self.pfm_dyn.res[1]) + np.sum(u_np[1] ** 2) / (
                 self.pfm_dyn.res[0] * (self.pfm_dyn.res[1] + 1)
@@ -241,11 +236,6 @@ class Simulator:
                 },
                 self.griddir + "/cell_" + str(frame_idx),
             )
-            # np.savez(
-            #     os.path.join(self.griddir, f"grid_{frame_idx}.npz"),
-            #     mac_ux = self.pfm_dyn.pfm_grid.mac_uprime.data[0].to_numpy()[inner_idx],
-            #     mac_uy = self.pfm_dyn.pfm_grid.mac_uprime.data[1].to_numpy()[inner_idx],
-            # )
 
             # ? debug: save the goal grid velocity field
             self.get_central_vector_with_time_and_alpha(
@@ -266,12 +256,6 @@ class Simulator:
             )
 
             # ? debug: save the initial velocity field
-            # self.get_central_vector_with_time_and_alpha(
-            #     *self.pfm_dyn.pfm_wind.mac_init_u.data,
-            #     self.pfm_dyn.pfm_grid.grid_u,
-            #     *self.pfm_dyn.level_set.mac_alpha[0].data,
-            #     t=0,
-            # )
             copy_to(self.pfm_dyn.pfm_wind.grid_init_u, self.pfm_dyn.pfm_grid.grid_u)
             self.curl(self.pfm_dyn.pfm_grid.grid_u, self.pfm_dyn.pfm_grid.grid_w, self.pfm_dyn.dx)
             write_grid_vtk(
@@ -355,7 +339,7 @@ class Simulator:
 
         start_time = time.time()
 
-        # Load the checkpoint: mac_uprime_ckpt episode_idx -> mac_uprime 0(0)
+        # Load the checkpoint: mac_u_ckpt episode_idx -> mac_u 0(0)
         self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx)
 
         # * CFL Condition: inner step in the same episode uses the same dt
@@ -376,7 +360,7 @@ class Simulator:
         # * Stage3: Reinitialization
         self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every)
 
-        # Save the checkpoint: mac_uprime n(n+1) -> mac_uprime_ckpt episode_idx+1
+        # Save the checkpoint: mac_u n(n+1) -> mac_u_ckpt episode_idx+1
         self.pfm_dyn.save_checkpoint(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
         # compute intermediate loss
@@ -403,7 +387,7 @@ class Simulator:
             if self.use_intermediate_loss:
                 self.compute_intermediate_loss_grad(episode_idx, True)
 
-            # mac_uprime_ckpt.grad episode_idx+1 -> mac_uprime n(n+1)
+            # mac_u_ckpt.grad episode_idx+1 -> mac_u n(n+1)
             self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
             # * PASS1: final velocity -> initial velocity, flow-map-related variables
@@ -412,7 +396,7 @@ class Simulator:
             # * PASS2: final velocity -> flow-map-related variables -> initial velocity
             self.pfm_dyn.Overload_grad(dt=dt, N=self.reinit_every)
 
-            # mac_uprime.grad 0(0) -> mac_uprime_ckpt.grad episode_idx
+            # mac_u.grad 0(0) -> mac_u_ckpt.grad episode_idx
             self.pfm_dyn.load_checkpoint_grad(tU=0, tC=episode_idx)
 
         # * Recover intermediate state
@@ -470,7 +454,7 @@ class Simulator:
         episode_offset = episode_idx - self.intermediate_loss_start
         if episode_offset >= 0 and episode_offset % self.intermediate_loss_every == 0:
             # self.loss_func.compute_U_MSE3D(
-            #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+            #     *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
             #     time_step=episode_idx + 1,
             # )
@@ -494,7 +478,7 @@ class Simulator:
     def compute_intermediate_loss_grad(self, episode_idx: int, verbose: bool):
         if episode_idx in self.intermediate_loss_list:
             # self.loss_func.compute_U_MSE3D.grad(
-            #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+            #     *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
             #     *self.pfm_dyn.level_set.mac_alpha[0].data,
             #     time_step=episode_idx + 1,
             # )
@@ -524,18 +508,18 @@ class Simulator:
         #     time_step=episode_idx,
         # )
         self.loss_func.compute_U_MSE2D(
-            *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+            *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
             *self.pfm_dyn.level_set.mac_alpha[0].data,
             time_step=episode_idx,
         )
         # self.loss_func.compute_UV_MSE2D(
-        #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+        #     *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
         #     *self.pfm_dyn.pfm_wind.mac_goal_u.data,
         #     u_step=episode_idx,
         #     v_step=0,
         # )
         # self.loss_func.compute_U_MSE3D(
-        #     *self.pfm_dyn.pfm_grid.mac_uprime_ckpt.data,
+        #     *self.pfm_dyn.pfm_grid.mac_u_ckpt.data,
         #     *self.pfm_dyn.level_set.mac_alpha[0].data,
         #     time_step=episode_idx,
         # )

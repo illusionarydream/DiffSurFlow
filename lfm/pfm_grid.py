@@ -37,9 +37,8 @@ class PfmGrid:
 
         # velocity storage
         self.mac_u = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
-        self.mac_uprime = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
         self.mac_u_hat = MacField(dim, res, 3, float, float, needs_grad=needs_grad)  # used for BFECC
-        self.mac_uprime_ckpt = MacField(dim, res, steps_shape[1], float, float, needs_grad=needs_grad)
+        self.mac_u_ckpt = MacField(dim, res, steps_shape[1], float, float, needs_grad=needs_grad)
 
         # flow map storage
         self.mac_phi = MacField(dim, res, 1, vecr, float)

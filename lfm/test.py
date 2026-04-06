@@ -1,16 +1,17 @@
 import taichi as ti
-from io_utils import *
 
 ti.init(arch=ti.gpu)
-shape = [1 for _ in range(3)]
 
 
 @ti.kernel
-def assign_large_arrays(M: ti.template()):
-    for I in ti.grouped(M):
-        M[I] = 1.0
+def test(A: ti.template(), B: ti.template()):
+    for i in range(A.shape[0]):
+        A[i] += B[i]
 
 
-print_gpu_memory("Initial")
-A = [ti.field(dtype=ti.f32, shape=shape) for _ in range(1)]
-print_gpu_memory("After allocation")
+A = ti.field(float, shape=10)
+A.fill(1.0)
+
+test(A, A)
+
+print(A.to_numpy())

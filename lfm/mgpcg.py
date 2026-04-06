@@ -680,8 +680,6 @@ class MGPCG_2(MGPCG):
         self,
         u_horizontal: ti.template(),
         u_vertical: ti.template(),
-        u_x: ti.template(),
-        u_y: ti.template(),
         t: int,
         use_update_alpha: bool,
     ):
@@ -698,11 +696,11 @@ class MGPCG_2(MGPCG):
 
             # boundary conditions: FLUID-AIR
             if i - 1 < 0 and self.mac_types[0].data[0][i, j] == level_set_utils.AIR:
-                yl = 0, 0
+                yl = 0
             if i >= u_dim and self.mac_types[0].data[0][i, j] == level_set_utils.AIR:
-                yr = 0, 0
+                yr = 0
 
-            u_x.grad[t, i, j] += u_horizontal.grad[t, i, j] + (yr - yl) * self.mac_alpha[0].data[0][i, j]
+            u_horizontal.grad[t, i, j] += (yr - yl) * self.mac_alpha[0].data[0][i, j]
 
             # if Fluid-Fluid/Empty: ux_alpha.grad = - grad y * (u* - u_solid)
             if self.mac_types[0].data[0][i, j] != level_set_utils.SOLID and use_update_alpha:
@@ -714,11 +712,11 @@ class MGPCG_2(MGPCG):
 
             # boundary conditions: FLUID-AIR
             if j - 1 < 0 and self.mac_types[0].data[1][i, j] == level_set_utils.AIR:
-                yb = 0, 0
+                yb = 0
             if j >= v_dim and self.mac_types[0].data[1][i, j] == level_set_utils.AIR:
-                yt = 0, 0
+                yt = 0
 
-            u_y.grad[t, i, j] += u_vertical.grad[t, i, j] + (yt - yb) * self.mac_alpha[0].data[1][i, j]
+            u_vertical.grad[t, i, j] += (yt - yb) * self.mac_alpha[0].data[1][i, j]
 
             # if Fluid-Fluid/Empty: uy_alpha.grad = - grad y * (u* - u_solid)
             if self.mac_types[0].data[1][i, j] != level_set_utils.SOLID and use_update_alpha:
@@ -765,22 +763,22 @@ class MGPCG_2(MGPCG):
         self.subtract_grad_p(*mac_u.data, t)
         self.apply_bc(*mac_u.data, t)
 
-    def Poisson_adjoint(self, mac_uprime, mac_u, pressure, t, use_update_alpha=True, verbose=False):
+    def Poisson_adjoint(self, mac_u, pressure, t, use_update_alpha=True, verbose=False):
         """
-        u_prime.grad -> u.grad
-        u_prime.grad -> u_alpha.grad
+        u*.grad -> u.grad
+        u*.grad -> u_alpha.grad
         """
         # ? debug: whether to do shape optimization.
         use_update_alpha = self.use_update_alpha & use_update_alpha
 
         # apply bc for u*.grad
-        self.apply_bc_adjoint(*mac_uprime.data, t)
+        self.apply_bc_adjoint(*mac_u.data, t)
         # div_p = div alpha * u*.grad
-        self.divergence_adjoint(*mac_uprime.data, pressure, t)
+        self.divergence_adjoint(*mac_u.data, pressure, t)
         # laplacian alpha * y = div_p, get scalar field y.
         self.solve_pressure_MGPCG(verbose=verbose)
         # u*.grad -> u.grad, alpha.grad
-        self.subtract_y_adjoint(*mac_uprime.data, *mac_u.data, t, use_update_alpha)
+        self.subtract_y_adjoint(*mac_u.data, t, use_update_alpha)
         # apply bc for u.grad
         self.apply_bc_adjoint(*mac_u.data, t)
 
@@ -999,9 +997,6 @@ class MGPCG_3(MGPCG):
         u_horizontal: ti.template(),
         u_vertical: ti.template(),
         u_depth: ti.template(),
-        u_x: ti.template(),
-        u_y: ti.template(),
-        u_z: ti.template(),
         t: int,
         use_update_alpha: bool,
     ):
@@ -1018,11 +1013,11 @@ class MGPCG_3(MGPCG):
 
             # boundary conditions: FLUID-AIR
             if i - 1 < 0 and self.mac_types[0].data[0][i, j, k] == level_set_utils.AIR:
-                yl = 0, 0
+                yl = 0
             if i >= u_dim and self.mac_types[0].data[0][i, j, k] == level_set_utils.AIR:
-                yr = 0, 0
+                yr = 0
 
-            u_x.grad[t, i, j, k] += u_horizontal.grad[t, i, j, k] + (yr - yl) * self.mac_alpha[0].data[0][i, j, k]
+            u_horizontal.grad[t, i, j, k] += (yr - yl) * self.mac_alpha[0].data[0][i, j, k]
 
             # if Fluid-Fluid/Empty: ux_alpha.grad = - grad y * (u* - u_solid)
             if self.mac_types[0].data[0][i, j, k] != level_set_utils.SOLID and use_update_alpha:
@@ -1034,11 +1029,11 @@ class MGPCG_3(MGPCG):
 
             # boundary conditions: FLUID-AIR
             if j - 1 < 0 and self.mac_types[0].data[1][i, j, k] == level_set_utils.AIR:
-                yb = 0, 0
+                yb = 0
             if j >= v_dim and self.mac_types[0].data[1][i, j, k] == level_set_utils.AIR:
-                yt = 0, 0
+                yt = 0
 
-            u_y.grad[t, i, j, k] += u_vertical.grad[t, i, j, k] + (yt - yb) * self.mac_alpha[0].data[1][i, j, k]
+            u_vertical.grad[t, i, j, k] += (yt - yb) * self.mac_alpha[0].data[1][i, j, k]
 
             # if Fluid-Fluid/Empty: uy_alpha.grad = - grad y * (u* - u_solid)
             if self.mac_types[0].data[1][i, j, k] != level_set_utils.SOLID and use_update_alpha:
@@ -1050,11 +1045,11 @@ class MGPCG_3(MGPCG):
 
             # boundary conditions: FLUID-AIR
             if k - 1 < 0 and self.mac_types[0].data[2][i, j, k] == level_set_utils.AIR:
-                yn = 0, 0
+                yn = 0
             if k >= w_dim and self.mac_types[0].data[2][i, j, k] == level_set_utils.AIR:
-                yf = 0, 0
+                yf = 0
 
-            u_z.grad[t, i, j, k] += u_depth.grad[t, i, j, k] + (yf - yn) * self.mac_alpha[0].data[2][i, j, k]
+            u_depth.grad[t, i, j, k] += (yf - yn) * self.mac_alpha[0].data[2][i, j, k]
 
             # if Fluid-Fluid/Empty: uz_alpha.grad = - grad y * (u* - u_solid)
             if self.mac_types[0].data[2][i, j, k] != level_set_utils.SOLID and use_update_alpha:
@@ -1103,21 +1098,21 @@ class MGPCG_3(MGPCG):
         self.subtract_grad_p(*mac_u.data, t)
         self.apply_bc(*mac_u.data, t)
 
-    def Poisson_adjoint(self, mac_uprime, mac_u, pressure, t, use_update_alpha=True, verbose=False):
+    def Poisson_adjoint(self, mac_u, pressure, t, use_update_alpha=True, verbose=False):
         """
-        u_prime.grad -> u.grad
-        u_prime.grad -> u_alpha.grad
+        u*.grad -> u.grad
+        u*.grad -> u_alpha.grad
         """
         # ? debug: whether to do shape optimization.
         use_update_alpha = self.use_update_alpha & use_update_alpha
 
         # apply bc for u*.grad
-        self.apply_bc_adjoint(*mac_uprime.data, t)
+        self.apply_bc_adjoint(*mac_u.data, t)
         # div_p = div alpha * u*.grad
-        self.divergence_adjoint(*mac_uprime.data, pressure, t)
+        self.divergence_adjoint(*mac_u.data, pressure, t)
         # laplacian alpha * y = div_p, get scalar field y.
         self.solve_pressure_MGPCG(verbose=verbose)
         # u*.grad -> u.grad, alpha.grad
-        self.subtract_y_adjoint(*mac_uprime.data, *mac_u.data, t, use_update_alpha)
+        self.subtract_y_adjoint(*mac_u.data, t, use_update_alpha)
         # apply bc for u.grad
         self.apply_bc_adjoint(*mac_u.data, t)

@@ -1530,7 +1530,7 @@ class PfmDynamics:
     # * MAIN FUNCTION: CFL
     def calculate_CFL(self, tU: int, CFL: float):
         self.calc_max_speed(
-            *self.pfm_grid.mac_uprime.data,
+            *self.pfm_grid.mac_u.data,
             self.max_speed,
             tU=tU,
         )
@@ -1540,17 +1540,17 @@ class PfmDynamics:
     # * MAIN FUNCTION: Advection
     def advection(self, dt: float, tU: int, use_fast_recover: bool = False):
         """
-        Advect mac_uprime t-0.5 -> mac_u t+0.5, Poisson solve to get mac_uprime t+0.5
+        Advect mac_u t-0.5 -> mac_u* t+0.5, Poisson solve to get mac_u t+0.5
         step 0, 1: uniform RK4 advection
         step 2~n-1: Leapfrog RK4 advection
         """
         # 2~n-1 steps, apply Leapfrog RK4 advection
-        # mac_uprime tU -> mac_u tU+1, apply Leapfrog RK4 advection
+        # mac_u tU-1, tU -> mac_u* tU+1, apply Leapfrog RK4 advection
         start_time = time.time()
         for d in range(self.dim):
             self.RK2_advect(
                 self.pfm_grid.mac_u.data[d],
-                *self.pfm_grid.mac_uprime.data,
+                *self.pfm_grid.mac_u.data,
                 self.pfm_grid.mac_X0.data[d],
                 self.pfm_grid.mac_T0.data[d],
                 dt=2 * dt if tU >= 2 else 0.5 * dt * (tU + 1),  # * dt/2 for i=0, dt for i=1
@@ -1562,12 +1562,10 @@ class PfmDynamics:
         end_time = time.time()
         self.time_list["Advection"].append(end_time - start_time)
 
-        # Poisson solve to get mac_uprime tU+1
+        # Poisson solve to get mac_u tU+1
         start_time = time.time()
-        for d in range(self.dim):
-            self.copy_with_time(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], tU + 1, tU + 1)
         self.solver.Poisson(
-            self.pfm_grid.mac_uprime,
+            self.pfm_grid.mac_u,
             self.pfm_grid.grid_p,
             t=tU + 1,
             z_ckpt=self.pfm_grid.coarsest_z,
@@ -1594,11 +1592,11 @@ class PfmDynamics:
                 self.RK4_grid(
                     self.pfm_grid.mac_phi.data[d],
                     self.pfm_grid.mac_F.data[d],
-                    *self.pfm_grid.mac_uprime.data,
+                    *self.pfm_grid.mac_u.data,
                     dt=-dt,  # negative dt for mac_phi, mac_F
                     tU_in=0,
                     tU_out=0,
-                    tU_mid=i + 1,  # mac_uprime(tU+1)
+                    tU_mid=i + 1,  # mac_u (tU+1)
                 )
 
         for i in range(N - 1, -1, -1):
@@ -1607,11 +1605,11 @@ class PfmDynamics:
                 self.RK4_grid(
                     self.pfm_grid.mac_psi.data[d],
                     self.pfm_grid.mac_T.data[d],
-                    *self.pfm_grid.mac_uprime.data,
+                    *self.pfm_grid.mac_u.data,
                     dt=dt,  # positive dt for backtrace
                     tU_in=0,
                     tU_out=0,
-                    tU_mid=i + 1,  # mac_uprime(tU+1)
+                    tU_mid=i + 1,  # mac_u (tU+1)
                 )
 
         ti.sync()
@@ -1621,14 +1619,14 @@ class PfmDynamics:
     # * MAIN FUNCTION: BFECC error correction
     def BFECC(self, dt: float, N: int, use_fast_recover: bool = False):
         """
-        BFECC error correction to get mac_u N+1
-        Poisson solve to get mac_uprime N+1
+        BFECC error correction to get mac_u* N+1
+        Poisson solve to get mac_u N+1
         """
-        # BFECC to get mac_u N+1
+        # BFECC to get mac_u* N+1
         start_time = time.time()
         self.BFECC_forward(
-            *self.pfm_grid.mac_u.data,
-            *self.pfm_grid.mac_uprime.data,
+            *self.pfm_grid.mac_u.data,  # out
+            *self.pfm_grid.mac_u.data,  # in
             *self.pfm_grid.mac_u_hat.data,
             *self.pfm_grid.mac_phi.data,
             *self.pfm_grid.mac_F.data,
@@ -1644,12 +1642,10 @@ class PfmDynamics:
         end_time = time.time()
         self.time_list["BFECC"].append(end_time - start_time)
 
-        # Poisson solve to get mac_uprime N+1
+        # Poisson solve to get mac_u N+1
         start_time = time.time()
-        for d in range(self.dim):
-            self.copy_with_time(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], N + 1, N + 1)
         self.solver.Poisson(
-            self.pfm_grid.mac_uprime,
+            self.pfm_grid.mac_u,
             self.pfm_grid.grid_p,
             t=N + 1,
             z_ckpt=self.pfm_grid.coarsest_z,
@@ -1665,10 +1661,10 @@ class PfmDynamics:
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint(self, tU: int, tC: int):
         """
-        mac_uprime tU -> store -> mac_uprime_ckpt tC
+        mac_u tU -> store -> mac_u_ckpt tC
         """
         for d in range(self.dim):
-            self.copy_with_time(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_uprime_ckpt.data[d], tU, tC)
+            self.copy_with_time(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_u_ckpt.data[d], tU, tC)
 
         # ? coarsest_z
         if self.dim == 2:
@@ -1678,12 +1674,12 @@ class PfmDynamics:
 
     def load_checkpoint(self, tU: int, tC: int, use_fast_recover: bool = False):
         """
-        mac_uprime_ckpt tC -> load -> mac_uprime tU
+        mac_u_ckpt tC -> load -> mac_u tU
         """
         self.reset_flow_map()
 
         for d in range(self.dim):
-            self.copy_with_time(self.pfm_grid.mac_uprime_ckpt.data[d], self.pfm_grid.mac_uprime.data[d], tC, tU)
+            self.copy_with_time(self.pfm_grid.mac_u_ckpt.data[d], self.pfm_grid.mac_u.data[d], tC, tU)
 
         # ? coarsest_z
         if use_fast_recover:
@@ -1698,10 +1694,9 @@ class PfmDynamics:
 
     # * MAIN FUNCTION: Adjoint PASS1 (BFECC)
     def BFECC_grad(self, dt: float, N: int):
-        # mac_uprime.grad N+1 -> mac_u.grad N+1
+        # mac_u.grad N+1 -> mac_u*.grad N+1
         start_time = time.time()
         self.solver.Poisson_adjoint(
-            self.pfm_grid.mac_uprime,
             self.pfm_grid.mac_u,
             self.pfm_grid.grid_p,
             t=N + 1,
@@ -1715,7 +1710,7 @@ class PfmDynamics:
         start_time = time.time()
         self.BFECC_adjoint(
             *self.pfm_grid.mac_u.data,
-            *self.pfm_grid.mac_uprime.data,
+            *self.pfm_grid.mac_u.data,
             *self.pfm_grid.mac_u_hat.data,
             *self.pfm_grid.mac_phi.data,
             *self.pfm_grid.mac_F.data,
@@ -1753,7 +1748,7 @@ class PfmDynamics:
                     self.pfm_grid.mac_F.data[d],
                     self.pfm_grid.mac_phi_adj.data[d],
                     self.pfm_grid.mac_F_adj.data[d],
-                    *self.pfm_grid.mac_uprime.data,
+                    *self.pfm_grid.mac_u.data,
                     dt * idx[3],
                     tU_in=idx[0],
                     tU_out=idx[1],
@@ -1769,7 +1764,7 @@ class PfmDynamics:
                     self.pfm_grid.mac_T.data[d],
                     self.pfm_grid.mac_psi_adj.data[d],
                     self.pfm_grid.mac_T_adj.data[d],
-                    *self.pfm_grid.mac_uprime.data,
+                    *self.pfm_grid.mac_u.data,
                     dt * idx[3],
                     tU_in=idx[0],
                     tU_out=idx[1],
@@ -1781,42 +1776,37 @@ class PfmDynamics:
         self.time_list["Flowmap Adjoint"].append((end_time - start_time) / len(idx_list_phiF))
 
         # * E2E gradient backpropagation
-        # (tU_in, tU_out, dt, use_Poisson, use_Leapfrog, tU_mid)
+        # (tU_in, tU_out, dt, use_Leapfrog, tU_mid)
         idx_list_mac_u = [
-            *[(i - 2, i, 2, True, True, i - 1) for i in range(L2E_idx, 2, -1)],
+            *[(i - 2, i, 2, True, i - 1) for i in range(L2E_idx, 2, -1)],
             # first two special steps
-            (1, 2, 1, True, False, -1),
-            (0, 1, 0.5, True, False, -1),
+            (1, 2, 1, False, -1),
+            (0, 1, 0.5, False, -1),
         ]
         for idx in idx_list_mac_u:
-            # Poisson solve gradient/ Copy mac_uprime
-            if idx[3]:
-                start_time = time.time()
-                self.solver.Poisson_adjoint(
-                    self.pfm_grid.mac_uprime,
-                    self.pfm_grid.mac_u,
-                    self.pfm_grid.grid_p,
-                    t=idx[1],  # tU_out
-                    use_update_alpha=True,  # TODO: whether update alpha?
-                )
-                ti.sync()
-                end_time = time.time()
-                self.time_list["Pressure Adjoint"].append(end_time - start_time)
-            else:
-                for d in range(self.dim):
-                    self.copy_with_time.grad(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_uprime.data[d], idx[1], idx[1])
+            # Poisson solve gradient
+            start_time = time.time()
+            self.solver.Poisson_adjoint(
+                self.pfm_grid.mac_u,
+                self.pfm_grid.grid_p,
+                t=idx[1],  # tU_out
+                use_update_alpha=True,  # TODO: whether update alpha?
+            )
+            ti.sync()
+            end_time = time.time()
+            self.time_list["Pressure Adjoint"].append(end_time - start_time)
 
             # Leapfrog RK4 advection gradient
             start_time = time.time()
             for d in range(self.dim):
                 self.RK2_advect_adjoint(
                     self.pfm_grid.mac_u.data[d],
-                    *self.pfm_grid.mac_uprime.data,
+                    *self.pfm_grid.mac_u.data,
                     self.pfm_grid.mac_X0.data[d],
                     self.pfm_grid.mac_T0.data[d],
                     dt * idx[2],
                     tU_in=idx[0],
-                    tU_mid=idx[5] if idx[4] else idx[0],
+                    tU_mid=idx[4] if idx[3] else idx[0],
                     tU_out=idx[1],
                 )
             ti.sync()
@@ -1826,17 +1816,16 @@ class PfmDynamics:
     # * MAIN FUNCTION: save and load checkpoints
     def save_checkpoint_grad(self, tU: int, tC: int):
         for d in range(self.dim):
-            self.copy_with_time.grad(self.pfm_grid.mac_uprime.data[d], self.pfm_grid.mac_uprime_ckpt.data[d], tU, tC)
+            self.copy_with_time.grad(self.pfm_grid.mac_u.data[d], self.pfm_grid.mac_u_ckpt.data[d], tU, tC)
 
     def load_checkpoint_grad(self, tU: int, tC: int):
         for d in range(self.dim):
-            self.copy_with_time.grad(self.pfm_grid.mac_uprime_ckpt.data[d], self.pfm_grid.mac_uprime.data[d], tC, tU)
+            self.copy_with_time.grad(self.pfm_grid.mac_u_ckpt.data[d], self.pfm_grid.mac_u.data[d], tC, tU)
 
     # * MAIN FUNCTION: clear gradients
     def clear_temporary_grad(self):
         # grid
         for d in range(self.dim):
-            self.pfm_grid.mac_uprime.data[d].grad.fill(0.0)
             self.pfm_grid.mac_u.data[d].grad.fill(0.0)
             self.pfm_grid.mac_u_hat.data[d].grad.fill(0.0)
 
@@ -1850,7 +1839,6 @@ class PfmDynamics:
     def clear_global_grad(self):
         # grid
         for d in range(self.dim):
-            self.pfm_grid.mac_uprime.data[d].grad.fill(0.0)
             self.pfm_grid.mac_u.data[d].grad.fill(0.0)
             self.pfm_grid.mac_u_hat.data[d].grad.fill(0.0)
 
