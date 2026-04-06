@@ -101,6 +101,7 @@ class PfmDynamics:
             res=self.res,
             dx=self.dx,
             boundary_types=self.boundary_types,
+            shape_types="amplifier",
             base_level=3,
             needs_grad=self.use_gradient_descent,
         )
