@@ -91,3 +91,9 @@ class PfmGrid:
         self.mac_u_ckpt = [np.zeros((self.steps_shape[1], *self.mac_u.data[d].shape[1:]), dtype=np.float32) for d in range(self.dim)]
         # Small GPU staging fields used to move a single checkpoint slice between GPU and CPU.
         self.mac_u_ckpt_staging = MacField(self.dim, self.res, None, float, float, needs_grad=self.needs_grad)
+
+        # flow map checkpoints on CPU
+        self.mac_phi_ckpt = [np.zeros((self.steps_shape[1], *self.mac_phi.data[d].shape[1:], self.dim), dtype=np.float32) for d in range(self.dim)]
+        self.mac_psi_ckpt = [np.zeros((self.steps_shape[1], *self.mac_psi.data[d].shape[1:], self.dim), dtype=np.float32) for d in range(self.dim)]
+        self.mac_F_ckpt = [np.zeros((self.steps_shape[1], *self.mac_F.data[d].shape[1:], self.dim), dtype=np.float32) for d in range(self.dim)]
+        self.mac_T_ckpt = [np.zeros((self.steps_shape[1], *self.mac_T.data[d].shape[1:], self.dim), dtype=np.float32) for d in range(self.dim)]

@@ -385,7 +385,8 @@ class Simulator:
             self.pfm_dyn.load_checkpoint(tU=0, tC=episode_idx, use_fast_recover=self.use_fast_recover)
             for inner_idx in range(0, self.reinit_every):
                 self.pfm_dyn.advection(dt=dt, tU=inner_idx, use_fast_recover=self.use_fast_recover)
-            self.pfm_dyn.march_flowmap(dt=dt, N=self.reinit_every)
+            if not self.use_fast_recover:  # fast_recover will also recover the flow map fields.
+                self.pfm_dyn.march_flowmap(dt=dt, N=self.reinit_every)
             self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every, use_fast_recover=self.use_fast_recover)
 
         def backward(dt):

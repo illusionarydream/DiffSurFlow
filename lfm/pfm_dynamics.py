@@ -1678,6 +1678,19 @@ class PfmDynamics:
         for d in range(self.dim):
             self.pfm_grid.mac_u_ckpt[d][tC] = self.pfm_grid.mac_u_ckpt_staging.data[d].to_numpy()
 
+        # save flow map ckpt
+        for d in range(self.dim):
+            mac_phi_np = self.pfm_grid.mac_phi.data[d].to_numpy()
+            mac_psi_np = self.pfm_grid.mac_psi.data[d].to_numpy()
+            mac_F_np = self.pfm_grid.mac_F.data[d].to_numpy()
+            mac_T_np = self.pfm_grid.mac_T.data[d].to_numpy()
+
+            # (1, H, W, D, dim) -> (H, W, D, dim)
+            self.pfm_grid.mac_phi_ckpt[d][tC] = mac_phi_np[0]
+            self.pfm_grid.mac_psi_ckpt[d][tC] = mac_psi_np[0]
+            self.pfm_grid.mac_F_ckpt[d][tC] = mac_F_np[0]
+            self.pfm_grid.mac_T_ckpt[d][tC] = mac_T_np[0]
+
         # ? coarsest_z
         if self.dim == 2:
             copy4D_with_dst_time(self.pfm_grid.coarsest_z, self.pfm_grid.coarsest_z_ckpt, tC - 1)  # 2D + 2D
@@ -1701,6 +1714,13 @@ class PfmDynamics:
 
         # ? coarsest_z
         if use_fast_recover:
+            # load flow map ckpt (H, W, D, dim) -> (1, H, W, D, dim)
+            for d in range(self.dim):
+                self.pfm_grid.mac_phi.data[d].from_numpy(np.expand_dims(self.pfm_grid.mac_phi_ckpt[d][tC], axis=0))
+                self.pfm_grid.mac_psi.data[d].from_numpy(np.expand_dims(self.pfm_grid.mac_psi_ckpt[d][tC], axis=0))
+                self.pfm_grid.mac_F.data[d].from_numpy(np.expand_dims(self.pfm_grid.mac_F_ckpt[d][tC], axis=0))
+                self.pfm_grid.mac_T.data[d].from_numpy(np.expand_dims(self.pfm_grid.mac_T_ckpt[d][tC], axis=0))
+
             if self.dim == 2:
                 copy4D_with_src_time(self.pfm_grid.coarsest_z_ckpt, self.pfm_grid.coarsest_z, tC)  # 2D + 2D
             elif self.dim == 3:
