@@ -1,12 +1,7 @@
 import numpy as np
-import imageio.v2 as imageio
 import os
 import shutil
-import glob
 import matplotlib.pyplot as plt
-import matplotlib.patches as patches
-from colorama import Fore, Style, init
-from PIL import Image
 import subprocess
 
 

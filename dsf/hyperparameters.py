@@ -25,7 +25,6 @@ def define_config(exp_name="DiffSurFlow"):
         "use_save_grid": True,
         "use_save_ckpt": True,
         "use_save_levelset": False,
-        "use_wandb": False,
         #
         # Optimization Settings
         "use_gradient_descent": True,

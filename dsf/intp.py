@@ -1,5 +1,4 @@
 from taichi_utils import *
-import level_set_utils
 
 
 @ti.data_oriented

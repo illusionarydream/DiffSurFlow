@@ -561,8 +561,6 @@ class Simulator:
         )
 
         self.loss_list.append(self.loss_func.loss[None])
-        if self.use_visualize_loss and self.use_wandb:
-            self.monitor.log({"loss": self.loss_func.loss[None]})
 
     ############################
     ### Main Simulation Loop ###

@@ -1,6 +1,5 @@
 import taichi as ti
 import torch
-from mac_field import MacField
 import numpy as np
 
 utils_dim = 2  # need to be edited, which is used for selecting proper kernel

@@ -1,7 +1,6 @@
 import taichi as ti
 import numpy as np
 from taichi_utils import *
-from mac_field import MacField
 
 
 @ti.data_oriented
