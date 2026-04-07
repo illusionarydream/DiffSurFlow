@@ -23,6 +23,11 @@ class Simulator:
         for key, value in config.items():
             setattr(self, key, value)
 
+        # TODO: Need to be set each time
+        # parameter extensions
+        self.coarse_scale = int(self.diy1 + eps)
+        self.learning_rate = self.diy2
+
         # Interval steps between two checkpoints
         assert self.total_steps % self.reinit_every == 0, "total_steps should be divisible by reinit_every"
         self.episodes_num = self.total_steps // self.reinit_every
