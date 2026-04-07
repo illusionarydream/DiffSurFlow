@@ -32,7 +32,7 @@ def define_config(exp_name="diffpfm"):
         "N_iters": 100,
         "learning_rate": 1e-2,
         "coarse_scale": 1,  # used for multi-resolution velocity control
-        "use_update_alpha": False,
+        "use_update_alpha": False,  # shape optimization or velocity control
         "backward_verbose": False,
         #
         # Loss Settings

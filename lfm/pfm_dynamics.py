@@ -16,6 +16,23 @@ from pfm_wind import PfmWind
 @ti.data_oriented
 class PfmDynamics:
     def __init__(self, config):
+        """
+        boundary_type:
+        - "no inlet"
+        - "inlet"
+
+        velocity_type:
+        - "zero"
+        - "constant"
+        - "coarse_grid_control + 2x2 checkerboard"
+        - "coarse_grid_control + 4x4 checkerboard"
+
+        shape_type:
+        - "dirichlet"
+        - "neumann"
+        - "polar"
+        - "amplifier"
+        """
         # Load all config values automatically
         for key, value in config.items():
             setattr(self, key, value)
@@ -58,9 +75,12 @@ class PfmDynamics:
 
         # * Define function dimension
         if self.dim == 2:
-            # TODO: Need to be set each time
-            self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
-            # self.boundary_types = ti.Matrix([[SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for karman
+            if self.boundary_type == "no inlet":
+                self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
+            elif self.boundary_type == "inlet":
+                self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, AIR]], ti.i32)  # for karman
+            else:
+                assert False, f"Invalid boundary type: {self.boundary_type}"
             level_set_cls = NeuralLevelSet2D
             MGPCG_cls = MGPCG_2
             self.calc_max_speed = self.calc_max_speed2D
@@ -79,9 +99,12 @@ class PfmDynamics:
             self.apply_smoke_boundary = self.apply_smoke_boundary2D
 
         elif self.dim == 3:
-            # TODO: Need to be set each time
-            self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for 3D
-            # self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, AIR], [SOLID, SOLID]], ti.i32)  # for 3D
+            if self.boundary_type == "no inlet":
+                self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID], [SOLID, SOLID]], ti.i32)
+            elif self.boundary_type == "inlet":
+                self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, AIR], [SOLID, SOLID]], ti.i32)
+            else:
+                assert False, f"Invalid boundary type: {self.boundary_type}"
             level_set_cls = NeuralLevelSet3D
             MGPCG_cls = MGPCG_3
             self.calc_max_speed = self.calc_max_speed3D
@@ -105,7 +128,7 @@ class PfmDynamics:
             res=self.res,
             dx=self.dx,
             boundary_types=self.boundary_types,
-            shape_type="dirichlet",  # TODO: Need to be set each time
+            shape_type=self.shape_type,
             base_level=3,
             needs_grad=self.use_gradient_descent,
         )
@@ -114,7 +137,7 @@ class PfmDynamics:
         self.pfm_wind = PfmWind(
             dim=self.dim,
             res=self.res,
-            velocity_type="coarse_grid_control + 2x2 checkerboard",  # TODO: Need to be set each time
+            velocity_type=self.velocity_type,
             coarse_scale=self.coarse_scale,
             needs_grad=self.use_gradient_descent,
         )

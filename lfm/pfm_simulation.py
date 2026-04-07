@@ -41,9 +41,15 @@ class Simulator:
                 "N": self.reinit_every,
                 "steps_shape": self.steps_shape,
                 "use_gradient_descent": self.use_gradient_descent,
-                # ? debug: whether to do shape optimization or velocity control
+                #
+                # TODO: Need to be set for each time
+                "boundary_type": "no inlet",
+                "velocity_type": "coarse_grid_control + 2x2 checkerboard",
+                "shape_type": "dirichlet",
+                #
+                # whether to do shape optimization or velocity control
                 "use_update_alpha": self.use_update_alpha,
-                # ? debug: used for multi-resolution grid_init_u
+                # used for multi-resolution velocity control
                 "coarse_scale": self.coarse_scale,
             }
         )
@@ -54,10 +60,14 @@ class Simulator:
         self.intermediate_loss_idx = 0
         self.intermediate_loss_list = []
 
+        if self.use_update_alpha:
+            # ? case1: shape optimization
+            provider = self.pfm_dyn.level_set.get_parameter()
+        else:
+            # ? case2: velocity control
+            provider = self.pfm_dyn.pfm_wind.get_parameter()
         self.optimizer = TorchAdamOptimizer(
-            # TODO: Need to be set each time
-            # params_list=self.pfm_dyn.level_set.get_parameter(),
-            params_list=self.pfm_dyn.pfm_wind.get_parameter(),
+            params_list=provider,
             lr=self.learning_rate,
             betas=(0.9, 0.999),
             warmup_steps=self.N_iters * 0.1,
@@ -92,11 +102,14 @@ class Simulator:
         # * set initial level set controller
         self.pfm_dyn.level_set.init_control_params()
 
-        # TODO: Need to be set each time
         if self.file_path is not None:
-            # self.pfm_dyn.pfm_wind.load_ckpts(self.file_path)
-            self.pfm_dyn.pfm_wind.load_ckpts_low_res(self.file_path)
-            # self.pfm_dyn.level_set.load_ckpts(self.file_path)
+            if self.use_update_alpha:
+                # ? case1: load the shape optimization checkpoint
+                self.pfm_dyn.level_set.load_ckpts(self.file_path)
+            else:
+                # ? case2: load the velocity control checkpoint
+                # self.pfm_dyn.pfm_wind.load_ckpts(self.file_path)
+                self.pfm_dyn.pfm_wind.load_ckpts_low_res(self.file_path)
 
         print("[LOAD] Done\n")
 
@@ -178,23 +191,23 @@ class Simulator:
             use_update_alpha=self.use_update_alpha,
         )
 
-        # TODO: Need to be set each time
-        # ? case1: wind optimization
-        # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
-        self.split_central_vector_with_time.grad(
-            self.pfm_dyn.pfm_wind.grid_init_u,
-            *self.pfm_dyn.pfm_grid.mac_u.data,
-            t=0,
-        )
+        if self.use_update_alpha:
+            # ? case1: shape optimization
+            # mac_alpha.grad -> controller.grad
+            self.pfm_dyn.level_set.init_levelset_grad()
+        else:
+            # ? case2: velocity control
+            # mac_u.grad 0(0) -> grid_init_u.grad 0(0)
+            self.split_central_vector_with_time.grad(
+                self.pfm_dyn.pfm_wind.grid_init_u,
+                *self.pfm_dyn.pfm_grid.mac_u.data,
+                t=0,
+            )
 
-        # grid_init_u.grad 0(0) -> controller.grad
-        self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
-            ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
-        )
-
-        # ? case2: karman vortex street optimization
-        # mac_alpha.grad -> controller.grad
-        # self.pfm_dyn.level_set.init_levelset_grad()
+            # grid_init_u.grad 0(0) -> controller.grad
+            self.pfm_dyn.pfm_wind.init_initial_velocity_grad(
+                ctr_X0=self.pfm_dyn.pfm_grid.ctr_X0,
+            )
 
         if self.backward_verbose:
             print("[Backprop] Done with initialization\n")
@@ -278,14 +291,17 @@ class Simulator:
         if self.use_save_ckpt:
 
             if self.use_gradient_descent:
-                # TODO: Need to be set each time
-                # save control parameters
-                self.pfm_dyn.pfm_wind.save_ckpts(
-                    os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
-                )
-                # self.pfm_dyn.level_set.save_ckpts(
-                #     os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
-                # )
+                if self.use_update_alpha:
+                    # ? case1: save the shape optimization checkpoint
+                    self.pfm_dyn.level_set.save_ckpts(
+                        os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
+                    )
+                else:
+                    # ? case2: save the velocity control checkpoint
+                    # save control parameters
+                    self.pfm_dyn.pfm_wind.save_ckpts(
+                        os.path.join(self.ckptdir, f"ckpt_{frame_idx}.npz"),
+                    )
             else:
                 # save grid_u
                 np.save(
