@@ -1671,6 +1671,7 @@ class PfmDynamics:
         - flow map -> flow map ckpt tC-1.
         - coarsest_z -> coarsest_z_ckpt tC-1.
         """
+        # save mac_u ckpt
         for d in range(self.dim):
             self.copy_with_src_time(
                 self.pfm_grid.mac_u.data[d],
@@ -1706,6 +1707,7 @@ class PfmDynamics:
         """
         self.reset_flow_map()
 
+        # load mac_u ckpt
         for d in range(self.dim):
             self.pfm_grid.mac_u_ckpt_staging.data[d].from_numpy(self.pfm_grid.mac_u_ckpt[d][tC])
             self.copy_with_dst_time(

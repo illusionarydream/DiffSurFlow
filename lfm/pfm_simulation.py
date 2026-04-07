@@ -367,7 +367,7 @@ class Simulator:
         self.pfm_dyn.BFECC(dt=dt, N=self.reinit_every)
 
         # compute intermediate loss
-        if self.use_gradient_descent and self.use_intermediate_loss:
+        if self.use_gradient_descent:
             self.compute_intermediate_loss(episode_idx, True)
 
         # Save the checkpoint: mac_u n(n+1) -> mac_u_ckpt episode_idx+1
@@ -394,8 +394,7 @@ class Simulator:
             self.pfm_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
 
             # intermediate loss
-            if self.use_intermediate_loss:
-                self.compute_intermediate_loss_grad(episode_idx, True)
+            self.compute_intermediate_loss_grad(episode_idx, True)
 
             # * PASS1: final velocity -> initial velocity, flow-map-related variables
             self.pfm_dyn.BFECC_grad(dt=dt, N=self.reinit_every)
