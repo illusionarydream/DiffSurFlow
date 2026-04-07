@@ -1,4 +1,4 @@
-name: DiffPFM
+name: DiffSurFlow
 channels:
   - defaults
   - conda-forge
@@ -68,6 +68,7 @@ dependencies:
   - zstd=1.5.0=ha95c52a_0
   - pip:
       - annotated-types==0.7.0
+      - autopep8==2.3.2
       - certifi==2025.4.26
       - charset-normalizer==3.4.2
       - click==8.2.1
@@ -84,6 +85,7 @@ dependencies:
       - gitdb==4.0.12
       - gitpython==3.1.44
       - hf-xet==1.2.0
+      - huggingface-hub==0.36.0
       - idna==3.10
       - imageio==2.37.0
       - jinja2==3.1.6
@@ -151,10 +153,12 @@ dependencies:
       - taichi==1.7.4
       - threadpoolctl==3.6.0
       - tifffile==2025.5.10
+      - tokenizers==0.22.1
       - tomli==2.4.1
       - torch==2.7.1
       - torchvision==0.22.1
       - tqdm==4.67.1
+      - transformers==4.57.3
       - trimesh==4.7.4
       - triton==3.3.1
       - typing-extensions==4.13.2
@@ -162,5 +166,6 @@ dependencies:
       - tzdata==2025.2
       - urllib3==2.4.0
       - vtk==9.4.2
+      - wandb==0.20.1
       - warp-lang==1.11.0
-prefix: /mnt/data/quanyuhao/.conda/envs/DiffPFM
+prefix: /mnt/data/public/anaconda3/envs/DiffSurFlow
