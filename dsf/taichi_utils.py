@@ -485,7 +485,7 @@ def add3D_grad_with_time(source: ti.template(), dest: ti.template(), src_step: i
         dest.grad[dst_step, i, j, k] += source.grad[src_step, i, j, k]
 
 
-# Fill mac grid with time
+# Fill grid with time
 @ti.kernel
 def fill1D_with_time(data: ti.template(), value: ti.template(), time_step: int):
     for i in ti.ndrange(data.shape[1]):

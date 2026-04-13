@@ -81,3 +81,15 @@ Run: Please run `bash run.sh` to start the training. You can modify the `run.sh`
 - `dsf/gpu_monitor.py`: background GPU memory monitor during runs.
 
 ## Task1
+
+General Target: reduce the mac_u_adj buffer from N time steps to 4 steps. Because I find that reducing it to 3 steps is wrong!!!
+
+1. My velocity advection process (`RK2_advect2D/3D`) leverages Leapfrog scheme. mac_u[N-1], mac_u[N] -> mac_u[N+1]. This adjoint process need 3 temporal fields.
+2. My BFECC process (`BFECC2D/3D`) will directly transfer gradient to mac_u_adj[0]. Therefore, another more field is needed.
+
+Therefore, 4 mac_u_adj is needed!
+
+1. mac_u_adj_prev
+2. mac_u_adj_curr
+3. mac_u_adj_out
+4. mac_u_adj_init

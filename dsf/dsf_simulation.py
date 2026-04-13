@@ -187,15 +187,16 @@ class Simulator:
         )
 
         # * Backpropagation of the initial state
-        # mac_u_staging.grad (0) -> mac_u_adj (0)
-        self.dsf_dyn.save_checkpoint_grad(tU=0, tC=0)
+        # mac_u_staging.grad (0) -> mac_u_adj[out]
+        self.dsf_dyn.save_checkpoint_grad()
 
-        # mac_u_adj (0) -> upstream controller adjoints
+        # mac_u_adj[out] -> upstream controller adjoints
         self.dsf_dyn.solver.Poisson_adjoint(
             mac_u=self.dsf_dyn.dsf_grid.mac_u,
             mac_u_adj=self.dsf_dyn.dsf_grid.mac_u_adj,
             pressure=self.dsf_dyn.dsf_grid.grid_p,
             t=0,
+            adj_t=self.dsf_dyn.mac_u_adj_out,
             use_update_alpha=self.use_update_alpha,
         )
 
@@ -205,11 +206,11 @@ class Simulator:
             self.dsf_dyn.level_set.init_levelset_grad()
         else:
             # ? case2: velocity control
-            # mac_u_adj 0(0) -> grid_init_u.grad 0(0)
+            # mac_u_adj[out] -> grid_init_u.grad 0(0)
             self.split_central_vector_with_time_adjoint(
                 self.dsf_dyn.dsf_wind.grid_init_u,
                 *self.dsf_dyn.dsf_grid.mac_u_adj.data,
-                t=0,
+                t=self.dsf_dyn.mac_u_adj_out,
             )
 
             # grid_init_u.grad 0(0) -> controller.grad
@@ -414,8 +415,8 @@ class Simulator:
             self.dsf_dyn.BFECC(dt=dt, N=self.reinit_every, use_fast_recover=self.use_fast_recover)
 
         def backward(dt):
-            # mac_u_staging.grad episode_idx+1 -> mac_u_adj n(n+1)
-            self.dsf_dyn.save_checkpoint_grad(tU=self.reinit_every + 1, tC=episode_idx + 1)
+            # mac_u_staging.grad episode_idx+1 -> mac_u_adj[out]
+            self.dsf_dyn.save_checkpoint_grad()
 
             # intermediate loss
             self.compute_intermediate_loss_grad(episode_idx, True)
@@ -426,8 +427,8 @@ class Simulator:
             # * PASS2: final velocity -> flow-map-related variables -> initial velocity
             self.dsf_dyn.Overload_grad(dt=dt, N=self.reinit_every)
 
-            # mac_u_adj 0(0) -> mac_u_staging.grad episode_idx
-            self.dsf_dyn.load_checkpoint_grad(tU=0, tC=episode_idx)
+            # mac_u_adj[init] -> mac_u_staging.grad episode_idx
+            self.dsf_dyn.load_checkpoint_grad()
 
         # * Recover intermediate state
         start_time = time.time()
@@ -538,6 +539,7 @@ class Simulator:
                 )
                 self.dsf_dyn.dsf_grid.mac_u_staging.data[d].grad.fill(0.0)
 
+            # TODO: Need to be set each time
             self.loss_func.compute_UV_MSE2D.grad(
                 *self.dsf_dyn.dsf_grid.mac_u_staging.data,
                 *self.dsf_dyn.dsf_wind.mac_goal_u.data,
@@ -545,14 +547,15 @@ class Simulator:
                 v_step=0,
             )
 
-            # Copy gradients from staging to adjoint for backpropagation
+            # Copy gradients from staging to the rolling adjoint output slot.
             for d in range(self.dim):
                 self.dsf_dyn.copy_with_src_grad(
                     self.dsf_dyn.dsf_grid.mac_u_staging.data[d],
                     self.dsf_dyn.dsf_grid.mac_u_adj.data[d],
                     0,
-                    self.reinit_every + 1,
+                    self.dsf_dyn.mac_u_adj_out,
                 )
+                self.dsf_dyn.dsf_grid.mac_u_staging.data[d].grad.fill(0.0)
 
             if verbose:
                 print(f"[Backprop] Compute intermediate loss grad at episode {episode_idx} via mac_u_staging.\n")
