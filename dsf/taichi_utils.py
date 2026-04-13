@@ -210,69 +210,6 @@ def split_central_vector3D(central: ti.template(), horizontal: ti.template(), ve
         depth[i, j, k] = 0.5 * (f.z + n.z)
 
 
-# @ti.kernel
-# def sizing_function(u: ti.template(), sizing: ti.template(), dx: float):
-#     u_dim, v_dim = u.shape
-#     for i, j in u:
-#         u_l = sample2D(u, i - 1, j)
-#         u_r = sample2D(u, i + 1, j)
-#         u_t = sample2D(u, i, j + 1)
-#         u_b = sample2D(u, i, j - 1)
-#         partial_x = 1.0 / (2 * dx) * (u_r - u_l)
-#         partial_y = 1.0 / (2 * dx) * (u_t - u_b)
-#         if i == 0:
-#             partial_x = 1.0 / (2 * dx) * (u_r - 0)
-#         elif i == u_dim - 1:
-#             partial_x = 1.0 / (2 * dx) * (0 - u_l)
-#         if j == 0:
-#             partial_y = 1.0 / (2 * dx) * (u_t - 0)
-#         elif j == v_dim - 1:
-#             partial_y = 1.0 / (2 * dx) * (0 - u_b)
-
-#         sizing[i, j] = ti.sqrt(partial_x.x**2 + partial_x.y**2 + partial_y.x**2 + partial_y.y**2)
-
-
-# @ti.kernel
-# def diffuse_grid(value: ti.template(), tmp: ti.template()):
-#     for i, j in tmp:
-#         tmp[i, j] = 0.25 * (sample2D(value, i + 1, j) + sample2D(value, i - 1, j) + sample2D(value, i, j + 1) + sample2D(value, i, j - 1))
-#     for i, j in tmp:
-#         value[i, j] = ti.max(value[i, j], tmp[i, j])
-
-
-# # # # ti and torch conversion # # # #
-
-
-# @ti.kernel
-# def ti2torch(field: ti.template(), data: ti.types.ndarray()):
-#     for I in ti.grouped(data):
-#         data[I] = field[I]
-
-
-# @ti.kernel
-# def torch2ti(data: ti.types.ndarray(), field: ti.template()):
-#     for I in ti.grouped(data):
-#         field[I] = data[I]
-
-
-# @ti.kernel
-# def torch2ti_grad(grad: ti.types.ndarray(), field: ti.template()):
-#     for I in ti.grouped(grad):
-#         field.grad[I] = grad[I]
-
-
-# @ti.kernel
-# def ti2torch_grad(field: ti.template(), grad: ti.types.ndarray()):
-#     for I in ti.grouped(grad):
-#         grad[I] = field.grad[I]
-
-
-# @ti.kernel
-# def random_initialize(data: ti.types.ndarray()):
-#     for I in ti.grouped(data):
-#         data[I] = (ti.random() * 2.0 - 1.0) * 1e-4
-
-
 # * MAIN FUNCTIONS FOR DIFFDSF * #
 # Split central vector with time
 @ti.kernel
@@ -288,46 +225,22 @@ def split_central_vector2D_with_time(central: ti.template(), horizontal: ti.temp
 
 
 @ti.kernel
-def add_central_vector2D_with_time(central: ti.template(), horizontal: ti.template(), vertical: ti.template(), factor: float, t: int):
-    for i, j in ti.ndrange(horizontal.shape[1], horizontal.shape[2]):
-        _r = sample2D(central, i, j)
-        _l = sample2D(central, i - 1, j)
-        horizontal[t, i, j] = 0.5 * (_r.x + _l.x) * factor + horizontal[t, i, j] * (1 - factor)
-    for i, j in ti.ndrange(vertical.shape[1], vertical.shape[2]):
-        _t = sample2D(central, i, j)
-        _b = sample2D(central, i, j - 1)
-        vertical[t, i, j] = 0.5 * (_t.y + _b.y) * factor + vertical[t, i, j] * (1 - factor)
-
-
-@ti.kernel
-def add_central_vector2D_with_time_adjoint(central: ti.template(), horizontal: ti.template(), vertical: ti.template(), factor: float, t: int):
-    for i, j in ti.ndrange(horizontal.shape[1], horizontal.shape[2]):
-        _r = sample2D(central, i, j)
-        _l = sample2D(central, i - 1, j)
-        horizontal[t, i, j] = (horizontal[t, i, j] - 0.5 * (_r.x + _l.x) * factor) / (1 - factor)
-
+def split_central_vector2D_with_time_adjoint(central: ti.template(), horizontal_adj: ti.template(), vertical_adj: ti.template(), t: int):
+    for i, j in ti.ndrange(horizontal_adj.shape[1], horizontal_adj.shape[2]):
         ii = ti.max(0, ti.min(i, central.shape[0] - 1))
         ii_1 = ti.max(0, ti.min(i - 1, central.shape[0] - 1))
+        jj = ti.max(0, ti.min(j, central.shape[1] - 1))
+        g = horizontal_adj[t, i, j]
+        central.grad[ii, jj].x += 0.5 * g
+        central.grad[ii_1, jj].x += 0.5 * g
 
-        horizontal_grad = horizontal.grad[t, i, j]
-        central.grad[ii, j].x += 0.5 * horizontal_grad * factor
-        central.grad[ii_1, j].x += 0.5 * horizontal_grad * factor
-
-        horizontal.grad[t, i, j] = horizontal.grad[t, i, j] * (1 - factor)
-
-    for i, j in ti.ndrange(vertical.shape[1], vertical.shape[2]):
-        _t = sample2D(central, i, j)
-        _b = sample2D(central, i, j - 1)
-        vertical[t, i, j] = (vertical[t, i, j] - 0.5 * (_t.y + _b.y) * factor) / (1 - factor)
-
+    for i, j in ti.ndrange(vertical_adj.shape[1], vertical_adj.shape[2]):
+        ii = ti.max(0, ti.min(i, central.shape[0] - 1))
         jj = ti.max(0, ti.min(j, central.shape[1] - 1))
         jj_1 = ti.max(0, ti.min(j - 1, central.shape[1] - 1))
-
-        vertical_grad = vertical.grad[t, i, j]
-        central.grad[i, jj].y += 0.5 * vertical_grad * factor
-        central.grad[i, jj_1].y += 0.5 * vertical_grad * factor
-
-        vertical.grad[t, i, j] = vertical.grad[t, i, j] * (1 - factor)
+        g = vertical_adj[t, i, j]
+        central.grad[ii, jj].y += 0.5 * g
+        central.grad[ii, jj_1].y += 0.5 * g
 
 
 @ti.kernel
@@ -347,66 +260,39 @@ def split_central_vector3D_with_time(central: ti.template(), horizontal: ti.temp
 
 
 @ti.kernel
-def add_central_vector3D_with_time(
-    central: ti.template(), horizontal: ti.template(), vertical: ti.template(), depth: ti.template(), factor: float, t: int
+def split_central_vector3D_with_time_adjoint(
+    central: ti.template(),
+    horizontal_adj: ti.template(),
+    vertical_adj: ti.template(),
+    depth_adj: ti.template(),
+    t: int,
 ):
-    for i, j, k in ti.ndrange(horizontal.shape[1], horizontal.shape[2], horizontal.shape[3]):
-        _r = sample3D(central, i, j, k)
-        _l = sample3D(central, i - 1, j, k)
-        horizontal[t, i, j, k] = 0.5 * (_r.x + _l.x) * factor + horizontal[t, i, j, k] * (1 - factor)
-    for i, j, k in ti.ndrange(vertical.shape[1], vertical.shape[2], vertical.shape[3]):
-        _t = sample3D(central, i, j, k)
-        _b = sample3D(central, i, j - 1, k)
-        vertical[t, i, j, k] = 0.5 * (_t.y + _b.y) * factor + vertical[t, i, j, k] * (1 - factor)
-    for i, j, k in ti.ndrange(depth.shape[1], depth.shape[2], depth.shape[3]):
-        _f = sample3D(central, i, j, k)
-        _n = sample3D(central, i, j, k - 1)
-        depth[t, i, j, k] = 0.5 * (_f.z + _n.z) * factor + depth[t, i, j, k] * (1 - factor)
-
-
-@ti.kernel
-def add_central_vector3D_with_time_adjoint(
-    central: ti.template(), horizontal: ti.template(), vertical: ti.template(), depth: ti.template(), factor: float, t: int
-):
-    for i, j, k in ti.ndrange(horizontal.shape[1], horizontal.shape[2], horizontal.shape[3]):
-        _r = sample3D(central, i, j, k)
-        _l = sample3D(central, i - 1, j, k)
-        horizontal[t, i, j, k] = (horizontal[t, i, j, k] - 0.5 * (_r.x + _l.x) * factor) / (1 - factor)
-
+    for i, j, k in ti.ndrange(horizontal_adj.shape[1], horizontal_adj.shape[2], horizontal_adj.shape[3]):
         ii = ti.max(0, ti.min(i, central.shape[0] - 1))
         ii_1 = ti.max(0, ti.min(i - 1, central.shape[0] - 1))
-        horizontal_grad = horizontal.grad[t, i, j, k]
-        central.grad[ii, j, k].x += 0.5 * horizontal_grad * factor
-        central.grad[ii_1, j, k].x += 0.5 * horizontal_grad * factor
+        jj = ti.max(0, ti.min(j, central.shape[1] - 1))
+        kk = ti.max(0, ti.min(k, central.shape[2] - 1))
+        g = horizontal_adj[t, i, j, k]
+        central.grad[ii, jj, kk].x += 0.5 * g
+        central.grad[ii_1, jj, kk].x += 0.5 * g
 
-        horizontal.grad[t, i, j, k] = horizontal.grad[t, i, j, k] * (1 - factor)
-
-    for i, j, k in ti.ndrange(vertical.shape[1], vertical.shape[2], vertical.shape[3]):
-        _t = sample3D(central, i, j, k)
-        _b = sample3D(central, i, j - 1, k)
-        vertical[t, i, j, k] = (vertical[t, i, j, k] - 0.5 * (_t.y + _b.y) * factor) / (1 - factor)
-
+    for i, j, k in ti.ndrange(vertical_adj.shape[1], vertical_adj.shape[2], vertical_adj.shape[3]):
+        ii = ti.max(0, ti.min(i, central.shape[0] - 1))
         jj = ti.max(0, ti.min(j, central.shape[1] - 1))
         jj_1 = ti.max(0, ti.min(j - 1, central.shape[1] - 1))
-        vertical_grad = vertical.grad[t, i, j, k]
-        central.grad[i, jj, k].y += 0.5 * vertical_grad * factor
-        central.grad[i, jj_1, k].y += 0.5 * vertical_grad * factor
+        kk = ti.max(0, ti.min(k, central.shape[2] - 1))
+        g = vertical_adj[t, i, j, k]
+        central.grad[ii, jj, kk].y += 0.5 * g
+        central.grad[ii, jj_1, kk].y += 0.5 * g
 
-        vertical.grad[t, i, j, k] = vertical.grad[t, i, j, k] * (1 - factor)
-
-    for i, j, k in ti.ndrange(depth.shape[1], depth.shape[2], depth.shape[3]):
-        _f = sample3D(central, i, j, k)
-        _n = sample3D(central, i, j, k - 1)
-        depth[t, i, j, k] = (depth[t, i, j, k] - 0.5 * (_f.z + _n.z) * factor) / (1 - factor)
-
+    for i, j, k in ti.ndrange(depth_adj.shape[1], depth_adj.shape[2], depth_adj.shape[3]):
+        ii = ti.max(0, ti.min(i, central.shape[0] - 1))
+        jj = ti.max(0, ti.min(j, central.shape[1] - 1))
         kk = ti.max(0, ti.min(k, central.shape[2] - 1))
         kk_1 = ti.max(0, ti.min(k - 1, central.shape[2] - 1))
-        depth_grad = depth.grad[t, i, j, k]
-        central.grad[i, j, kk].z += 0.5 * depth_grad * factor
-        central.grad[i, j, kk_1].z += 0.5 * depth_grad * factor
-
-        depth.grad[t, i, j, k] = depth.grad[t, i, j, k] * (1 - factor)
-
+        g = depth_adj[t, i, j, k]
+        central.grad[ii, jj, kk].z += 0.5 * g
+        central.grad[ii, jj, kk_1].z += 0.5 * g
 
 #  Get central vector from mac grid with time
 @ti.kernel
@@ -473,6 +359,30 @@ def copy2D_with_time(source: ti.template(), dest: ti.template(), src_step: int, 
 def copy3D_with_time(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
     for i, j, k in ti.ndrange(source.shape[1], source.shape[2], source.shape[3]):
         dest[dst_step, i, j, k] = source[src_step, i, j, k]
+
+
+@ti.kernel
+def copy2D_with_src_grad(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i, j in ti.ndrange(source.shape[1], source.shape[2]):
+        dest[dst_step, i, j] += source.grad[src_step, i, j]
+
+
+@ti.kernel
+def copy3D_with_src_grad(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i, j, k in ti.ndrange(source.shape[1], source.shape[2], source.shape[3]):
+        dest[dst_step, i, j, k] += source.grad[src_step, i, j, k]
+
+
+@ti.kernel
+def copy2D_with_dst_grad(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i, j in ti.ndrange(source.shape[1], source.shape[2]):
+        dest.grad[dst_step, i, j] += source[src_step, i, j]
+
+
+@ti.kernel
+def copy3D_with_dst_grad(source: ti.template(), dest: ti.template(), src_step: int, dst_step: int):
+    for i, j, k in ti.ndrange(source.shape[1], source.shape[2], source.shape[3]):
+        dest.grad[dst_step, i, j, k] += source[src_step, i, j, k]
 
 
 # Copy with dst time

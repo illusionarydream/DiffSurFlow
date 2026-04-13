@@ -2,8 +2,10 @@ export CUDA_VISIBLE_DEVICES=0
 
 # TODO: Need to be set each time
 # * Vortex Control 2D
-res_list=(64 16 4 1)
-lr_list=(1e-2 1e-3 5e-4 5e-4)
+# res_list=(64 16 4 1)
+# lr_list=(1e-2 1e-3 5e-4 5e-4)
+res_list=(64)
+lr_list=(1e-2)
 
 prev_ckpt=None
 

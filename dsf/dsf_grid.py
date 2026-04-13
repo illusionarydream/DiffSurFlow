@@ -36,8 +36,10 @@ class DsfGrid:
         self.mac_T0 = MacField(dim, res, None, vecr, float)
 
         # velocity storage
-        self.mac_u = MacField(dim, res, steps_shape[0], float, float, needs_grad=needs_grad)
+        self.mac_u = MacField(dim, res, steps_shape[0], float, float)
+        self.mac_u_adj = MacField(dim, res, steps_shape[0], float, float)
         self.mac_u_hat = MacField(dim, res, 3, float, float, needs_grad=needs_grad)  # used for BFECC
+        self.mac_u_staging = MacField(self.dim, self.res, 1, float, float, needs_grad=self.needs_grad)
 
         # flow map storage
         self.mac_phi = MacField(dim, res, 1, vecr, float)
@@ -89,8 +91,6 @@ class DsfGrid:
     def define_checkpoint_fields(self):
         # velocity checkpoints on CPU
         self.mac_u_ckpt = [np.zeros((self.steps_shape[1], *self.mac_u.data[d].shape[1:]), dtype=np.float32) for d in range(self.dim)]
-        # Small GPU staging fields used to move a single checkpoint slice between GPU and CPU.
-        self.mac_u_ckpt_staging = MacField(self.dim, self.res, None, float, float, needs_grad=self.needs_grad)
 
         # flow map checkpoints on CPU
         self.mac_phi_ckpt = [np.zeros((self.steps_shape[1], *self.mac_phi.data[d].shape[1:], self.dim), dtype=np.float32) for d in range(self.dim)]
