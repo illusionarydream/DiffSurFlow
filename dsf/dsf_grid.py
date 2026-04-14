@@ -38,7 +38,6 @@ class DsfGrid:
         # velocity storage
         self.mac_u = MacField(dim, res, steps_shape[0], float, float)
         self.mac_u_adj = MacField(dim, res, 4, float, float)
-        self.mac_u_hat = MacField(dim, res, 3, float, float, needs_grad=needs_grad)  # used for BFECC
         self.mac_u_staging = MacField(self.dim, self.res, 1, float, float, needs_grad=self.needs_grad)
 
         # flow map storage
