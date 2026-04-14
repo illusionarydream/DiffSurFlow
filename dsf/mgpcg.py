@@ -692,8 +692,8 @@ class MGPCG_2(MGPCG):
         """
         u.grad = u*.grad + grad y * alpha
         alpha.grad = grad y * (u* - u_solid)
-        NOTE: if use_update_alpha is False, there's no need to store mac_u (divergent field).
-        NOTE: we ignore the u_solid gradient update: u_solid.grad = - grad y * alpha.
+        NOTE: if use_update_alpha is False, there's no need to store mac_u* (the divergent field before MGPCG).
+        NOTE: We ignore the u_solid gradient update: u_solid.grad = - grad y * alpha.
         """
         u_dim, v_dim = self.p.shape
         for i, j in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2]):
@@ -749,14 +749,14 @@ class MGPCG_2(MGPCG):
         - data[1]: (res_x, res_y + 1).
         - Denotes the velocity of the solid edge (2D) or face (3D).
         """
-        # ? debug: whether to use pressure time step.
+        # ? Debug: Whether to use pressure time step.
         if p_t is None:
             p_t = t
 
         self.apply_bc(*mac_u.data, t)
         self.divergence(*mac_u.data, t)
 
-        # recover coarsest z
+        # Recover coarsest z
         if z_ckpt is not None and use_fast_recover:
             copy3D_with_src_time(z_ckpt, self.coarsest_z, t)  # 2D + 1D
 
@@ -765,7 +765,7 @@ class MGPCG_2(MGPCG):
             verbose=verbose,
         )
 
-        # checkpoint grid p and coarsest z
+        # Checkpoint grid_p and coarsest_z
         if pressure is not None:
             copy2D_with_dst_time(self.p, pressure, p_t)
         if z_ckpt is not None:
@@ -779,18 +779,18 @@ class MGPCG_2(MGPCG):
         u*.grad -> u.grad
         u*.grad -> u_alpha.grad
         """
-        # ? debug: whether to do shape optimization.
+        # ? Debug: Whether to do shape optimization.
         use_update_alpha = self.use_update_alpha & use_update_alpha
 
-        # ? debug: whether to use pressure time step.
+        # ? Debug: Whether to use pressure time step.
         if p_t is None:
             p_t = t
 
-        # ? debug: whether to use adjoint time step.
+        # ? Debug: Whether to use adjoint time step.
         if adj_t is None:
             adj_t = t
 
-        # apply bc for u*.grad
+        # Apply BC for u*.grad
         self.apply_bc_adjoint(*mac_u_adj.data, adj_t)
         # div_p = div alpha * u*.grad
         self.divergence_adjoint(
@@ -800,11 +800,11 @@ class MGPCG_2(MGPCG):
             adj_t,
             pressure is not None,
         )
-        # laplacian alpha * y = div_p, get scalar field y.
+        # Laplacian alpha * y = div_p, get scalar field y.
         self.solve_pressure_MGPCG(verbose=verbose)
         # u*.grad -> u.grad, alpha.grad
         self.subtract_y_adjoint(*mac_u.data, *mac_u_adj.data, t, adj_t, use_update_alpha)
-        # apply bc for u.grad
+        # Apply BC for u.grad
         self.apply_bc_adjoint(*mac_u_adj.data, adj_t)
 
 
@@ -1035,8 +1035,8 @@ class MGPCG_3(MGPCG):
         """
         u.grad = u*.grad + grad y * alpha
         alpha.grad = grad y * (u* - u_solid)
-        NOTE: if use_update_alpha is False, there's no need to store mac_u (divergent field).
-        NOTE: we ignore the u_solid gradient update for non-Neumann BC: u_solid.grad = - grad y * alpha.
+        NOTE: if use_update_alpha is False, there's no need to store mac_u* (the divergent field before MGPCG).
+        NOTE: We ignore the u_solid gradient update for non-Neumann BC: u_solid.grad = - grad y * alpha.
         """
         u_dim, v_dim, w_dim = self.p.shape
         for i, j, k in ti.ndrange(u_horizontal.shape[1], u_horizontal.shape[2], u_horizontal.shape[3]):
@@ -1110,14 +1110,14 @@ class MGPCG_3(MGPCG):
         - data[2]: (res_x, res_y, res_z + 1).
         - Denotes the velocity of the solid edge (2D) or face (3D).
         """
-        # ? debug: whether to use pressure time step.
+        # ? Debug: Whether to use pressure time step.
         if p_t is None:
             p_t = t
 
         self.apply_bc(*mac_u.data, t)
         self.divergence(*mac_u.data, t)
 
-        # recover coarsest z
+        # Recover coarsest z
         if z_ckpt is not None and use_fast_recover:
             copy4D_with_src_time(z_ckpt, self.coarsest_z, t)  # 3D + 1D
 
@@ -1126,7 +1126,7 @@ class MGPCG_3(MGPCG):
             verbose=verbose,
         )
 
-        # checkpoint grid p and coarsest z
+        # Checkpoint grid_p and coarsest_z
         if pressure is not None:
             copy3D_with_dst_time(self.p, pressure, p_t)
         if z_ckpt is not None:
@@ -1140,18 +1140,18 @@ class MGPCG_3(MGPCG):
         u*.grad -> u.grad
         u*.grad -> u_alpha.grad
         """
-        # ? debug: whether to do shape optimization.
+        # ? Debug: Whether to do shape optimization.
         use_update_alpha = self.use_update_alpha & use_update_alpha
 
-        # ? debug: whether to use pressure time step.
+        # ? Debug: Whether to use pressure time step.
         if p_t is None:
             p_t = t
 
-        # ? debug: whether to use adjoint time step.
+        # ? Debug: Whether to use adjoint time step.
         if adj_t is None:
             adj_t = t
 
-        # apply bc for u*.grad
+        # Apply BC for u*.grad
         self.apply_bc_adjoint(*mac_u_adj.data, adj_t)
         # div_p = div alpha * u*.grad
         self.divergence_adjoint(
@@ -1161,9 +1161,9 @@ class MGPCG_3(MGPCG):
             adj_t,
             pressure is not None,
         )
-        # laplacian alpha * y = div_p, get scalar field y.
+        # Laplacian alpha * y = div_p, get scalar field y.
         self.solve_pressure_MGPCG(verbose=verbose)
         # u*.grad -> u.grad, alpha.grad
         self.subtract_y_adjoint(*mac_u.data, *mac_u_adj.data, t, adj_t, use_update_alpha)
-        # apply bc for u.grad
+        # Apply BC for u.grad
         self.apply_bc_adjoint(*mac_u_adj.data, adj_t)

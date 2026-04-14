@@ -36,21 +36,21 @@ class DsfDynamics:
         # Load all config values automatically
         for key, value in config.items():
             setattr(self, key, value)
-        self.mem_dict = {}  # for memory usage tracking
+        self.mem_dict = {}  # Memory usage tracking
 
         # * Time List and Memory Dict
         self.time_list = {
-            # forward
+            # Forward
             "Forward": [],
             "Advection": [],
             "Pressure": [],
             "Flowmap": [],
             "BFECC": [],
             "Smoke": [],
-            # recover
+            # Recover
             "Recover": [],
             "Pressure Recover": [],
-            # backward
+            # Backward
             "Backward": [],
             "Advection Adjoint": [],
             "Pressure Adjoint": [],
@@ -80,9 +80,9 @@ class DsfDynamics:
         # * Define function dimension
         if self.dim == 2:
             if self.boundary_type == "no inlet":
-                self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # for wind
+                self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, SOLID]], ti.i32)  # For wind
             elif self.boundary_type == "inlet":
-                self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, AIR]], ti.i32)  # for karman
+                self.boundary_types = ti.Matrix([[SOLID, SOLID], [SOLID, AIR]], ti.i32)  # For Karman
             else:
                 assert False, f"Invalid boundary type: {self.boundary_type}"
             level_set_cls = NeuralLevelSet2D
@@ -152,12 +152,12 @@ class DsfDynamics:
             needs_grad=self.use_gradient_descent,
         )
 
-        # * Intialize the auxiliary functions
+        # * Initialize the auxiliary functions
         # Grid interpolation
         self.grid_intp = GridInterpolator(
             dim=self.dim,
             dx=self.dx,
-            c_dx=self.dx,  # ! c_dx=self.dsf_grid.c_dx since assuming no passive field.
+            c_dx=self.dx,  # ! Use c_dx=self.dx since we assume no passive field.
             mac_alpha=self.level_set.mac_alpha,
             cell_type=self.level_set.cell_type[0],
             use_update_alpha=self.use_update_alpha,
@@ -175,7 +175,7 @@ class DsfDynamics:
             use_update_alpha=self.use_update_alpha,
         )
 
-        # CFL related
+        # CFL-related
         self.max_speed = ti.field(float, shape=(self.steps_shape[0],))
         self.curr_dt = ti.field(float, shape=(self.steps_shape[1],))
         self.accumulated_dt = 0.0
@@ -1676,12 +1676,12 @@ class DsfDynamics:
     # * MAIN FUNCTION: Advection
     def advection(self, dt: float, tU: int, use_fast_recover: bool = False):
         """
-        Advect mac_u t-0.5 -> mac_u* t+0.5, Poisson solve to get mac_u t+0.5
-        step 0, 1: uniform RK4 advection
-        step 2~n-1: Leapfrog RK4 advection
+        Advect mac_u[t - 0.5] -> mac_u*[t + 0.5], then Poisson solve to get mac_u[t + 0.5].
+        Step 0, 1: Uniform RK4 advection.
+        Step 2~n-1: Leapfrog RK4 advection.
         """
-        # 2~n-1 steps, apply Leapfrog RK4 advection
-        # mac_u tU-1, tU -> mac_u* tU+1, apply Leapfrog RK4 advection
+        # 2~n-1 steps: Apply Leapfrog RK4 advection.
+        # mac_u[tU - 1], mac_u[tU] -> mac_u*[tU + 1] via Leapfrog RK4 advection
         start_time = time.time()
         for d in range(self.dim):
             self.RK2_advect(
@@ -1690,7 +1690,7 @@ class DsfDynamics:
                 self.dsf_grid.mac_X0.data[d],
                 self.dsf_grid.mac_T0.data[d],
                 dt=2 * dt if tU >= 2 else 0.5 * dt * (tU + 1),  # * dt/2 for i=0, dt for i=1
-                tU_in=tU - 1 if tU >= 2 else tU,  # * 0/1 uniform RK4, 2~n-1 Leapfrog RK4
+                tU_in=tU - 1 if tU >= 2 else tU,  # * 0/1: Uniform RK4. 2~n-1: Leapfrog RK4
                 tU_mid=tU,
                 tU_out=tU + 1,
             )
@@ -1698,7 +1698,7 @@ class DsfDynamics:
         end_time = time.time()
         self.time_list["Advection"].append(end_time - start_time)
 
-        # Poisson solve to get mac_u tU+1
+        # Poisson solve to get mac_u[tU + 1]
         start_time = time.time()
         self.solver.Poisson(
             mac_u=self.dsf_grid.mac_u,
@@ -1720,33 +1720,33 @@ class DsfDynamics:
         """
         March mac_phi, mac_F.
         March mac_psi, mac_T.
-        NOTE: flow-map-related variables only need one buffer to evolve.
+        NOTE: Flow-map-related variables only need one buffer to evolve.
         """
         start_time = time.time()
         for i in range(0, N, 1):
-            # mac_phi, mac_F 0 -> mac_phi, mac_F 0
+            # mac_phi[0], mac_F[0] -> mac_phi[0], mac_F[0]
             for d in range(self.dim):
                 self.RK4_grid(
                     self.dsf_grid.mac_phi.data[d],
                     self.dsf_grid.mac_F.data[d],
                     *self.dsf_grid.mac_u.data,
-                    dt=-dt,  # negative dt for mac_phi, mac_F
+                    dt=-dt,  # Negative dt for mac_phi, mac_F
                     tU_in=0,
                     tU_out=0,
-                    tU_mid=i + 1,  # mac_u (tU+1)
+                    tU_mid=i + 1,  # mac_u[i + 1]
                 )
 
         for i in range(N - 1, -1, -1):
-            # mac_psi, mac_T 0 -> mac_psi, mac_T 0
+            # mac_psi[0], mac_T[0] -> mac_psi[0], mac_T[0]
             for d in range(self.dim):
                 self.RK4_grid(
                     self.dsf_grid.mac_psi.data[d],
                     self.dsf_grid.mac_T.data[d],
                     *self.dsf_grid.mac_u.data,
-                    dt=dt,  # positive dt for backtrace
+                    dt=dt,  # Positive dt for backtrace
                     tU_in=0,
                     tU_out=0,
-                    tU_mid=i + 1,  # mac_u (tU+1)
+                    tU_mid=i + 1,  # mac_u[i + 1]
                 )
 
         ti.sync()
@@ -1756,10 +1756,10 @@ class DsfDynamics:
     # * MAIN FUNCTION: BFECC error correction
     def BFECC(self, dt: float, N: int, use_fast_recover: bool = False):
         """
-        BFECC error correction to get mac_u* N+1
-        Poisson solve to get mac_u N+1
+        BFECC error correction to get mac_u*[N + 1].
+        Poisson solve to get mac_u[N + 1].
         """
-        # BFECC to get mac_u* N+1
+        # BFECC to get mac_u*[N + 1]
         start_time = time.time()
         self.BFECC_forward(
             *self.dsf_grid.mac_u.data,  # out
@@ -1778,7 +1778,7 @@ class DsfDynamics:
         end_time = time.time()
         self.time_list["BFECC"].append(end_time - start_time)
 
-        # Poisson solve to get mac_u N+1
+        # Poisson solve to get mac_u[N + 1]
         start_time = time.time()
         self.solver.Poisson(
             mac_u=self.dsf_grid.mac_u,
@@ -1799,11 +1799,11 @@ class DsfDynamics:
     def save_checkpoint(self, tU: int, tC: int):
         """
         NOTE: This tC is next episode idx.
-        - mac_u -> mac_u_ckpt tC.
-        - flow map -> flow map ckpt tC-1.
-        - coarsest_z -> coarsest_z_ckpt tC-1.
+        - mac_u[tU] -> mac_u_ckpt[tC].
+        - flow_map -> flow_map_ckpt[tC - 1].
+        - coarsest_z -> coarsest_z_ckpt[tC - 1].
         """
-        # save mac_u ckpt
+        # Save mac_u_ckpt[tC]
         for d in range(self.dim):
             self.copy_with_time(
                 self.dsf_grid.mac_u.data[d],
@@ -1815,7 +1815,7 @@ class DsfDynamics:
         for d in range(self.dim):
             self.dsf_grid.mac_u_ckpt[d][tC] = self.dsf_grid.mac_u_staging.data[d].to_numpy()[0]
 
-        # save flow map ckpt
+        # Save flow-map checkpoints
         for d in range(self.dim):
             mac_phi_np = self.dsf_grid.mac_phi.data[d].to_numpy()
             mac_psi_np = self.dsf_grid.mac_psi.data[d].to_numpy()
@@ -1836,11 +1836,11 @@ class DsfDynamics:
 
     def load_checkpoint(self, tU: int, tC: int, use_fast_recover: bool = False):
         """
-        mac_u_ckpt tC -> load -> mac_u tU
+        Load mac_u_ckpt[tC] into mac_u[tU].
         """
         self.reset_flow_map()
 
-        # load mac_u ckpt
+        # Load mac_u_ckpt[tC]
         for d in range(self.dim):
             self.dsf_grid.mac_u_staging.data[d].from_numpy(np.expand_dims(self.dsf_grid.mac_u_ckpt[d][tC], axis=0))
             self.copy_with_time(
@@ -1853,7 +1853,7 @@ class DsfDynamics:
 
         # ? coarsest_z
         if use_fast_recover:
-            # load flow map ckpt (H, W, D, dim) -> (1, H, W, D, dim)
+            # Load flow-map checkpoints: (H, W, D, dim) -> (1, H, W, D, dim)
             for d in range(self.dim):
                 self.dsf_grid.mac_phi.data[d].from_numpy(np.expand_dims(self.dsf_grid.mac_phi_ckpt[d][tC], axis=0))
                 self.dsf_grid.mac_psi.data[d].from_numpy(np.expand_dims(self.dsf_grid.mac_psi_ckpt[d][tC], axis=0))
@@ -1897,7 +1897,7 @@ class DsfDynamics:
             *self.dsf_grid.mac_F.data,
             *self.dsf_grid.mac_psi.data,
             *self.dsf_grid.mac_T.data,
-            # adjoint field
+            # Adjoint fields
             *self.dsf_grid.mac_phi_adj.data,
             *self.dsf_grid.mac_F_adj.data,
             *self.dsf_grid.mac_psi_adj.data,
@@ -1920,8 +1920,8 @@ class DsfDynamics:
         # * L2L and L2E gradient backpropagation
         start_time = time.time()
 
-        # NOTE: flow-map-related variables only need one buffer to evolve.
-        # reset flow map, mac_u_adj before surrogate adjoint
+        # NOTE: Flow-map-related variables only need one buffer to evolve.
+        # Reset flow map and mac_u_adj[...] before surrogate adjoint
         self.reset_flow_map()
         self.fill_mac_u_adj(self.mac_u_adj_prev, 0.0)
         self.fill_mac_u_adj(self.mac_u_adj_curr, 0.0)
@@ -2030,7 +2030,7 @@ class DsfDynamics:
 
     def load_checkpoint_grad(self):
         for d in range(self.dim):
-            # clear staging grad before copy
+            # Clear mac_u_staging[0].grad before copy
             self.dsf_grid.mac_u_staging.data[d].grad.fill(0.0)
             self.copy_with_dst_grad(
                 self.dsf_grid.mac_u_adj.data[d],
@@ -2041,7 +2041,7 @@ class DsfDynamics:
 
     # * MAIN FUNCTION: clear gradients
     def clear_temporary_grad(self):
-        # grid
+        # Grid
         for d in range(self.dim):
             self.dsf_grid.mac_u_adj.data[d].fill(0.0)
 
@@ -2053,7 +2053,7 @@ class DsfDynamics:
         self.dsf_grid.grid_p.grad.fill(0.0)
 
     def clear_global_grad(self):
-        # grid
+        # Grid
         for d in range(self.dim):
             self.dsf_grid.mac_u_adj.data[d].fill(0.0)
 
@@ -2062,13 +2062,13 @@ class DsfDynamics:
             self.dsf_grid.mac_phi_adj.data[d].fill(0.0)
             self.dsf_grid.mac_F_adj.data[d].fill(0.0)
 
-            # checkpoint
+            # Checkpoint
             self.dsf_grid.mac_u_staging.data[d].grad.fill(0.0)
 
         self.dsf_grid.grid_p.grad.fill(0.0)
 
-        # levelset
+        # Level set
         self.level_set.clear_grad()
 
-        # wind
+        # Wind
         self.dsf_wind.clear_grad()

@@ -298,7 +298,7 @@ class NeuralLevelSet2D:
 
         # shape controller init.
         if self.shape_type == "polar":
-            # polar controller init: phi -> polar_controller
+            # Polar controller init: phi -> polar_controller
             for i in ti.static(range(self.polar_num)):
                 self.polar_controllers[i].calculate_area()
                 self.polar_controllers[i].calculate_ratio()
@@ -306,19 +306,19 @@ class NeuralLevelSet2D:
             self.init_phi(self.polar_centers)
 
         elif self.shape_type == "amplifier":
-            # amplifier init: phi -> amplifier
+            # Amplifier init: phi -> amplifier
             self.init_amplifier_phi(self.amplifier_p1_p2_p3y)
 
-        # mac type init: phi -> mac_type
+        # Initialize mac_type: phi -> mac_type
         self.init_mac_type()
 
-        # mac_alpha init: phi -> mac_alpha
+        # Initialize mac_alpha: phi -> mac_alpha
         self.init_mac_alpha()
 
-        # cell type init: mac_type -> cell_type
+        # Initialize cell_type: mac_type -> cell_type
         self.init_cell_type()
 
-        # mac_usolid init
+        # Initialize mac_usolid
         self.init_mac_usolid()
 
     def init_levelset_grad(self):
@@ -327,14 +327,14 @@ class NeuralLevelSet2D:
 
         # phi.grad -> controller.grad
         if self.shape_type == "polar":
-            # polar controller
+            # Polar controller
             self.init_phi.grad(self.polar_centers)
             for i in ti.static(range(self.polar_num)):
                 self.polar_controllers[i].calculate_ratio.grad()
                 self.polar_controllers[i].calculate_area.grad()
 
         elif self.shape_type == "amplifier":
-            # amplifier
+            # Amplifier
             self.init_amplifier_phi.grad(self.amplifier_p1_p2_p3y)
 
     # * Gradient
@@ -344,55 +344,55 @@ class NeuralLevelSet2D:
         self.phi.grad.fill(0)
 
         if self.shape_type == "polar":
-            # polar controller
+            # Polar controller
             for i in ti.static(range(self.polar_num)):
                 self.polar_controllers[i].clear_grad()
 
         elif self.shape_type == "amplifier":
-            # amplifier
+            # Amplifier
             self.amplifier_p1_p2_p3y.grad.fill(0)
 
     def get_shape(self):
         if self.shape_type == "polar":
-            # polar controller
+            # Polar controller
             return sum([self.polar_controllers[i].get_shape() for i in range(self.polar_num)], []) + [self.polar_centers.shape]
 
         elif self.shape_type == "amplifier":
-            # amplifier
+            # Amplifier
             return [self.amplifier_p1_p2_p3y.shape]
 
     def get_parameter(self):
         if self.shape_type == "polar":
-            # polar controller
+            # Polar controller
             return sum([self.polar_controllers[i].get_parameter() for i in range(self.polar_num)], []) + [self.polar_centers]
 
         elif self.shape_type == "amplifier":
-            # amplifier
+            # Amplifier
             return [self.amplifier_p1_p2_p3y]
 
-    # * load and save control parameters
+    # * Load and save control parameters
     def load_ckpts(self, ckpt_path):
         if self.shape_type == "polar":
-            # polar controller
+            # Polar controller
             for i in range(self.polar_num):
                 self.polar_controllers[i].load_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
             print("Polar controller parameters loaded from ", ckpt_path)
 
         elif self.shape_type == "amplifier":
-            # amplifier
+            # Amplifier
             ckpt = np.load(ckpt_path)
             self.amplifier_p1_p2_p3y.from_numpy(ckpt["amplifier_p1_p2_p3y"])
             print("Neural level set loaded from ", ckpt_path)
 
     def save_ckpts(self, ckpt_path):
         if self.shape_type == "polar":
-            # polar controller
+            # Polar controller
             for i in range(self.polar_num):
                 self.polar_controllers[i].save_ckpt(ckpt_path.replace(".npz", f"_{i}.npz"))
             print("Polar controller parameters saved to ", ckpt_path)
 
         elif self.shape_type == "amplifier":
-            # amplifier
+            # Amplifier
             ckpt = {
                 "amplifier_p1_p2_p3y": self.amplifier_p1_p2_p3y.to_numpy(),
             }
@@ -400,7 +400,7 @@ class NeuralLevelSet2D:
             print("Neural level set saved to ", ckpt_path)
 
     def save_levelset(self, base_dir, idx=0):
-        # write phi
+        # Write phi
         write_grid_vtk(
             [self.res[0] + 1, self.res[1] + 1],
             self.dx,
@@ -410,7 +410,7 @@ class NeuralLevelSet2D:
             base_dir + "/phi_" + str(idx),
         )
 
-        # write cell_type
+        # Write cell_type
         write_grid_vtk(
             self.res,
             self.dx,
@@ -420,7 +420,7 @@ class NeuralLevelSet2D:
             base_dir + "/cell_" + str(idx),
         )
 
-        # write mac_type, mac_alpha, mac_usolid
+        # Write mac_type, mac_alpha, and mac_usolid
         write_mac_grid_vtk(
             self.res,
             self.dx,
@@ -1001,26 +1001,26 @@ class NeuralLevelSet3D:
         # self.cell_index.fill(-1)  # empty cell
         # self.init_phi()
 
-        # cell normal inti: phi -> cell_normal
+        # Initialize cell_normal: phi -> cell_normal
         self.init_cell_normal()
 
-        # mac type init: phi -> mac_type
+        # Initialize mac_type: phi -> mac_type
         self.init_mac_type()
 
-        # mac_alpha init: phi -> mac_alpha
+        # Initialize mac_alpha: phi -> mac_alpha
         self.init_mac_alpha()
 
-        # cell type init: mac_type -> cell_type
+        # Initialize cell_type: mac_type -> cell_type
         self.init_cell_type()
 
-        # mac_usolid init
+        # Initialize mac_usolid
         self.init_mac_usolid()
 
     def init_levelset_grad(self):
         # mac_alpha.grad -> phi.grad
         self.init_mac_alpha.grad()
 
-        # cell normal.grad -> phi.grad
+        # cell_normal.grad -> phi.grad
         self.init_cell_normal.grad()
 
         # TODO: Need to be set each time
@@ -1061,7 +1061,7 @@ class NeuralLevelSet3D:
         # return [self.obj_thetas, self.obj_offset]
         return [self.obj_thetas]
 
-    # * load and save control parameters
+    # * Load and save control parameters
     def load_levelset(self, phi, levelset_path):
         levelset = np.load(levelset_path)
         phi.from_numpy(levelset)

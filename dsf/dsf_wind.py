@@ -23,7 +23,7 @@ class DsfWind:
 
         self.reset()
 
-        # * controller
+        # * Controller
         if self.velocity_type == "zero" or self.velocity_type == "constant":
             # constant velocity
             self.constant_velocity_control = ti.field(float, shape=(dim,))
@@ -38,7 +38,7 @@ class DsfWind:
         else:
             assert False, f"Unsupported velocity type: {self.velocity_type}"
 
-    # * reset
+    # * Reset
     def reset(self):
         self.grid_init_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.needs_grad)
 
@@ -64,7 +64,7 @@ class DsfWind:
             for _ in range(self.delta_u_num)
         ]
 
-    # * initialization
+    # * Initialization
     def init_control_params(self, ctr_X0):
         # * Control parameters
         if self.velocity_type == "zero":
@@ -77,7 +77,7 @@ class DsfWind:
 
         # * Goal velocity field
         if self.velocity_type == "coarse_grid_control + 2x2 checkerboard":
-            # ? debug: 2x2 checkerboard
+            # ? Debug: 2x2 checkerboard
             # fmt: off
             np_data = np.array(
                 [
@@ -100,7 +100,7 @@ class DsfWind:
             )
 
         elif self.velocity_type == "coarse_grid_control + 4x4 checkerboard":
-            # ? debug: 4x4 checkerboard
+            # ? Debug: 4x4 checkerboard
             np_data = init_func.generate_4x4_vortex_lattice()
             vorticity_control_goal = ti.field(float, shape=(64,))
             vorticity_control_goal.from_numpy(np_data)
@@ -112,7 +112,7 @@ class DsfWind:
                 control_num=vorticity_control_goal.shape[0] // 4,
             )
 
-    # * Main Functions
+    # * Main functions
     def init_initial_velocity(self, ctr_X0):
         if self.velocity_type == "zero":
             # zero velocity
@@ -161,7 +161,7 @@ class DsfWind:
                 self.coarse_scale / self.res[-1],
             )
 
-    # * gradient
+    # * Gradient
     def clear_grad(self):
         # field
         self.grid_init_u.grad.fill(0.0)
@@ -188,7 +188,7 @@ class DsfWind:
         else:
             pass
 
-    # * load and save control parameters
+    # * Load and save control parameters
     def load_ckpts(self, ckpt_path):
         if self.velocity_type == "coarse_grid_control + 2x2 checkerboard" or self.velocity_type == "coarse_grid_control + 4x4 checkerboard":
             # coarse grid control
@@ -206,7 +206,7 @@ class DsfWind:
             ckpt = np.load(ckpt_path)
             print("DsfWind low resolution control parameters loaded from", ckpt_path)
 
-            # ! interpolate to high resolution
+            # ! Interpolate to high resolution
             field_low_res = ckpt["coarse_grid_control"]
             field_high_res = init_func.resample_field(field_low_res, self.coarse_grid_control.shape, order=3)
             self.coarse_grid_control.from_numpy(field_high_res)
