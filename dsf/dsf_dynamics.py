@@ -1660,7 +1660,6 @@ class DsfDynamics:
             )
             self.fill_with_time(self.dsf_grid.mac_u_adj.data[d], 0.0, self.mac_u_adj_curr)
 
-
     #######################################################
     ################## FORWARD VERSION ####################
     #######################################################
@@ -1702,9 +1701,10 @@ class DsfDynamics:
         # Poisson solve to get mac_u tU+1
         start_time = time.time()
         self.solver.Poisson(
-            self.dsf_grid.mac_u,
-            self.dsf_grid.grid_p,
+            mac_u=self.dsf_grid.mac_u,
+            pressure=self.dsf_grid.grid_p,
             t=tU + 1,
+            p_t=tU + 1,
             z_ckpt=self.dsf_grid.coarsest_z,
             use_fast_recover=use_fast_recover,
         )
@@ -1781,9 +1781,10 @@ class DsfDynamics:
         # Poisson solve to get mac_u N+1
         start_time = time.time()
         self.solver.Poisson(
-            self.dsf_grid.mac_u,
-            self.dsf_grid.grid_p,
+            mac_u=self.dsf_grid.mac_u,
+            pressure=self.dsf_grid.grid_p,
             t=N + 1,
+            p_t=N + 1,
             z_ckpt=self.dsf_grid.coarsest_z,
             use_fast_recover=use_fast_recover,
         )
@@ -1863,6 +1864,7 @@ class DsfDynamics:
                 copy4D_with_src_time(self.dsf_grid.coarsest_z_ckpt, self.dsf_grid.coarsest_z, tC)  # 2D + 2D
             elif self.dim == 3:
                 copy5D_with_src_time(self.dsf_grid.coarsest_z_ckpt, self.dsf_grid.coarsest_z, tC)  # 3D + 2D
+
     ########################################################
     ################## BACKWARD VERSION ####################
     ########################################################
@@ -1872,10 +1874,11 @@ class DsfDynamics:
         # mac_u_adj[out] -> mac_u*_adj[out]
         start_time = time.time()
         self.solver.Poisson_adjoint(
-            self.dsf_grid.mac_u,
-            self.dsf_grid.mac_u_adj,
-            self.dsf_grid.grid_p,
+            mac_u=self.dsf_grid.mac_u,
+            mac_u_adj=self.dsf_grid.mac_u_adj,
+            pressure=self.dsf_grid.grid_p,
             t=N + 1,
+            p_t=N + 1,
             adj_t=self.mac_u_adj_out,
             use_update_alpha=False,  # NOTE: the gradient does not need to update alpha
         )
@@ -1976,10 +1979,11 @@ class DsfDynamics:
             # Poisson solve gradient
             start_time = time.time()
             self.solver.Poisson_adjoint(
-                self.dsf_grid.mac_u,
-                self.dsf_grid.mac_u_adj,
-                self.dsf_grid.grid_p,
+                mac_u=self.dsf_grid.mac_u,
+                mac_u_adj=self.dsf_grid.mac_u_adj,
+                pressure=self.dsf_grid.grid_p,
                 t=idx[1],
+                p_t=idx[1],
                 adj_t=self.mac_u_adj_out,
                 use_update_alpha=True,  # TODO: whether update alpha?
             )
@@ -2062,8 +2066,6 @@ class DsfDynamics:
             self.dsf_grid.mac_u_staging.data[d].grad.fill(0.0)
 
         self.dsf_grid.grid_p.grad.fill(0.0)
-        self.dsf_grid.grid_u.grad.fill(0.0)
-        self.dsf_grid.grid_w.grad.fill(0.0)
 
         # levelset
         self.level_set.clear_grad()

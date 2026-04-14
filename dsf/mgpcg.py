@@ -617,8 +617,9 @@ class MGPCG_2(MGPCG):
         u_horizontal_adj: ti.template(),
         u_vertical_adj: ti.template(),
         pressure: ti.template(),
-        t: int,
+        p_t: int,
         adj_t: int,
+        use_pressure_adj: ti.i32,
     ):
         """
         p.grad = div u*.grad
@@ -630,7 +631,8 @@ class MGPCG_2(MGPCG):
                 vr = u_horizontal_adj[adj_t, i + 1, j]
                 vb = u_vertical_adj[adj_t, i, j]
                 vt = u_vertical_adj[adj_t, i, j + 1]
-                self.u_div[i, j] = -(vr - vl + vt - vb) - pressure.grad[t, i, j]
+                p_adj = pressure.grad[p_t, i, j] if use_pressure_adj else 0.0
+                self.u_div[i, j] = -(vr - vl + vt - vb) - p_adj
 
     @ti.kernel
     def subtract_grad_p(
@@ -736,7 +738,7 @@ class MGPCG_2(MGPCG):
         )
         self.get_result(self.p)
 
-    def Poisson(self, mac_u, pressure, t, z_ckpt=None, use_fast_recover=False, verbose=False):
+    def Poisson(self, mac_u, pressure=None, t=0, p_t=None, z_ckpt=None, use_fast_recover=False, verbose=False):
         """
         u_alpha:
         - data[0]: (res_x + 1, res_y).
@@ -747,6 +749,10 @@ class MGPCG_2(MGPCG):
         - data[1]: (res_x, res_y + 1).
         - Denotes the velocity of the solid edge (2D) or face (3D).
         """
+        # ? debug: whether to use pressure time step.
+        if p_t is None:
+            p_t = t
+
         self.apply_bc(*mac_u.data, t)
         self.divergence(*mac_u.data, t)
 
@@ -760,20 +766,25 @@ class MGPCG_2(MGPCG):
         )
 
         # checkpoint grid p and coarsest z
-        copy2D_with_dst_time(self.p, pressure, t)
+        if pressure is not None:
+            copy2D_with_dst_time(self.p, pressure, p_t)
         if z_ckpt is not None:
             copy3D_with_dst_time(self.coarsest_z, z_ckpt, t)  # 2D + 1D
 
         self.subtract_grad_p(*mac_u.data, t)
         self.apply_bc(*mac_u.data, t)
 
-    def Poisson_adjoint(self, mac_u, mac_u_adj, pressure, t, adj_t=None, use_update_alpha=True, verbose=False):
+    def Poisson_adjoint(self, mac_u, mac_u_adj, pressure=None, t=0, p_t=None, adj_t=None, use_update_alpha=True, verbose=False):
         """
         u*.grad -> u.grad
         u*.grad -> u_alpha.grad
         """
         # ? debug: whether to do shape optimization.
         use_update_alpha = self.use_update_alpha & use_update_alpha
+
+        # ? debug: whether to use pressure time step.
+        if p_t is None:
+            p_t = t
 
         # ? debug: whether to use adjoint time step.
         if adj_t is None:
@@ -782,7 +793,13 @@ class MGPCG_2(MGPCG):
         # apply bc for u*.grad
         self.apply_bc_adjoint(*mac_u_adj.data, adj_t)
         # div_p = div alpha * u*.grad
-        self.divergence_adjoint(*mac_u_adj.data, pressure, t, adj_t)
+        self.divergence_adjoint(
+            *mac_u_adj.data,
+            self.p if pressure is None else pressure,
+            p_t,
+            adj_t,
+            pressure is not None,
+        )
         # laplacian alpha * y = div_p, get scalar field y.
         self.solve_pressure_MGPCG(verbose=verbose)
         # u*.grad -> u.grad, alpha.grad
@@ -924,8 +941,9 @@ class MGPCG_3(MGPCG):
         u_vertical_adj: ti.template(),
         u_depth_adj: ti.template(),
         pressure: ti.template(),
-        t: int,
+        p_t: int,
         adj_t: int,
+        use_pressure_adj: ti.i32,
     ):
         """
         p.grad = div u*.grad
@@ -939,7 +957,8 @@ class MGPCG_3(MGPCG):
                 vt = u_vertical_adj[adj_t, i, j + 1, k]
                 vn = u_depth_adj[adj_t, i, j, k]
                 vf = u_depth_adj[adj_t, i, j, k + 1]
-                self.u_div[i, j, k] = -(vr - vl + vt - vb + vf - vn) - pressure.grad[t, i, j, k]
+                p_adj = pressure.grad[p_t, i, j, k] if use_pressure_adj else 0.0
+                self.u_div[i, j, k] = -(vr - vl + vt - vb + vf - vn) - p_adj
 
     @ti.kernel
     def subtract_grad_p(
@@ -1078,7 +1097,7 @@ class MGPCG_3(MGPCG):
         )
         self.get_result(self.p)
 
-    def Poisson(self, mac_u, pressure, t, z_ckpt=None, use_fast_recover=False, verbose=False):
+    def Poisson(self, mac_u, pressure=None, t=0, p_t=None, z_ckpt=None, use_fast_recover=False, verbose=False):
         """
         u_alpha:
         - data[0]: (res_x + 1, res_y, res_z).
@@ -1091,6 +1110,10 @@ class MGPCG_3(MGPCG):
         - data[2]: (res_x, res_y, res_z + 1).
         - Denotes the velocity of the solid edge (2D) or face (3D).
         """
+        # ? debug: whether to use pressure time step.
+        if p_t is None:
+            p_t = t
+
         self.apply_bc(*mac_u.data, t)
         self.divergence(*mac_u.data, t)
 
@@ -1104,20 +1127,25 @@ class MGPCG_3(MGPCG):
         )
 
         # checkpoint grid p and coarsest z
-        copy3D_with_dst_time(self.p, pressure, t)
+        if pressure is not None:
+            copy3D_with_dst_time(self.p, pressure, p_t)
         if z_ckpt is not None:
             copy4D_with_dst_time(self.coarsest_z, z_ckpt, t)  # 3D + 1D
 
         self.subtract_grad_p(*mac_u.data, t)
         self.apply_bc(*mac_u.data, t)
 
-    def Poisson_adjoint(self, mac_u, mac_u_adj, pressure, t, adj_t=None, use_update_alpha=True, verbose=False):
+    def Poisson_adjoint(self, mac_u, mac_u_adj, pressure=None, t=0, p_t=None, adj_t=None, use_update_alpha=True, verbose=False):
         """
         u*.grad -> u.grad
         u*.grad -> u_alpha.grad
         """
         # ? debug: whether to do shape optimization.
         use_update_alpha = self.use_update_alpha & use_update_alpha
+
+        # ? debug: whether to use pressure time step.
+        if p_t is None:
+            p_t = t
 
         # ? debug: whether to use adjoint time step.
         if adj_t is None:
@@ -1126,7 +1154,13 @@ class MGPCG_3(MGPCG):
         # apply bc for u*.grad
         self.apply_bc_adjoint(*mac_u_adj.data, adj_t)
         # div_p = div alpha * u*.grad
-        self.divergence_adjoint(*mac_u_adj.data, pressure, t, adj_t)
+        self.divergence_adjoint(
+            *mac_u_adj.data,
+            self.p if pressure is None else pressure,
+            p_t,
+            adj_t,
+            pressure is not None,
+        )
         # laplacian alpha * y = div_p, get scalar field y.
         self.solve_pressure_MGPCG(verbose=verbose)
         # u*.grad -> u.grad, alpha.grad

@@ -71,11 +71,11 @@ class DsfGrid:
 
     def define_auxiliary_fields(self):
         # auxiliary fields
-        self.grid_u = ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.needs_grad)
+        self.grid_u = ti.Vector.field(self.dim, float, shape=self.res)
         self.grid_w = (
-            ti.field(float, shape=self.res, needs_grad=self.needs_grad)  # 2D -> scalar
+            ti.field(float, shape=self.res)  # 2D -> scalar
             if self.dim == 2
-            else ti.Vector.field(self.dim, float, shape=self.res, needs_grad=self.needs_grad)  # 3D -> vector
+            else ti.Vector.field(self.dim, float, shape=self.res)  # 3D -> vector
         )
 
     def define_coarsest_level_solution_caching(self):

@@ -137,6 +137,7 @@ class Simulator:
             mac_u=self.dsf_dyn.dsf_wind.mac_goal_u,
             pressure=self.dsf_dyn.dsf_grid.grid_p,
             t=0,
+            p_t=0,
         )
 
         # * Initialize the velocity
@@ -155,6 +156,7 @@ class Simulator:
             mac_u=self.dsf_dyn.dsf_grid.mac_u,
             pressure=self.dsf_dyn.dsf_grid.grid_p,
             t=0,
+            p_t=0,
         )
 
         # Save to the checkpoint: mac_u (0) -> mac_u_ckpt (0)
@@ -184,6 +186,7 @@ class Simulator:
             mac_u=self.dsf_dyn.dsf_grid.mac_u,
             pressure=self.dsf_dyn.dsf_grid.grid_p,
             t=0,
+            p_t=0,
         )
 
         # * Backpropagation of the initial state
@@ -196,6 +199,7 @@ class Simulator:
             mac_u_adj=self.dsf_dyn.dsf_grid.mac_u_adj,
             pressure=self.dsf_dyn.dsf_grid.grid_p,
             t=0,
+            p_t=0,
             adj_t=self.dsf_dyn.mac_u_adj_out,
             use_update_alpha=self.use_update_alpha,
         )
