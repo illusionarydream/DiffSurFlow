@@ -82,7 +82,9 @@ Run: Please run `bash run.sh` to start the training. You can modify the `run.sh`
 
 ## Task1
 
-Goal: pressure serve as an optional input in MGPCG; pressure storage decouples the pressure and pressure_adj in dsf_grid.
+Goal: reduce the mac_X0 and mac_T0 storage.
 
-1. `pressure=None` in `Poisson` function and `Poisson_adjoint` function.
-2. use `p_t` to further represent the pressure field index.
+1. mac_X0: constant mac grid location, see `mac_coords_func2D`.
+2. mac_T0: identity matrices.
+3. In `RK2_advect` function, the mac grid location and identity matrices can be calculated on the fly.
+   1. Maybe we need extra input to mark the calculation is in x-axis, y-axis or z-axis. Thus we could calculate the grid location.

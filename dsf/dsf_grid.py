@@ -30,10 +30,8 @@ class DsfGrid:
         elif self.dim == 3:
             vecr = ti.math.vec3
 
-        # undeformed coordinates (cell center and faces)
+        # undeformed coordinates
         self.ctr_X0 = ti.Vector.field(dim, float, shape=res)
-        self.mac_X0 = MacField(dim, res, None, vecr, float)
-        self.mac_T0 = MacField(dim, res, None, vecr, float)
 
         # velocity storage
         self.mac_u = MacField(dim, res, steps_shape[0], float, float)

@@ -129,6 +129,44 @@ def center_coords_func3D_with_time(pf: ti.template(), dx: float, t: int):
 
 
 # Initial mac grid coordinates
+@ti.func
+def mac_X0_2D(axis: int, i: int, j: int):
+    # NOTE: Need to plus dx
+    vec = ti.Vector([i, j + 0.5])
+    if axis == 1:
+        vec = ti.Vector([i + 0.5, j])
+    return vec
+
+
+@ti.func
+def mac_T0_2D(axis: int):
+    mat = ti.Vector([1.0, 0.0])
+    if axis == 1:
+        mat = ti.Vector([0.0, 1.0])
+    return mat
+
+
+@ti.func
+def mac_X0_3D(axis: int, i: int, j: int, k: int):
+    # NOTE: Need to plus dx
+    vec = ti.Vector([i, j + 0.5, k + 0.5])
+    if axis == 1:
+        vec = ti.Vector([i + 0.5, j, k + 0.5])
+    elif axis == 2:
+        vec = ti.Vector([i + 0.5, j + 0.5, k])
+    return vec
+
+
+@ti.func
+def mac_T0_3D(axis: int):
+    mat = ti.Vector([1.0, 0.0, 0.0])
+    if axis == 1:
+        mat = ti.Vector([0.0, 1.0, 0.0])
+    elif axis == 2:
+        mat = ti.Vector([0.0, 0.0, 1.0])
+    return mat
+
+
 @ti.kernel
 def mac_coords_func2D(pf_x: ti.template(), pf_y: ti.template(), dx: float):
     for i, j in pf_x:
@@ -293,6 +331,7 @@ def split_central_vector3D_with_time_adjoint(
         g = depth_adj[t, i, j, k]
         central.grad[ii, jj, kk].z += 0.5 * g
         central.grad[ii, jj, kk_1].z += 0.5 * g
+
 
 #  Get central vector from mac grid with time
 @ti.kernel

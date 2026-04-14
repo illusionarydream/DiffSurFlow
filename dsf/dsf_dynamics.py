@@ -185,16 +185,12 @@ class DsfDynamics:
     # * Grid Field Reset
     def reset_grid(self):
         if self.dim == 2:
-            # Initialize ctr_X0, mac_X0, mac_T0
+            # Initialize ctr_X0
             center_coords_func2D(self.dsf_grid.ctr_X0, self.dx)
-            mac_coords_func2D(*self.dsf_grid.mac_X0.data, self.dx)
-            reset_mac_identity2D(*self.dsf_grid.mac_T0.data)
 
         elif self.dim == 3:
-            # Initialize ctr_X0, mac_X0, mac_T0
+            # Initialize ctr_X0
             center_coords_func3D(self.dsf_grid.ctr_X0, self.dx)
-            mac_coords_func3D(*self.dsf_grid.mac_X0.data, self.dx)
-            reset_mac_identity3D(*self.dsf_grid.mac_T0.data)
 
     def reset_flow_map(self):
         if self.dim == 2:
@@ -647,8 +643,7 @@ class DsfDynamics:
         u_x1: ti.template(),
         u_x0: ti.template(),
         u_y0: ti.template(),
-        psi_x0: ti.template(),
-        T_x0: ti.template(),
+        axis: int,
         dt: float,
         tU_in: int,
         tU_mid: int,
@@ -656,19 +651,21 @@ class DsfDynamics:
     ):
         for i, j in ti.ndrange(u_x1.shape[1], u_x1.shape[2]):
             neg_dt = -1 * dt  # travel back in time
+            psi_x0 = mac_X0_2D(axis, i, j) * self.dx
+            T_x0 = mac_T0_2D(axis)
 
             # first step: k1
             u1, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
                 u_y0,
-                psi_x0[i, j],
+                psi_x0,
                 tU_mid,
             )
-            dT_x_dt1 = grad_u_at_psi @ T_x0[i, j]
+            dT_x_dt1 = grad_u_at_psi @ T_x0
 
             # midpoint step: k2
-            psi_mid = psi_x0[i, j] + 0.5 * neg_dt * u1
-            T_mid = T_x0[i, j] + 0.5 * neg_dt * dT_x_dt1
+            psi_mid = psi_x0 + 0.5 * neg_dt * u1
+            T_mid = T_x0 + 0.5 * neg_dt * dT_x_dt1
 
             u2, grad_u_at_psi = self.grid_intp.interp_u_MAC_grad(
                 u_x0,
@@ -679,8 +676,8 @@ class DsfDynamics:
             dT_x_dt2 = grad_u_at_psi @ T_mid
 
             # final advance
-            psi_x_out = psi_x0[i, j] + neg_dt * u2
-            T_x_out = T_x0[i, j] + neg_dt * dT_x_dt2
+            psi_x_out = psi_x0 + neg_dt * u2
+            T_x_out = T_x0 + neg_dt * dT_x_dt2
 
             # advect velocity
             u_x_out, _ = self.grid_intp.interp_u_MAC_grad(
@@ -700,8 +697,7 @@ class DsfDynamics:
         u_y0: ti.template(),
         u_x0_adj: ti.template(),
         u_y0_adj: ti.template(),
-        psi_x0: ti.template(),  # constant, (res[0], res[1])
-        T_x0: ti.template(),  # constant, (res[0], res[1])
+        axis: int,
         dt: float,
         tU_in: int,
         tU_mid: int,
@@ -716,22 +712,24 @@ class DsfDynamics:
         """
         for i, j in ti.ndrange(u_x1.shape[1], u_x1.shape[2]):
             neg_dt = -1 * dt  # backward in time
+            psi_x0 = mac_X0_2D(axis, i, j) * self.dx
+            T_x0 = mac_T0_2D(axis)
 
             # * Recover intermediate results.
             # first step k1
-            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x0[i, j], tU_mid)
-            dT_x_dt1 = grad_u_at_psi1 @ T_x0[i, j]
+            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x0, tU_mid)
+            dT_x_dt1 = grad_u_at_psi1 @ T_x0
 
             # midpoint step k2
-            psi_mid = psi_x0[i, j] + 0.5 * neg_dt * u1
-            T_mid = T_x0[i, j] + 0.5 * neg_dt * dT_x_dt1
+            psi_mid = psi_x0 + 0.5 * neg_dt * u1
+            T_mid = T_x0 + 0.5 * neg_dt * dT_x_dt1
 
             u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_mid, tU_mid)
             dT_x_dt2 = grad_u_at_psi2 @ T_mid
 
             # final advance
-            psi_x_out = psi_x0[i, j] + neg_dt * u2
-            T_x_out = T_x0[i, j] + neg_dt * dT_x_dt2
+            psi_x_out = psi_x0 + neg_dt * u2
+            T_x_out = T_x0 + neg_dt * dT_x_dt2
 
             # advect velocity
             u_x_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, psi_x_out, tU_in)
@@ -773,7 +771,7 @@ class DsfDynamics:
             dT_x_dt1_adj = 0.5 * neg_dt * T_mid_adj
 
             # first step adjoint
-            grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x0[i, j])
+            grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x0)
             psi_x0_adj = self.grid_intp.interp_u_MAC_grad_adjoint_custom(
                 u1_adj,
                 grad_u_at_psi1_adj,
@@ -781,7 +779,7 @@ class DsfDynamics:
                 u_y0,
                 u_x0_adj,
                 u_y0_adj,
-                psi_x0[i, j],
+                psi_x0,
                 tU_mid_adj,
             )
 
@@ -792,8 +790,7 @@ class DsfDynamics:
         u_x0: ti.template(),
         u_y0: ti.template(),
         u_z0: ti.template(),
-        psi_x0: ti.template(),
-        T_x0: ti.template(),
+        axis: int,
         dt: float,
         tU_in: int,
         tU_mid: int,
@@ -805,21 +802,23 @@ class DsfDynamics:
         """
         for i, j, k in ti.ndrange(u_x1.shape[1], u_x1.shape[2], u_x1.shape[3]):
             neg_dt = -1 * dt
+            psi_x0 = mac_X0_3D(axis, i, j, k) * self.dx
+            T_x0 = mac_T0_3D(axis)
 
             # --- Forward RK2 ---
-            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_x0[i, j, k], tU_mid)
-            dT_x_dt1 = grad_u_at_psi1 @ T_x0[i, j, k]
+            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_x0, tU_mid)
+            dT_x_dt1 = grad_u_at_psi1 @ T_x0
 
             # midpoint step
-            psi_mid = psi_x0[i, j, k] + 0.5 * neg_dt * u1
-            T_mid = T_x0[i, j, k] + 0.5 * neg_dt * dT_x_dt1
+            psi_mid = psi_x0 + 0.5 * neg_dt * u1
+            T_mid = T_x0 + 0.5 * neg_dt * dT_x_dt1
 
             u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_mid, tU_mid)
             dT_x_dt2 = grad_u_at_psi2 @ T_mid
 
             # final advect
-            psi_x_out = psi_x0[i, j, k] + neg_dt * u2
-            T_x_out = T_x0[i, j, k] + neg_dt * dT_x_dt2
+            psi_x_out = psi_x0 + neg_dt * u2
+            T_x_out = T_x0 + neg_dt * dT_x_dt2
 
             u_x_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_x_out, tU_in)
             u_x1[tU_out, i, j, k] = T_x_out.dot(u_x_out)
@@ -835,8 +834,7 @@ class DsfDynamics:
         u_x0_adj: ti.template(),
         u_y0_adj: ti.template(),
         u_z0_adj: ti.template(),
-        psi_x0: ti.template(),
-        T_x0: ti.template(),
+        axis: int,
         dt: float,
         tU_in: int,
         tU_mid: int,
@@ -850,19 +848,21 @@ class DsfDynamics:
         """
         for i, j, k in ti.ndrange(u_x1.shape[1], u_x1.shape[2], u_x1.shape[3]):
             neg_dt = -1 * dt
+            psi_x0 = mac_X0_3D(axis, i, j, k) * self.dx
+            T_x0 = mac_T0_3D(axis)
 
             # * Recover intermediate results.
-            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_x0[i, j, k], tU_mid)
-            dT_x_dt1 = grad_u_at_psi1 @ T_x0[i, j, k]
+            u1, grad_u_at_psi1 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_x0, tU_mid)
+            dT_x_dt1 = grad_u_at_psi1 @ T_x0
 
-            psi_mid = psi_x0[i, j, k] + 0.5 * neg_dt * u1
-            T_mid = T_x0[i, j, k] + 0.5 * neg_dt * dT_x_dt1
+            psi_mid = psi_x0 + 0.5 * neg_dt * u1
+            T_mid = T_x0 + 0.5 * neg_dt * dT_x_dt1
 
             u2, grad_u_at_psi2 = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_mid, tU_mid)
             dT_x_dt2 = grad_u_at_psi2 @ T_mid
 
-            psi_x_out = psi_x0[i, j, k] + neg_dt * u2
-            T_x_out = T_x0[i, j, k] + neg_dt * dT_x_dt2
+            psi_x_out = psi_x0 + neg_dt * u2
+            T_x_out = T_x0 + neg_dt * dT_x_dt2
 
             u_x_out, _ = self.grid_intp.interp_u_MAC_grad(u_x0, u_y0, u_z0, psi_x_out, tU_in)
 
@@ -907,7 +907,7 @@ class DsfDynamics:
             dT_x_dt1_adj = 0.5 * neg_dt * T_mid_adj
 
             # first step adjoint
-            grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x0[i, j, k])
+            grad_u_at_psi1_adj = dT_x_dt1_adj.outer_product(T_x0)
             psi_x0_adj = self.grid_intp.interp_u_MAC_grad_adjoint_custom(
                 u1_adj,
                 grad_u_at_psi1_adj,
@@ -917,7 +917,7 @@ class DsfDynamics:
                 u_x0_adj,
                 u_y0_adj,
                 u_z0_adj,
-                psi_x0[i, j, k],
+                psi_x0,
                 tU_mid_adj,
             )
 
@@ -1687,8 +1687,7 @@ class DsfDynamics:
             self.RK2_advect(
                 self.dsf_grid.mac_u.data[d],
                 *self.dsf_grid.mac_u.data,
-                self.dsf_grid.mac_X0.data[d],
-                self.dsf_grid.mac_T0.data[d],
+                d,
                 dt=2 * dt if tU >= 2 else 0.5 * dt * (tU + 1),  # * dt/2 for i=0, dt for i=1
                 tU_in=tU - 1 if tU >= 2 else tU,  # * 0/1: Uniform RK4. 2~n-1: Leapfrog RK4
                 tU_mid=tU,
@@ -1999,8 +1998,7 @@ class DsfDynamics:
                     self.dsf_grid.mac_u_adj.data[d],
                     *self.dsf_grid.mac_u.data,
                     *self.dsf_grid.mac_u_adj.data,
-                    self.dsf_grid.mac_X0.data[d],
-                    self.dsf_grid.mac_T0.data[d],
+                    d,
                     dt * idx[2],
                     tU_in=idx[0],
                     tU_mid=idx[3],
